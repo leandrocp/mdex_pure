@@ -29,7 +29,7 @@ defmodule MDExPure.Parser.Inlines do
   import Bitwise, only: [>>>: 2]
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
-  alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strings, Strong, Text}
+  alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strings, Strong, Text, Unicode}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -883,17 +883,9 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak's `is_cmark_punctuation`: the general categories P and S, which the
-  # finl_unicode crate gives it. Outside ASCII this asks OTP's Unicode table,
-  # which is as recent as the OTP release and not as finl_unicode.
+  # comrak's `is_cmark_punctuation`: the general categories P and S.
   defp cmark_punctuation?(char) when char < 0x80, do: ispunct(char)
-
-  defp cmark_punctuation?(char) do
-    case :unicode_util.lookup(char) do
-      %{category: {category, _subcategory}} -> category == :punctuation or category == :symbol
-      _ -> false
-    end
-  end
+  defp cmark_punctuation?(char), do: Unicode.punctuation?(char)
 
   ## Links
 

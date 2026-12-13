@@ -15,7 +15,6 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `render:` reads `unsafe`, `escape`, `hardbreaks`, `sourcepos`, `github_pre_lang`, `full_info_string`, `gfm_quirks`, `compact_html`, `escaped_char_spans`, `ignore_empty_links` and `figure_with_caption`.
 - Every other option is ignored without an error, so a document that needs an extension renders as plain CommonMark. That covers all of `extension:` and the options that belong to an extension, such as `relaxed_tasklist_matching` and `tasklist_classes`.
 - `markdown_to_xml/2`, `document_to_xml/2`, `document_to_commonmark/2`, `anchorize/1`, `dangerous_url?/1` and `safe_html/2` report `MDExPure.NotImplementedError`.
-- Two Unicode tables come from OTP for now and not from the crates comrak uses: punctuation for emphasis (`:unicode_util.lookup/1`) and case folding of link labels (`:string.casefold/1`). On OTP 26 the punctuation table differs from comrak's on 861 code points, none of them ASCII; the case folding has not been compared code point by code point.
 
 ## Tests
 
@@ -26,6 +25,7 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `test/reference_test.exs` checks the examples themselves: `mdex_native` must render each one to the HTML comrak expects.
 
 - `test/property_test.exs` builds random documents with StreamData, under random combinations of the options above, and compares the HTML and the document with `mdex_native`'s.
+- `test/unicode_test.exs` checks the two Unicode tables against `mdex_native`: which characters are punctuation next to `*` and `_`, and how link labels fold case. `mix test --include exhaustive` checks them for every code point, which takes 30 seconds.
 - `test/scaling_test.exs` renders 29 inputs that make a naive Markdown parser quadratic, at two sizes, and fails when doubling the input more than 2.6 times the BEAM reductions.
 
 `test/fixtures/known_failures.exs` lists the examples mdex_pure does not pass yet. An example that starts passing fails its test until it is removed from the list. `MIX_ENV=test mix mdex_pure.known_failures` rewrites the list from the examples that fail now; the diff must only remove examples.
@@ -35,3 +35,10 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 ## Data
 
 `priv/entities.tsv` holds the named character references of the HTML Standard, from https://html.spec.whatwg.org/entities.json (CC BY 4.0), as `entity<TAB>code points`. `MDExPure.Entity` compiles it into function clauses.
+
+`priv/unicode/` holds two tables of the Unicode Character Database ([Unicode License v3](https://www.unicode.org/license.txt)), which `MDExPure.Unicode` compiles in. comrak takes them from two crates that embed different Unicode versions, so mdex_pure does not use the tables of the Elixir and OTP release it runs on:
+
+- `punctuation.txt`: the general categories P and S of Unicode 17.0.0, as in finl_unicode 1.4.0.
+- `case_folding.txt`: full case folding of Unicode 16.0.0, as in caseless 0.2.2.
+
+`script/vendor-unicode 17.0.0 16.0.0` writes both. Its comment says where to read the versions when comrak changes its crates.

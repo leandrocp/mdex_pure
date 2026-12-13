@@ -1,0 +1,68 @@
+#!/usr/bin/env elixir
+# Writes priv/unicode from the Unicode Character Database.
+#
+#   script/vendor-unicode CATEGORIES_VERSION CASE_FOLDING_VERSION
+#
+# comrak takes two tables from crates, and each crate embeds its own Unicode
+# version. The versions to pass are the ones of the crates in comrak's
+# Cargo.lock at the release mdex_pure matches:
+#
+#   - CATEGORIES_VERSION: finl_unicode's, which decides what is punctuation
+#     next to a delimiter run. Its table is src/data/characters.rs.
+#   - CASE_FOLDING_VERSION: caseless's, which folds link labels. It is
+#     `UNICODE_VERSION` in src/case_folding_data.rs.
+#
+# For comrak 1.4.0 (finl_unicode 1.4.0, caseless 0.2.2):
+#
+#   script/vendor-unicode 17.0.0 16.0.0
+#
+# test/unicode_test.exs compares both tables with mdex_native.
+
+[categories, case_folding] = System.argv()
+dest = Path.expand("../priv/unicode", __DIR__)
+
+download = fn version, file ->
+  {body, 0} = System.cmd("curl", ["--fail", "--silent", "--show-error", "--location", "https://www.unicode.org/Public/#{version}/ucd/#{file}"])
+  String.split(body, "\n", trim: true)
+end
+
+hex = &(&1 |> Integer.to_string(16) |> String.pad_leading(4, "0"))
+
+# The code points of the general categories P and S, as ranges. A pair of
+# "<..., First>" and "<..., Last>" lines stands for every code point between them.
+{ranges, nil} =
+  Enum.reduce(download.(categories, "UnicodeData.txt"), {[], nil}, fn line, {ranges, range_first} ->
+    [code, name, category | _] = String.split(line, ";")
+    code = String.to_integer(code, 16)
+
+    cond do
+      String.ends_with?(name, ", First>") -> {ranges, code}
+      String.first(category) not in ["P", "S"] -> {ranges, nil}
+      match?([{_first, last} | _] when last + 1 == code and range_first == nil, ranges) -> {[{ranges |> hd() |> elem(0), code} | tl(ranges)], nil}
+      true -> {[{range_first || code, code} | ranges], nil}
+    end
+  end)
+
+File.mkdir_p!(dest)
+
+File.write!(Path.join(dest, "punctuation.txt"), [
+  "# The code points of the general categories P (punctuation) and S (symbol), as FIRST..LAST.\n",
+  "# Written by script/vendor-unicode from UnicodeData.txt of Unicode #{categories}.\n",
+  for({first, last} <- Enum.reverse(ranges), do: [hex.(first), "..", hex.(last), "\n"])
+])
+
+# Full case folding: the mappings with the status C (common) and F (full).
+foldings =
+  for line <- download.(case_folding, "CaseFolding.txt"),
+      not String.starts_with?(line, "#"),
+      [code, status, folded | _] = String.split(line, "; "),
+      status in ["C", "F"],
+      do: [code, "; ", folded, "\n"]
+
+File.write!(Path.join(dest, "case_folding.txt"), [
+  "# Full case folding (the statuses C and F), as CODE; FOLDED CODES.\n",
+  "# Written by script/vendor-unicode from CaseFolding.txt of Unicode #{case_folding}.\n",
+  foldings
+])
+
+IO.puts("priv/unicode: #{length(ranges)} ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}")

@@ -5,6 +5,7 @@ defmodule MDExPure.Strings do
   # link reference definitions use, with the byte classes of src/ctype.rs as guards.
 
   alias MDExPure.Entity
+  alias MDExPure.Unicode
 
   # ctype.rs: `CMARK_CTYPE_CLASS`. `isspace` has no vertical tab and no form feed.
   defguard isspace(byte) when byte === ?\s or byte === ?\t or byte === ?\n or byte === ?\r
@@ -115,9 +116,7 @@ defmodule MDExPure.Strings do
     v = i |> trim_slice() |> collapse_whitespace(<<>>, false)
 
     case casing do
-      # comrak folds with `caseless::default_case_fold_str` (full case folding of
-      # the caseless crate's Unicode version); this is OTP's.
-      :fold -> v |> :string.casefold() |> IO.chardata_to_string()
+      :fold -> Unicode.case_fold(v)
       :preserve -> v
     end
   end

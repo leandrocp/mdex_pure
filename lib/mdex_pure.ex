@@ -6,10 +6,11 @@ defmodule MDExPure do
   The functions, options and node structs are the ones `MDExNative.Comrak` has,
   so [MDEx](https://hex.pm/packages/mdex) can use either package.
 
-  Ported so far: CommonMark with comrak's default options, as `parse_document/2`,
-  `markdown_to_html/2` and `document_to_html/2`. The parser reads no option yet
-  and the HTML renderer reads the `render:` options of core nodes; the others
-  are ignored. The remaining functions report `MDExPure.NotImplementedError`.
+  Ported so far: CommonMark, with the parse and render options that apply to it,
+  as `parse_document/2`, `markdown_to_html/2` and `document_to_html/2`. The
+  README lists the options that are read; the others, which includes every
+  extension, are ignored. The remaining functions report
+  `MDExPure.NotImplementedError`.
   """
 
   alias MDExPure.Html

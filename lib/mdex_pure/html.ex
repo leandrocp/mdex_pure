@@ -23,6 +23,9 @@ defmodule MDExPure.Html do
       github_pre_lang: Map.get(render, :github_pre_lang, false),
       full_info_string: Map.get(render, :full_info_string, false),
       gfm_quirks: Map.get(render, :gfm_quirks, false),
+      compact: Map.get(render, :compact_html, false),
+      escaped_char_spans: Map.get(render, :escaped_char_spans, false),
+      figure_with_caption: Map.get(render, :figure_with_caption, false),
       relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false)
     }
 
@@ -32,18 +35,25 @@ defmodule MDExPure.Html do
 
   # `tight` says whether a paragraph among `nodes` is written without its tags,
   # which is the case for the children of an item of a tight list.
-  defp render_nodes(nodes, out, context, tight, parent) do
-    {out, _previous} =
-      Enum.reduce(nodes, {out, nil}, fn %module{} = node, {out, previous} ->
-        {format_node(node, out, context, %{tight: tight, parent: parent, previous: previous}), module}
-      end)
+  defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil)
 
-    out
+  # `previous` and `next` are the modules of the siblings of a node.
+  defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous) do
+    next =
+      case rest do
+        [%next{} | _] -> next
+        [] -> nil
+      end
+
+    out = format_node(node, out, context, %{tight: tight, parent: parent, previous: previous, next: next})
+    render_nodes(rest, out, context, tight, parent, module)
   end
 
+  defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
+
   defp format_node(%MDExPure.BlockQuote{} = node, out, context, _env) do
-    out = out |> cr() |> write("<blockquote") |> render_sourcepos(node, context) |> write(">\n")
-    node.nodes |> render_nodes(out, context, false, MDExPure.BlockQuote) |> cr() |> write("</blockquote>\n")
+    out = out |> cr(context) |> write("<blockquote") |> render_sourcepos(node, context) |> write(">") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDExPure.BlockQuote) |> cr(context) |> write("</blockquote>") |> lf(context)
   end
 
   defp format_node(%MDExPure.List{} = node, out, context, _env) do
@@ -54,14 +64,14 @@ defmodule MDExPure.Html do
         %{start: start} -> {"ol", [" start=\"", Integer.to_string(start), "\""]}
       end
 
-    out = out |> cr() |> write(["<", tag]) |> render_sourcepos(node, context) |> write([start, ">\n"])
+    out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(node, context) |> write([start, ">"]) |> lf(context)
     # Each item hands the list's tightness to its own children.
-    node.nodes |> render_nodes(out, context, node.tight, MDExPure.List) |> write(["</", tag, ">\n"])
+    node.nodes |> render_nodes(out, context, node.tight, MDExPure.List) |> write(["</", tag, ">"]) |> lf(context)
   end
 
   defp format_node(%MDExPure.ListItem{} = node, out, context, env) do
-    out = out |> cr() |> write("<li") |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, env.tight, MDExPure.ListItem) |> write("</li>\n")
+    out = out |> cr(context) |> write("<li") |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, env.tight, MDExPure.ListItem) |> write("</li>") |> lf(context)
   end
 
   defp format_node(%MDExPure.Paragraph{} = node, out, context, %{tight: true, parent: MDExPure.ListItem} = env) do
@@ -70,34 +80,38 @@ defmodule MDExPure.Html do
   end
 
   defp format_node(%MDExPure.Paragraph{} = node, out, context, _env) do
-    out = out |> cr() |> write("<p") |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write("</p>\n")
+    out = out |> cr(context) |> write("<p") |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write("</p>") |> lf(context)
   end
 
   defp format_node(%MDExPure.Heading{level: level} = node, out, context, _env) do
     level = Integer.to_string(level)
-    out = out |> cr() |> write(["<h", level]) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Heading) |> write(["</h", level, ">\n"])
+    out = out |> cr(context) |> write(["<h", level]) |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, false, MDExPure.Heading) |> write(["</h", level, ">"]) |> lf(context)
   end
 
   defp format_node(%MDExPure.CodeBlock{} = node, out, context, _env) do
     {pre_attributes, code_attributes} = code_block_attributes(node, context)
 
     out
-    |> cr()
+    |> cr(context)
     |> write_opening_tag("pre", pre_attributes)
     |> write_opening_tag("code", code_attributes)
     |> escape(node.literal)
-    |> write("</code></pre>\n")
+    |> write("</code></pre>")
+    |> lf(context)
   end
 
-  defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, context, _env) do
-    out |> cr() |> raw_html(literal, context) |> cr()
+  defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, context, env) do
+    out |> cr_beside(env.previous, context, env) |> raw_html(literal, context) |> cr_beside(env.next, context, env)
   end
 
   defp format_node(%MDExPure.ThematicBreak{} = node, out, context, _env) do
-    out |> cr() |> write("<hr") |> render_sourcepos(node, context) |> write(" />\n")
+    out |> cr(context) |> write("<hr") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
+
+  # HTML renders nothing for a link reference definition.
+  defp format_node(%MDExPure.LinkReferenceDefinition{}, out, _context, _env), do: out
 
   defp format_node(%MDExPure.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
 
@@ -108,14 +122,22 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.HtmlInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
 
   defp format_node(%MDExPure.SoftBreak{} = node, out, %{hardbreaks: true} = context, _env) do
-    out |> write("<br") |> render_sourcepos(node, context) |> write(" />\n")
+    out |> write("<br") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
   defp format_node(%MDExPure.SoftBreak{}, out, _context, _env), do: write(out, "\n")
 
   defp format_node(%MDExPure.LineBreak{} = node, out, context, _env) do
-    out |> write("<br") |> render_sourcepos(node, context) |> write(" />\n")
+    out |> write("<br") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
+
+  # The backslash escape of `render: [escaped_char_spans: true]`.
+  defp format_node(%MDExPure.Escaped{} = node, out, %{escaped_char_spans: true} = context, _env) do
+    out = out |> write("<span data-escaped-char") |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, false, MDExPure.Escaped) |> write("</span>")
+  end
+
+  defp format_node(%MDExPure.Escaped{} = node, out, context, _env), do: render_nodes(node.nodes, out, context, false, MDExPure.Escaped)
 
   defp format_node(%MDExPure.Emph{} = node, out, context, _env) do
     out = out |> write("<em") |> render_sourcepos(node, context) |> write(">")
@@ -145,10 +167,17 @@ defmodule MDExPure.Html do
   end
 
   defp format_node(%MDExPure.Image{} = node, out, context, _env) do
+    out = if context.figure_with_caption, do: write(out, "<figure>"), else: out
     out = out |> write("<img") |> render_sourcepos(node, context) |> write(" src=\"") |> url(node.url, context) |> write("\" alt=\"")
     out = plain(node.nodes, out)
     out = if node.title == "", do: out, else: out |> write("\" title=\"") |> escape(node.title)
-    write(out, "\" />")
+    out = write(out, "\" />")
+
+    cond do
+      not context.figure_with_caption -> out
+      node.title == "" -> write(out, "</figure>")
+      true -> out |> write("<figcaption>") |> escape(node.title) |> write("</figcaption></figure>")
+    end
   end
 
   defp format_node(%module{}, _out, _context, _env) do
@@ -221,8 +250,21 @@ defmodule MDExPure.Html do
 
   ## Output
 
-  defp cr({_html, true} = out), do: out
-  defp cr({html, false}), do: {[html | "\n"], true}
+  # comrak's `Context::cr`, `lf` and `ensure_lf`: `compact_html` leaves out the
+  # line endings of the first two.
+  defp cr(out, %{compact: true}), do: out
+  defp cr(out, _context), do: ensure_lf(out)
+
+  defp lf(out, %{compact: true}), do: out
+  defp lf({html, _lf}, _context), do: {[html | "\n"], true}
+
+  defp ensure_lf({_html, true} = out), do: out
+  defp ensure_lf({html, false}), do: {[html | "\n"], true}
+
+  # comrak's `cr_beside`: an HTML block keeps a line ending between it and a
+  # paragraph written without its tags, also with `compact_html`.
+  defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: MDExPure.ListItem}), do: ensure_lf(out)
+  defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
 
   defp write({html, lf}, iodata) do
     case IO.iodata_length(iodata) do

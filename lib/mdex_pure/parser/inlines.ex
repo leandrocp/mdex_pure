@@ -29,7 +29,7 @@ defmodule MDExPure.Parser.Inlines do
   import Bitwise, only: [>>>: 2]
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
-  alias MDExPure.{Code, Emph, Entity, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strings, Strong, Text}
+  alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strings, Strong, Text}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -53,6 +53,9 @@ defmodule MDExPure.Parser.Inlines do
     :crlf_lines,
     column_offset: 0,
     line_offset: 0,
+    smart: false,
+    keeps_escaped: false,
+    ignore_empty_links: false,
     brackets: [],
     depth: 0,
     dead_link_openers: 0,
@@ -92,6 +95,18 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
+  @doc """
+  The options the inline phase reads, from `[extension: _, parse: _, render: _]` as maps.
+  """
+  def options(%{parse: parse, render: render}) do
+    %{
+      smart: Map.get(parse, :smart, false),
+      # comrak's `Options::keeps_escaped`.
+      keeps_escaped: Map.get(parse, :escaped_char_spans, false) or Map.get(render, :escaped_char_spans, false),
+      ignore_empty_links: Map.get(render, :ignore_empty_links, false)
+    }
+  end
+
   ## Parsers
 
   @doc """
@@ -104,7 +119,7 @@ defmodule MDExPure.Parser.Inlines do
 
   Returns the nodes and the reference map with its `ref_size` updated.
   """
-  def parse_inlines(content, refmap, %{line: line, offsets: offsets, crlf_lines: crlf_lines}, _options) do
+  def parse_inlines(content, refmap, %{line: line, offsets: offsets, crlf_lines: crlf_lines}, options) do
     input = Strings.rtrim_slice(content)
 
     subject = %__MODULE__{
@@ -114,7 +129,10 @@ defmodule MDExPure.Parser.Inlines do
       line: line,
       block_line: line,
       line_offsets: offsets,
-      crlf_lines: crlf_lines
+      crlf_lines: crlf_lines,
+      smart: options.smart,
+      keeps_escaped: options.keeps_escaped,
+      ignore_empty_links: options.ignore_empty_links
     }
 
     {subject, tokens} = parse_inline(subject, 0, [])
@@ -127,7 +145,7 @@ defmodule MDExPure.Parser.Inlines do
 
   defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
 
-  defp parse_inline(%{input: input} = subject, pos, tokens) do
+  defp parse_inline(%{input: input, smart: smart} = subject, pos, tokens) do
     # comrak reads the offset of the line once per inline, so a node made after
     # the line changed inside one inline would still use the previous line's.
     subject =
@@ -144,6 +162,10 @@ defmodule MDExPure.Parser.Inlines do
         ?& -> handle_entity(subject, pos, tokens)
         ?< -> handle_pointy_brace(subject, pos, tokens)
         byte when byte == ?* or byte == ?_ -> handle_delim(subject, pos, tokens, byte)
+        byte when smart and (byte == ?" or byte == ?') -> handle_quote(subject, pos, tokens, byte)
+        ?- when smart -> handle_hyphen(subject, pos, tokens)
+        ?. when smart -> handle_period(subject, pos, tokens)
+        ?> when smart -> handle_guillemet_close(subject, pos, tokens)
         ?[ -> push_bracket(subject, false, {:text, sourcepos(subject, pos, pos), "["}, pos + 1, tokens)
         ?] -> handle_close_bracket(subject, pos, tokens)
         ?! -> handle_bang(subject, pos, tokens)
@@ -168,7 +190,7 @@ defmodule MDExPure.Parser.Inlines do
   # that one byte, which `postprocess_text_nodes` joins to its neighbours.
   defp handle_text(%{input: input, len: len} = subject, pos, tokens) do
     <<_::binary-size(pos), rest::binary>> = input
-    endpos = find_special_char(rest, pos)
+    endpos = if subject.smart, do: find_special_char_smart(rest, pos), else: find_special_char(rest, pos)
     contents = binary_part(input, pos, endpos - pos)
     # Only "\n" can follow: a line ending is never "\r" once the block phase has read the line.
     contents = if endpos < len and :binary.at(input, endpos) == ?\n, do: Strings.rtrim_slice(contents), else: contents
@@ -184,6 +206,12 @@ defmodule MDExPure.Parser.Inlines do
     do: find_special_char(rest, pos + 1)
 
   defp find_special_char(_rest, pos), do: pos
+
+  # With `parse: [smart: true]`, which adds `"`, `'`, `.`, `-` and `>`.
+  defp find_special_char_smart(<<byte, rest::binary>>, pos) when byte not in [?\n, ?_, ?*, ?`, ?\\, ?&, ?<, ?[, ?], ?!, ?", ?', ?., ?-, ?>],
+    do: find_special_char_smart(rest, pos + 1)
+
+  defp find_special_char_smart(_rest, pos), do: pos
 
   defp handle_newline(%{input: input} = subject, nlpos, tokens) do
     eol_end = eol_end(subject, nlpos)
@@ -225,7 +253,14 @@ defmodule MDExPure.Parser.Inlines do
       # turns back into text unless `escaped_char_spans` is set. The text is at
       # the character, without the backslash.
       <<_::binary-size(startpos), ?\\, byte, _::binary>> when ispunct(byte) ->
-        {subject, startpos + 2, [{:text, sourcepos(subject, startpos + 1, startpos + 1), <<byte>>} | tokens]}
+        text = sourcepos(subject, startpos + 1, startpos + 1)
+
+        token =
+          if subject.keeps_escaped,
+            do: {:node, %Escaped{nodes: [%Text{literal: <<byte>>, sourcepos: text}], sourcepos: sourcepos(subject, startpos, startpos + 1)}},
+            else: {:text, text, <<byte>>}
+
+        {subject, startpos + 2, [token | tokens]}
 
       <<_::binary-size(startpos), ?\\, ?\n, _::binary>> ->
         node = %LineBreak{sourcepos: sourcepos(subject, startpos, eol_end(subject, startpos + 1))}
@@ -241,6 +276,10 @@ defmodule MDExPure.Parser.Inlines do
       nil -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "&"} | tokens]}
       {characters, size} -> {subject, pos + size, [{:text, sourcepos(subject, pos, pos + size - 1), characters} | tokens]}
     end
+  end
+
+  defp handle_pointy_brace(%{input: input, smart: true} = subject, startpos, tokens) when binary_part(input, startpos, 2) == "<<" do
+    {subject, startpos + 2, [{:text, sourcepos(subject, startpos, startpos + 1), "\u00AB"} | tokens]}
   end
 
   defp handle_pointy_brace(%{input: input, len: len} = subject, startpos, tokens) do
@@ -356,6 +395,64 @@ defmodule MDExPure.Parser.Inlines do
     {subject, pos, [token | tokens]}
   end
 
+  ## Smart punctuation
+
+  # A `"` or `'` with `parse: [smart: true]`: a delimiter run of one, which
+  # `process_emphasis/1` pairs with another, or text.
+  defp handle_quote(subject, startpos, tokens, byte) do
+    {pos, can_open, can_close} = scan_delims(subject, startpos, byte)
+
+    token =
+      if can_open or can_close,
+        do: {:delim, startpos, pos, byte, can_open, can_close, subject.line, subject.column_offset + subject.line_offset},
+        else: {:text, sourcepos(subject, startpos, startpos), quote_text(byte, can_close)}
+
+    {subject, pos, [token | tokens]}
+  end
+
+  # What comrak's `handle_delim` writes for a quote before it is paired.
+  defp quote_text(?', _can_close), do: "\u2019"
+  defp quote_text(?", true), do: "\u201D"
+  defp quote_text(?", false), do: "\u201C"
+
+  defp left_quote(?'), do: "\u2018"
+  defp left_quote(?"), do: "\u201C"
+
+  # Hyphens become em dashes, three hyphens each, and en dashes, two each:
+  # all em dashes when the count divides by 3, all en dashes when it is even,
+  # and otherwise em dashes followed by one or two en dashes.
+  defp handle_hyphen(%{input: input} = subject, start, tokens) do
+    pos = take_while(input, start, ?-)
+
+    text =
+      case pos - start do
+        1 -> "-"
+        numhyphens when rem(numhyphens, 3) == 0 -> dashes(div(numhyphens, 3), 0)
+        numhyphens when rem(numhyphens, 2) == 0 -> dashes(0, div(numhyphens, 2))
+        numhyphens when rem(numhyphens, 3) == 2 -> dashes(div(numhyphens - 2, 3), 1)
+        numhyphens -> dashes(div(numhyphens - 4, 3), 2)
+      end
+
+    {subject, pos, [{:text, sourcepos(subject, start, pos - 1), text} | tokens]}
+  end
+
+  defp dashes(ems, ens), do: :binary.copy("\u2014", ems) <> :binary.copy("\u2013", ens)
+
+  defp handle_period(%{input: input} = subject, pos, tokens) do
+    case input do
+      <<_::binary-size(pos), "...", _::binary>> -> {subject, pos + 3, [{:text, sourcepos(subject, pos, pos + 2), "\u2026"} | tokens]}
+      <<_::binary-size(pos), "..", _::binary>> -> {subject, pos + 2, [{:text, sourcepos(subject, pos, pos + 1), ".."} | tokens]}
+      _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "."} | tokens]}
+    end
+  end
+
+  defp handle_guillemet_close(%{input: input} = subject, pos, tokens) do
+    case input do
+      <<_::binary-size(pos), ">>", _::binary>> -> {subject, pos + 2, [{:text, sourcepos(subject, pos, pos + 1), "\u00BB"} | tokens]}
+      _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), ">"} | tokens]}
+    end
+  end
+
   ## Emphasis and bracket processing
 
   # comrak walks its delimiter list upwards looking for closers and, from each
@@ -371,34 +468,61 @@ defmodule MDExPure.Parser.Inlines do
   #
   # `openers_bottom` holds, per kind of closer, the position below which no
   # opener for it exists, which is what keeps the walks linear in total.
-  defp process_emphasis(tokens), do: process_emphasis(tokens, [], [], %{})
+  #
+  # `quotes` is for `parse: [smart: true]`: per kind of quote, the positions of
+  # the quotes that can still open, innermost first, and in `:left` the ones
+  # that a closing quote was paired with. A quote that can open is a
+  # `{:quote, position, sourcepos, byte, can_close}` token until `to_nodes/2`.
+  defp process_emphasis(tokens), do: process_emphasis(tokens, [], [], %{}, %{?" => [], ?' => [], left: %{}})
 
-  defp process_emphasis([{:delim, start, stop, byte, can_open, true, line, base} | rest], stack, bottom, openers_bottom) do
-    {stack, bottom, openers_bottom} = close_delimiter({byte, stop, stop - start, stop - start, can_open, line, base}, stack, bottom, openers_bottom)
-    process_emphasis(rest, stack, bottom, openers_bottom)
+  defp process_emphasis([{:delim, start, stop, byte, can_open, can_close, line, base} | rest], stack, bottom, openers_bottom, quotes)
+       when byte == ?" or byte == ?' do
+    sourcepos = %Sourcepos{start: {line, start + 1 + base}, end: {line, stop + base}}
+
+    {token, quotes} =
+      case quotes do
+        %{^byte => [opener | openers], left: left} when can_close ->
+          {{:text, sourcepos, quote_text(byte, true)}, %{quotes | byte => openers, left: Map.put(left, opener, true)}}
+
+        %{^byte => openers} when can_open ->
+          {{:quote, stop, sourcepos, byte, can_close}, %{quotes | byte => [stop | openers]}}
+
+        _ ->
+          {{:text, sourcepos, quote_text(byte, can_close)}, quotes}
+      end
+
+    {stack, bottom} = push_token(stack, bottom, token)
+    process_emphasis(rest, stack, bottom, openers_bottom, quotes)
   end
 
-  defp process_emphasis([{:delim, start, stop, byte, true, false, line, base} | rest], stack, bottom, openers_bottom) do
-    process_emphasis(rest, [{{byte, stop, stop - start, stop - start, start, false, line, base}, []} | stack], bottom, openers_bottom)
+  defp process_emphasis([{:delim, start, stop, byte, can_open, true, line, base} | rest], stack, bottom, openers_bottom, quotes) do
+    closer = {byte, stop, stop - start, stop - start, can_open, line, base}
+    {stack, bottom, openers_bottom, quotes} = close_delimiter(closer, stack, bottom, openers_bottom, quotes)
+    process_emphasis(rest, stack, bottom, openers_bottom, quotes)
   end
 
-  defp process_emphasis([token | rest], [{delimiter, tokens} | stack], bottom, openers_bottom) do
-    process_emphasis(rest, [{delimiter, [token | tokens]} | stack], bottom, openers_bottom)
+  defp process_emphasis([{:delim, start, stop, byte, true, false, line, base} | rest], stack, bottom, openers_bottom, quotes) do
+    process_emphasis(rest, [{{byte, stop, stop - start, stop - start, start, false, line, base}, []} | stack], bottom, openers_bottom, quotes)
   end
 
-  defp process_emphasis([token | rest], [], bottom, openers_bottom), do: process_emphasis(rest, [], [token | bottom], openers_bottom)
+  defp process_emphasis([token | rest], [{delimiter, tokens} | stack], bottom, openers_bottom, quotes) do
+    process_emphasis(rest, [{delimiter, [token | tokens]} | stack], bottom, openers_bottom, quotes)
+  end
+
+  defp process_emphasis([token | rest], [], bottom, openers_bottom, quotes),
+    do: process_emphasis(rest, [], [token | bottom], openers_bottom, quotes)
 
   # What is left on the stack is text.
-  defp process_emphasis([], stack, bottom, _openers_bottom) do
+  defp process_emphasis([], stack, bottom, _openers_bottom, quotes) do
     stack
     |> Enum.reverse()
     |> Enum.reduce(bottom, fn {delimiter, tokens}, below -> tokens ++ [delimiter_text(delimiter) | below] end)
-    |> to_nodes()
+    |> to_nodes(quotes.left)
   end
 
   # One closer, as `{byte, position, length, count, can_open, line, base}`:
   # `count` of its delimiters are left, and they end at `position`.
-  defp close_delimiter({byte, position, length, count, can_open, line, base} = closer, stack, bottom, openers_bottom) do
+  defp close_delimiter({byte, position, length, count, can_open, line, base} = closer, stack, bottom, openers_bottom, quotes) do
     ix = if(byte == ?*, do: 6, else: 0) + if(can_open, do: 3, else: 0) + rem(length, 3)
 
     case find_opener(stack, closer, Map.get(openers_bottom, ix, 0), []) do
@@ -406,10 +530,10 @@ defmodule MDExPure.Parser.Inlines do
         openers_bottom = Map.put(openers_bottom, ix, position)
 
         if can_open do
-          {[{{byte, position, length, count, position - count, true, line, base}, []} | stack], bottom, openers_bottom}
+          {[{{byte, position, length, count, position - count, true, line, base}, []} | stack], bottom, openers_bottom, quotes}
         else
           {stack, bottom} = push_token(stack, bottom, delimiter_text({byte, position, length, count, position - count, true, line, base}))
-          {stack, bottom, openers_bottom}
+          {stack, bottom, openers_bottom, quotes}
         end
 
       {{{^byte, opener_position, opener_length, opener_count, opener_start, opener_can_close, opener_line, opener_base}, tokens}, between, stack} ->
@@ -418,7 +542,9 @@ defmodule MDExPure.Parser.Inlines do
         use_delims = if count >= 2 and opener_count >= 2, do: 2, else: 1
         opener_count = opener_count - use_delims
         count = count - use_delims
-        nodes = to_nodes(tokens)
+        # A quote opened inside the emphasis cannot be closed after it.
+        quotes = %{quotes | ?" => drop_after(Map.fetch!(quotes, ?"), opener_position), ?' => drop_after(Map.fetch!(quotes, ?'), opener_position)}
+        nodes = to_nodes(tokens, quotes.left)
 
         # From the first delimiter used of the opener to the last one used of the closer.
         sourcepos = %Sourcepos{start: {opener_line, opener_start + opener_count + 1 + opener_base}, end: {line, position - count + base}}
@@ -433,10 +559,13 @@ defmodule MDExPure.Parser.Inlines do
           end
 
         if count == 0,
-          do: {stack, bottom, openers_bottom},
-          else: close_delimiter({byte, position, length, count, can_open, line, base}, stack, bottom, openers_bottom)
+          do: {stack, bottom, openers_bottom, quotes},
+          else: close_delimiter({byte, position, length, count, can_open, line, base}, stack, bottom, openers_bottom, quotes)
     end
   end
+
+  defp drop_after([position | positions], opener_position) when position > opener_position, do: drop_after(positions, opener_position)
+  defp drop_after(positions, _opener_position), do: positions
 
   # Walks down the stack to the opener of `closer`. Returns the opener's entry,
   # the entries above it, lowest first, and the stack below it.
@@ -471,15 +600,20 @@ defmodule MDExPure.Parser.Inlines do
   # Turns reversed tokens into nodes and, as `postprocess_text_nodes` does,
   # joins adjacent texts, from the start of the first to the end of the last,
   # and drops a text that is empty.
-  defp to_nodes(tokens), do: to_nodes(tokens, [], nil, nil, [])
+  defp to_nodes(tokens, left), do: to_nodes(tokens, left, [], nil, nil, [])
 
-  defp to_nodes([{:text, %{start: start, end: stop}, literal} | tokens], texts, _start, last, nodes),
-    do: to_nodes(tokens, [literal | texts], start, last || stop, nodes)
+  defp to_nodes([{:text, %{start: start, end: stop}, literal} | tokens], left, texts, _start, last, nodes),
+    do: to_nodes(tokens, left, [literal | texts], start, last || stop, nodes)
 
-  defp to_nodes([{:node, node} | tokens], texts, start, last, nodes),
-    do: to_nodes(tokens, [], nil, nil, [node | text_node(texts, start, last, nodes)])
+  defp to_nodes([{:node, node} | tokens], left, texts, start, last, nodes),
+    do: to_nodes(tokens, left, [], nil, nil, [node | text_node(texts, start, last, nodes)])
 
-  defp to_nodes([], texts, start, last, nodes), do: text_node(texts, start, last, nodes)
+  defp to_nodes([{:quote, position, sourcepos, byte, can_close} | tokens], left, texts, start, last, nodes) do
+    literal = if is_map_key(left, position), do: left_quote(byte), else: quote_text(byte, can_close)
+    to_nodes([{:text, sourcepos, literal} | tokens], left, texts, start, last, nodes)
+  end
+
+  defp to_nodes([], _left, texts, start, last, nodes), do: text_node(texts, start, last, nodes)
 
   defp text_node([], _start, _stop, nodes), do: nodes
 
@@ -519,8 +653,8 @@ defmodule MDExPure.Parser.Inlines do
   defp handle_close_bracket(%{input: input, len: len, brackets: [{image, position, bracket_after, _opener, _outer} | _]} = subject, pos, tokens) do
     initial_pos = pos + 1
 
-    # `render.ignore_empty_links`, off by default, is checked here in comrak.
     with true <- image or subject.depth > subject.dead_link_openers,
+         true <- image or not subject.ignore_empty_links or Enum.any?(tokens, &non_blank?/1),
          nil <- inline_link(input, len, initial_pos),
          nil <- reference_link(subject, initial_pos, position, bracket_after) do
       no_match(subject, pos, tokens)
@@ -530,6 +664,15 @@ defmodule MDExPure.Parser.Inlines do
       {endpos, url, title} -> close_bracket_match(subject, tokens, url, title, initial_pos, endpos)
     end
   end
+
+  # For `render: [ignore_empty_links: true]`: whether a token of a link text is
+  # anything but spaces and tabs.
+  defp non_blank?({:text, _sourcepos, literal}), do: not blank_to_line_end?(literal)
+  defp non_blank?(_token), do: true
+
+  defp blank_to_line_end?(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: blank_to_line_end?(rest)
+  defp blank_to_line_end?(<<byte, _::binary>>) when byte == ?\n or byte == ?\r, do: true
+  defp blank_to_line_end?(rest), do: rest == <<>>
 
   defp no_match(subject, pos, tokens) do
     {subject, tokens} = pop_bracket(subject, tokens)
@@ -715,7 +858,8 @@ defmodule MDExPure.Parser.Inlines do
   # The offset after the run of `byte` that starts at `pos`, and whether the run can open and close emphasis.
   defp scan_delims(%{input: input, len: len}, pos, byte) do
     before_char = get_before_char(input, pos)
-    pos = take_while(input, pos, byte)
+    # Quotes are read one at a time.
+    pos = if byte == ?" or byte == ?', do: pos + 1, else: take_while(input, pos, byte)
     after_char = get_after_char(input, len, pos)
 
     before_whitespace = is_whitespace(before_char)
@@ -726,9 +870,17 @@ defmodule MDExPure.Parser.Inlines do
     left_flanking = not after_whitespace and (not after_punctuation or before_whitespace or before_punctuation)
     right_flanking = not before_whitespace and (not before_punctuation or after_whitespace or after_punctuation)
 
-    if byte == ?_,
-      do: {pos, left_flanking and (not right_flanking or before_punctuation), right_flanking and (not left_flanking or after_punctuation)},
-      else: {pos, left_flanking, right_flanking}
+    cond do
+      byte == ?_ ->
+        {pos, left_flanking and (not right_flanking or before_punctuation), right_flanking and (not left_flanking or after_punctuation)}
+
+      byte == ?" or byte == ?' ->
+        can_open = left_flanking and (not right_flanking or before_char == ?( or before_char == ?[) and before_char != ?] and before_char != ?)
+        {pos, can_open, right_flanking}
+
+      true ->
+        {pos, left_flanking, right_flanking}
+    end
   end
 
   # comrak's `is_cmark_punctuation`: the general categories P and S, which the

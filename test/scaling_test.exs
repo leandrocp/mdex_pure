@@ -38,29 +38,38 @@ defmodule MDExPure.ScalingTest do
     :unclosed_inline_links,
     :unclosed_comments,
     :entities,
-    :backslashes
+    :backslashes,
+    :smart_quotes_in_emphasis,
+    :kept_definitions,
+    :kept_definitions_in_items,
+    :long_line_in_characters
   ]
 
   for input <- @inputs do
     test "#{input} takes linear work" do
-      work = work(input(unquote(input), @size))
-      doubled = work(input(unquote(input), 2 * @size))
+      work = work(input(unquote(input), @size), options(unquote(input)))
+      doubled = work(input(unquote(input), 2 * @size), options(unquote(input)))
 
       assert doubled / work < @max_growth, "#{unquote(input)}: #{work} reductions at #{@size}, #{doubled} at #{2 * @size}"
     end
   end
 
-  defp work(markdown) do
+  defp work(markdown, options) do
     task =
       Task.async(fn ->
         {:reductions, before} = Process.info(self(), :reductions)
-        {:ok, _html} = MDExPure.markdown_to_html(markdown, render: [unsafe: true])
+        {:ok, _html} = MDExPure.markdown_to_html(markdown, options)
         {:reductions, after_} = Process.info(self(), :reductions)
         after_ - before
       end)
 
     Task.await(task, 60_000)
   end
+
+  defp options(:smart_quotes_in_emphasis), do: [parse: [smart: true]]
+  defp options(:long_line_in_characters), do: [parse: [sourcepos_chars: true], render: [sourcepos: true]]
+  defp options(input) when input in [:kept_definitions, :kept_definitions_in_items], do: [parse: [leave_link_reference_definitions: true]]
+  defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
   defp input(:block_quote_lines, n), do: String.duplicate("> a\n", n)
@@ -91,4 +100,8 @@ defmodule MDExPure.ScalingTest do
   defp input(:unclosed_comments, n), do: String.duplicate("</", n) <> String.duplicate("<!--", n)
   defp input(:entities, n), do: String.duplicate("&amp;&#35;&x;&", n)
   defp input(:backslashes, n), do: String.duplicate("\\*\\a\\\n", n)
+  defp input(:smart_quotes_in_emphasis, n), do: String.duplicate("*'a* b' \"c\" ", n)
+  defp input(:kept_definitions, n), do: Enum.map_join(1..n, &"[#{&1}]: /u\n\n")
+  defp input(:kept_definitions_in_items, n), do: String.duplicate("- x\n\n  [a]: /u\n", n)
+  defp input(:long_line_in_characters, n), do: String.duplicate("好*a*", n) <> "\n"
 end

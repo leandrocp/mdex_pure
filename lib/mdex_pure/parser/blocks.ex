@@ -47,7 +47,8 @@ defmodule MDExPure.Parser.Blocks do
       options: options
     }
 
-    parser |> feed(md, 0, byte_size(md)) |> finalize_document()
+    document = parser |> feed(md, 0, byte_size(md)) |> finalize_document()
+    if option(parser, :parse, :sourcepos_chars), do: convert_sourcepos_columns_to_chars(document, md), else: document
   end
 
   defp block(type, start, end_, data \\ %{}) do
@@ -488,9 +489,29 @@ defmodule MDExPure.Parser.Blocks do
 
   defp close_top(%{stack: [block, parent | below]} = p) do
     {block, p} = finalize(p, block)
-    parent = if block, do: %{parent | children: [block | parent.children]}, else: parent
+
+    parent =
+      case block do
+        nil -> parent
+        {:link_ref_defs, defs} -> anchor_link_ref_defs(parent, defs)
+        block -> %{parent | children: [block | parent.children]}
+      end
+
     %{p | stack: [parent | below], unmatched: max(p.unmatched - 1, 0)}
   end
+
+  # With `parse: [leave_link_reference_definitions: true]`, the definitions
+  # taken off a paragraph that has nothing else go where it was. comrak inserts
+  # definitions once every block is closed (`insert_link_ref_defs`), so that no
+  # rule that looks at the children of a block sees them. Until then they wait
+  # on the block they go after (`LinkRefDefAnchor::After`) or, without one, on
+  # the block they are the first children of (`FirstIn`), the last one first.
+  # The definitions of a paragraph that is kept wait on it, in `:link_ref_defs` (`Before`).
+  defp anchor_link_ref_defs(%{children: [previous | children]} = parent, defs) do
+    %{parent | children: [Map.update(previous, :link_ref_defs_after, defs, &(defs ++ &1)) | children]}
+  end
+
+  defp anchor_link_ref_defs(%{children: []} = parent, defs), do: Map.update(parent, :link_ref_defs_first, defs, &(defs ++ &1))
 
   defp container(p), do: Enum.at(p.stack, p.unmatched)
 
@@ -624,15 +645,93 @@ defmodule MDExPure.Parser.Blocks do
     p = finalize_blocks(p)
     [document] = p.stack
     {document, p} = finalize(p, document)
-    {node, _refmap} = to_node(document, p.refmap, %{options: p.options, crlf_lines: p.crlf_lines})
+
+    document =
+      if option(p, :parse, :leave_link_reference_definitions),
+        do: document |> insert_link_ref_defs() |> elem(0),
+        else: document
+
+    {node, _refmap} = to_node(document, p.refmap, %{inline_options: Inlines.options(p.options), crlf_lines: p.crlf_lines})
     node
+  end
+
+  # With `parse: [sourcepos_chars: true]`, the columns of every `sourcepos`
+  # count characters and not bytes. `columns` keeps, per line that has a node,
+  # what its byte columns convert to.
+  defp convert_sourcepos_columns_to_chars(document, md) do
+    {document, _columns} = convert_sourcepos(document, md |> lines_with_endings() |> List.to_tuple(), %{})
+    document
+  end
+
+  defp convert_sourcepos(%{sourcepos: %{start: start, end: stop} = sourcepos} = node, lines, columns) do
+    {start, columns} = convert_line_column(start, lines, columns)
+    {stop, columns} = convert_line_column(stop, lines, columns)
+    node = %{node | sourcepos: %{sourcepos | start: start, end: stop}}
+
+    case node do
+      %{nodes: nodes} ->
+        {nodes, columns} = Enum.map_reduce(nodes, columns, &convert_sourcepos(&1, lines, &2))
+        {%{node | nodes: nodes}, columns}
+
+      _ ->
+        {node, columns}
+    end
+  end
+
+  defp convert_line_column({line, column}, lines, columns) when column == 0 or line < 1 or line > tuple_size(lines),
+    do: {{line, column}, columns}
+
+  defp convert_line_column({line, column}, lines, columns) do
+    {char_columns, columns} =
+      case columns do
+        %{^line => char_columns} ->
+          {char_columns, columns}
+
+        _ ->
+          char_columns = char_columns(elem(lines, line - 1))
+          {char_columns, Map.put(columns, line, char_columns)}
+      end
+
+    {{line, char_col(char_columns, column)}, columns}
+  end
+
+  # comrak's `CharColumns`: for a line that is not ASCII, how many characters
+  # start in its first n bytes, for every n up to its size.
+  defp char_columns(line) do
+    if ascii?(line) do
+      {:ascii, byte_size(line)}
+    else
+      {starts, count} =
+        Enum.map_reduce(:binary.bin_to_list(line), 0, fn byte, count -> {count, count + if(Bitwise.band(byte, 0xC0) == 0x80, do: 0, else: 1)} end)
+
+      {:starts, List.to_tuple(starts ++ [count])}
+    end
+  end
+
+  defp ascii?(<<byte, rest::binary>>) when byte < 0x80, do: ascii?(rest)
+  defp ascii?(rest), do: rest == <<>>
+
+  # A column after the end of the line is the one after its last character.
+  defp char_col({:ascii, size}, byte_col), do: min(byte_col, size + 1)
+  defp char_col({:starts, starts}, byte_col) when byte_col < tuple_size(starts), do: elem(starts, byte_col)
+  defp char_col({:starts, starts}, _byte_col), do: elem(starts, tuple_size(starts) - 1) + 1
+
+  # The lines of the document, each with its line ending.
+  defp lines_with_endings(md) do
+    {lines, start} =
+      Enum.reduce(:binary.matches(md, ["\r\n", "\r", "\n"]), {[], 0}, fn {pos, size}, {lines, start} ->
+        {[binary_part(md, start, pos + size - start) | lines], pos + size}
+      end)
+
+    Enum.reverse(if start < byte_size(md), do: [rest(md, start) | lines], else: lines)
   end
 
   defp finalize_blocks(%{stack: [_document]} = p), do: p
   defp finalize_blocks(p), do: p |> close_top() |> finalize_blocks()
 
-  # Returns the closed block, or nil for a paragraph that held nothing but
-  # link reference definitions.
+  # Returns the closed block. For a paragraph that held nothing but link
+  # reference definitions, returns `{:link_ref_defs, definitions}` when they
+  # are kept and `nil` otherwise.
   defp finalize(p, block) do
     last_content_end = block.end
 
@@ -663,6 +762,7 @@ defmodule MDExPure.Parser.Blocks do
   defp finalize(p, %{type: :paragraph} = paragraph, _last_content_end) do
     case resolve_reference_link_definitions(p, paragraph) do
       {true, paragraph, p} -> {paragraph, p}
+      {false, %{link_ref_defs: defs}, p} -> {{:link_ref_defs, defs}, p}
       {false, _paragraph, p} -> {nil, p}
     end
   end
@@ -683,7 +783,7 @@ defmodule MDExPure.Parser.Blocks do
         end
 
       info = raw_info |> Entity.unescape_html() |> trim() |> Strings.unescape()
-      info = if info == "", do: option(p, :parse, :default_info_string) || "", else: info
+      info = if info == "", do: default_info(p), else: info
       literal = if literal != "" and :binary.last(literal) != ?\n, do: literal <> "\n", else: literal
       {%{code_block | info: info, literal: literal}, p}
     else
@@ -701,20 +801,38 @@ defmodule MDExPure.Parser.Blocks do
 
   defp finalize(p, block, _last_content_end), do: {block, p}
 
+  # comrak's `Parse::default_info`: `parse: [default_info_string: _]`, trimmed.
+  defp default_info(p) do
+    case option(p, :parse, :default_info_string) do
+      info when is_binary(info) -> Strings.trim_slice(info)
+      _ -> ""
+    end
+  end
+
   defp content(block), do: block.content |> Enum.reverse() |> IO.iodata_to_binary()
 
   # Takes the link reference definitions off the start of a paragraph and
-  # returns whether anything is left.
+  # returns whether anything is left. With
+  # `parse: [leave_link_reference_definitions: true]` the definitions are added
+  # to `:link_ref_defs` of the paragraph, the last one first.
   defp resolve_reference_link_definitions(p, paragraph) do
     content = content(paragraph)
-    {pos, indent, refmap} = parse_references(content, 0, 0, p.refmap)
+    {pos, indent, refmap, found} = parse_references(content, 0, 0, p.refmap, [])
 
     if pos == 0 do
       {not blank_to_line_end?(content), %{paragraph | content: [content]}, p}
     else
+      {start_line, _column} = paragraph.start
+      offsets = Enum.reverse(paragraph.offsets)
+
+      defs =
+        if option(p, :parse, :leave_link_reference_definitions),
+          do: link_ref_defs(Enum.reverse(found), content, List.to_tuple(offsets), start_line),
+          else: []
+
       consumed_lines = length(:binary.matches(binary_part(content, 0, pos), "\n"))
       content = rest(content, pos)
-      offsets = paragraph.offsets |> Enum.reverse() |> Enum.drop(consumed_lines)
+      offsets = Enum.drop(offsets, consumed_lines)
 
       {column, offsets} =
         case offsets do
@@ -722,27 +840,82 @@ defmodule MDExPure.Parser.Blocks do
           [] -> {p.first_nonspace, []}
         end
 
-      {start_line, _column} = paragraph.start
       paragraph = %{paragraph | content: [content], offsets: Enum.reverse(offsets), start: {start_line + consumed_lines, column + 1}}
+      paragraph = if defs == [], do: paragraph, else: Map.update(paragraph, :link_ref_defs, defs, &(defs ++ &1))
       {not blank_to_line_end?(content), paragraph, %{p | refmap: refmap}}
     end
   end
 
-  defp parse_references(content, pos, indent, refmap) do
+  # `found` holds `{offset, size, definition}` for every definition that was added to the reference map, the last one first.
+  defp parse_references(content, pos, indent, refmap, found) do
     with true <- byte_at(content, pos) == ?[,
          {consumed, definition} <- Inlines.parse_reference_inline(rest(content, pos)) do
-      refmap =
-        if definition,
-          do: Inlines.refmap_insert(refmap, Strings.normalize_label(definition.label), definition.url, definition.title),
-          else: refmap
+      {refmap, found} =
+        if definition do
+          refmap = Inlines.refmap_insert(refmap, Strings.normalize_label(definition.label), definition.url, definition.title)
+          {refmap, [{pos, consumed, definition} | found]}
+        else
+          {refmap, found}
+        end
 
       pos = pos + consumed
       indent = count_spaces(content, pos, 0)
-      parse_references(content, pos + indent, indent, refmap)
+      parse_references(content, pos + indent, indent, refmap, found)
     else
-      _ -> {pos, indent, refmap}
+      _ -> {pos, indent, refmap, found}
     end
   end
+
+  # The definitions as blocks, the last one first. A definition is at its
+  # bytes in the document, without the line ending after it.
+  defp link_ref_defs(found, content, offsets, start_line) do
+    {defs, _cursor} =
+      Enum.reduce(found, {[], {0, 0}}, fn {pos, size, definition}, {defs, cursor} ->
+        last = pos + size - if(:binary.at(content, pos + size - 1) == ?\n, do: 1, else: 0) - 1
+        {start, cursor} = seek(cursor, content, offsets, start_line, pos)
+        {stop, cursor} = seek(cursor, content, offsets, start_line, last)
+        label = Strings.normalize_label(definition.label, :preserve)
+        {[block(:link_reference_definition, start, stop, %{label: label, url: definition.url, title: definition.title}) | defs], cursor}
+      end)
+
+    defs
+  end
+
+  # comrak's `LineCursor::seek`: the line and column of the byte at `ix` of the
+  # content of a paragraph. The cursor is the line of the paragraph it is on
+  # and the offset that line starts at, and it only moves forward.
+  defp seek({line, start}, content, offsets, start_line, ix) do
+    case :binary.match(content, "\n", scope: {start, ix - start}) do
+      {newline, 1} -> seek({line + 1, newline + 1}, content, offsets, start_line, ix)
+      :nomatch -> {{start_line + line, elem(offsets, line) + ix - start + 1}, {line, start}}
+    end
+  end
+
+  # comrak's `insert_link_ref_defs`: puts the definitions among the children
+  # of their parents, and moves the end of the parent and of the blocks around
+  # it to the end of the last definition, up to the first block that ends later.
+  #
+  # Returns the block and the end that the block around it has to reach, or `nil`.
+  defp insert_link_ref_defs(block) do
+    {first, block} = Map.pop(block, :link_ref_defs_first, [])
+
+    {children, stop} =
+      block.children
+      |> Enum.reverse()
+      |> Enum.reduce({first, last_end(first)}, fn child, {children, stop} ->
+        {child, child_stop} = insert_link_ref_defs(child)
+        {before, child} = Map.pop(child, :link_ref_defs, [])
+        {following, child} = Map.pop(child, :link_ref_defs_after, [])
+        # `nil` sorts before every position.
+        {following ++ [child | before ++ children], Enum.max([stop, child_stop, last_end(before), last_end(following)])}
+      end)
+
+    block = %{block | children: children}
+    if stop != nil and block.end < stop, do: {%{block | end: stop}, stop}, else: {block, nil}
+  end
+
+  defp last_end([last | _]), do: last.end
+  defp last_end([]), do: nil
 
   defp determine_list_tight(list) do
     {_has_next, tight} =
@@ -792,12 +965,12 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp to_node(%{type: :paragraph} = block, refmap, context) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.options)
+    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
     {%MDExPure.Paragraph{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :heading} = block, refmap, context) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.options)
+    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
     {%MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
@@ -818,6 +991,10 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :html_block} = block, refmap, _context) do
     {%MDExPure.HtmlBlock{block_type: block.block_type, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :link_reference_definition} = block, refmap, _context) do
+    {%MDExPure.LinkReferenceDefinition{label: block.label, url: block.url, title: block.title, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :thematic_break} = block, refmap, _context) do

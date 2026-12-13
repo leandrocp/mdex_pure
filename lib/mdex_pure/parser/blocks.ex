@@ -42,6 +42,8 @@ defmodule MDExPure.Parser.Blocks do
       last_line_length: 0,
       last_content_line_end: {0, 0},
       refmap: Inlines.new_refmap(max(byte_size(md), @max_ref_size_floor)),
+      # The lines that end in "\r\n", as keys.
+      crlf_lines: %{},
       options: options
     }
 
@@ -55,13 +57,15 @@ defmodule MDExPure.Parser.Blocks do
   defp feed(p, _md, ix, size) when ix >= size, do: p
 
   defp feed(p, md, ix, size) do
-    eol =
+    {eol, p} =
       case :binary.match(md, ["\r", "\n"], scope: {ix, size - ix}) do
         {pos, 1} ->
-          if :binary.at(md, pos) == ?\r and pos + 1 < size and :binary.at(md, pos + 1) == ?\n, do: pos + 2, else: pos + 1
+          if :binary.at(md, pos) == ?\r and pos + 1 < size and :binary.at(md, pos + 1) == ?\n,
+            do: {pos + 2, %{p | crlf_lines: Map.put(p.crlf_lines, p.line_number + 1, true)}},
+            else: {pos + 1, p}
 
         :nomatch ->
-          size
+          {size, p}
       end
 
     p |> process_line(binary_part(md, ix, eol - ix)) |> feed(md, eol, size)
@@ -620,7 +624,7 @@ defmodule MDExPure.Parser.Blocks do
     p = finalize_blocks(p)
     [document] = p.stack
     {document, p} = finalize(p, document)
-    {node, _refmap} = to_node(document, p.refmap, p.options)
+    {node, _refmap} = to_node(document, p.refmap, %{options: p.options, crlf_lines: p.crlf_lines})
     node
   end
 
@@ -767,37 +771,37 @@ defmodule MDExPure.Parser.Blocks do
 
   # Inlines are parsed here, after every link reference definition is known,
   # in document order, as comrak's process_inlines does.
-  defp to_node(%{type: :document} = block, refmap, options) do
-    {nodes, refmap} = to_nodes(block.children, refmap, options)
+  defp to_node(%{type: :document} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
     {%MDExPure.Document{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
-  defp to_node(%{type: :block_quote} = block, refmap, options) do
-    {nodes, refmap} = to_nodes(block.children, refmap, options)
+  defp to_node(%{type: :block_quote} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
     {%MDExPure.BlockQuote{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
-  defp to_node(%{type: :list} = block, refmap, options) do
-    {nodes, refmap} = to_nodes(block.children, refmap, options)
+  defp to_node(%{type: :list} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
     {struct!(MDExPure.List, list_fields(block.list, nodes, block)), refmap}
   end
 
-  defp to_node(%{type: :item} = block, refmap, options) do
-    {nodes, refmap} = to_nodes(block.children, refmap, options)
+  defp to_node(%{type: :item} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
     {struct!(MDExPure.ListItem, list_fields(block.list, nodes, block)), refmap}
   end
 
-  defp to_node(%{type: :paragraph} = block, refmap, options) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, options)
+  defp to_node(%{type: :paragraph} = block, refmap, context) do
+    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.options)
     {%MDExPure.Paragraph{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
-  defp to_node(%{type: :heading} = block, refmap, options) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, options)
+  defp to_node(%{type: :heading} = block, refmap, context) do
+    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.options)
     {%MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
-  defp to_node(%{type: :code_block} = block, refmap, _options) do
+  defp to_node(%{type: :code_block} = block, refmap, _context) do
     node = %MDExPure.CodeBlock{
       fenced: block.fenced,
       fence_char: if(block.fenced, do: <<block.fence_char>>, else: ""),
@@ -812,16 +816,21 @@ defmodule MDExPure.Parser.Blocks do
     {node, refmap}
   end
 
-  defp to_node(%{type: :html_block} = block, refmap, _options) do
+  defp to_node(%{type: :html_block} = block, refmap, _context) do
     {%MDExPure.HtmlBlock{block_type: block.block_type, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
   end
 
-  defp to_node(%{type: :thematic_break} = block, refmap, _options) do
+  defp to_node(%{type: :thematic_break} = block, refmap, _context) do
     {%MDExPure.ThematicBreak{sourcepos: sourcepos(block)}, refmap}
   end
 
-  defp to_nodes(children, refmap, options) do
-    children |> Enum.reverse() |> Enum.map_reduce(refmap, &to_node(&1, &2, options))
+  defp to_nodes(children, refmap, context) do
+    children |> Enum.reverse() |> Enum.map_reduce(refmap, &to_node(&1, &2, context))
+  end
+
+  # Where the content of a block is in the document, for the source positions of its inlines.
+  defp inline_position(%{start: {line, _column}, offsets: offsets}, context) do
+    %{line: line, offsets: offsets |> Enum.reverse() |> List.to_tuple(), crlf_lines: context.crlf_lines}
   end
 
   defp list_fields(list, nodes, block) do

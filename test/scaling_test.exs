@@ -1,0 +1,94 @@
+defmodule MDExPure.ScalingTest do
+  # Rendering must take linear work on the inputs that make a naive Markdown
+  # parser quadratic: most come from cmark-gfm's test/pathological_tests.py and
+  # comrak's src/tests/pathological.rs. Work is counted in BEAM reductions,
+  # which do not depend on how busy the machine is, at one size and at twice
+  # that size. Quadratic work quadruples.
+  use ExUnit.Case, async: true
+
+  @size 2_000
+  @max_growth 2.6
+
+  @inputs [
+    :nested_block_quotes,
+    :block_quote_lines,
+    :paragraphs,
+    :one_long_paragraph,
+    :list_items,
+    :loose_list_items,
+    :nested_lists,
+    :empty_lines_in_nested_lists,
+    :thematic_break_prefix,
+    :fenced_code_lines,
+    :indented_code_with_blank_lines,
+    :html_block_lines,
+    :reference_definitions,
+    :nested_strong_emph,
+    :emph_closers_without_openers,
+    :emph_openers_without_closers,
+    :link_closers_without_openers,
+    :link_openers_without_closers,
+    :mismatched_openers_and_closers,
+    :openers_and_closers_multiple_of_3,
+    :link_openers_and_emph_closers,
+    :bracket_paren_pattern,
+    :image_bracket_pattern,
+    :nested_brackets,
+    :backticks,
+    :unclosed_inline_links,
+    :unclosed_comments,
+    :entities,
+    :backslashes
+  ]
+
+  for input <- @inputs do
+    test "#{input} takes linear work" do
+      work = work(input(unquote(input), @size))
+      doubled = work(input(unquote(input), 2 * @size))
+
+      assert doubled / work < @max_growth, "#{unquote(input)}: #{work} reductions at #{@size}, #{doubled} at #{2 * @size}"
+    end
+  end
+
+  defp work(markdown) do
+    task =
+      Task.async(fn ->
+        {:reductions, before} = Process.info(self(), :reductions)
+        {:ok, _html} = MDExPure.markdown_to_html(markdown, render: [unsafe: true])
+        {:reductions, after_} = Process.info(self(), :reductions)
+        after_ - before
+      end)
+
+    Task.await(task, 60_000)
+  end
+
+  defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
+  defp input(:block_quote_lines, n), do: String.duplicate("> a\n", n)
+  defp input(:paragraphs, n), do: String.duplicate("a\n\n", n)
+  defp input(:one_long_paragraph, n), do: String.duplicate("a b c\n", n)
+  defp input(:list_items, n), do: String.duplicate("- a\n", n)
+  defp input(:loose_list_items, n), do: String.duplicate("- a\n\n", n)
+  defp input(:nested_lists, n), do: Enum.map_join(0..n, "\n", &(String.duplicate("  ", rem(&1, 40)) <> "- a")) <> "\n"
+  defp input(:empty_lines_in_nested_lists, n), do: String.duplicate("- ", 60) <> "x" <> String.duplicate("\n", n)
+  defp input(:thematic_break_prefix, n), do: String.duplicate("- ", n) <> "x\n"
+  defp input(:fenced_code_lines, n), do: "```\n" <> String.duplicate("code\n", n) <> "```\n"
+  defp input(:indented_code_with_blank_lines, n), do: String.duplicate("    a\n\n", n)
+  defp input(:html_block_lines, n), do: "<div>\n" <> String.duplicate("x\n", n) <> "</div>\n"
+  defp input(:reference_definitions, n), do: Enum.map_join(1..n, &"[#{&1}]: /url#{&1}\n") <> "\n" <> Enum.map_join(1..n, &"[#{&1}] ")
+  defp input(:nested_strong_emph, n), do: String.duplicate("*a **a ", n) <> "b" <> String.duplicate(" a** a*", n)
+  defp input(:emph_closers_without_openers, n), do: String.duplicate("a_ ", n)
+  defp input(:emph_openers_without_closers, n), do: String.duplicate("_a ", n)
+  defp input(:link_closers_without_openers, n), do: String.duplicate("a]", n)
+  defp input(:link_openers_without_closers, n), do: String.duplicate("[a", n)
+  defp input(:mismatched_openers_and_closers, n), do: String.duplicate("*a_ ", n)
+  defp input(:openers_and_closers_multiple_of_3, n), do: "a**b" <> String.duplicate("c* ", n)
+  defp input(:link_openers_and_emph_closers, n), do: String.duplicate("[ a_", n)
+  defp input(:bracket_paren_pattern, n), do: String.duplicate("[ (](", n)
+  defp input(:image_bracket_pattern, n), do: String.duplicate("![[]()", n)
+  defp input(:nested_brackets, n), do: String.duplicate("[", n) <> "a" <> String.duplicate("]", n)
+  defp input(:backticks, n), do: Enum.map_join(1..n, &("e" <> String.duplicate("`", rem(&1, 79) + 1)))
+  defp input(:unclosed_inline_links, n), do: String.duplicate("[a](<b", n)
+  defp input(:unclosed_comments, n), do: String.duplicate("</", n) <> String.duplicate("<!--", n)
+  defp input(:entities, n), do: String.duplicate("&amp;&#35;&x;&", n)
+  defp input(:backslashes, n), do: String.duplicate("\\*\\a\\\n", n)
+end

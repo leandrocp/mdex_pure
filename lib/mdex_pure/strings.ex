@@ -1,0 +1,131 @@
+defmodule MDExPure.Strings do
+  @moduledoc false
+
+  # Port of the parts of comrak 1.4.0's src/strings.rs that the inline phase and
+  # link reference definitions use, with the byte classes of src/ctype.rs as guards.
+
+  alias MDExPure.Entity
+
+  # ctype.rs: `CMARK_CTYPE_CLASS`. `isspace` has no vertical tab and no form feed.
+  defguard isspace(byte) when byte === ?\s or byte === ?\t or byte === ?\n or byte === ?\r
+  defguard ispunct(byte) when byte in 0x21..0x2F or byte in 0x3A..0x40 or byte in 0x5B..0x60 or byte in 0x7B..0x7E
+  defguard isdigit(byte) when byte in ?0..?9
+  defguard isalpha(byte) when byte in ?A..?Z or byte in ?a..?z
+  defguard isalnum(byte) when isdigit(byte) or isalpha(byte)
+
+  # Rust's `char::is_whitespace`: the code points with the Unicode White_Space property.
+  defguard is_whitespace(char)
+           when char in 0x09..0x0D or char === 0x20 or char === 0x85 or char === 0xA0 or char === 0x1680 or char in 0x2000..0x200A or
+                  char === 0x2028 or char === 0x2029 or char === 0x202F or char === 0x205F or char === 0x3000
+
+  @doc """
+  Removes the backslash in front of every ASCII punctuation character.
+  """
+  @spec unescape(binary()) :: binary()
+  def unescape(s) do
+    case :binary.match(s, "\\") do
+      :nomatch -> s
+      {start, 1} -> unescape(binary_part(s, start, byte_size(s) - start), binary_part(s, 0, start))
+    end
+  end
+
+  defp unescape(<<?\\, byte, rest::binary>>, acc) when ispunct(byte), do: unescape(rest, <<acc::binary, byte>>)
+  defp unescape(<<byte, rest::binary>>, acc), do: unescape(rest, <<acc::binary, byte>>)
+  defp unescape(<<>>, acc), do: acc
+
+  @spec clean_autolink(binary(), :uri | :email) :: binary()
+  def clean_autolink(url, kind) do
+    case {trim_slice(url), kind} do
+      {"", _kind} -> ""
+      {url, :email} -> "mailto:" <> Entity.unescape_html(url)
+      {url, :uri} -> Entity.unescape_html(url)
+    end
+  end
+
+  @doc """
+  The text of a code span: line endings become spaces, and one space is removed
+  from each end when both ends have one and the text is not only spaces.
+  """
+  @spec normalize_code(binary()) :: binary()
+  def normalize_code(v) do
+    v = :binary.replace(v, "\n", " ", [:global])
+    size = byte_size(v)
+
+    if size >= 2 and :binary.first(v) == ?\s and :binary.last(v) == ?\s and not only_spaces?(v),
+      do: binary_part(v, 1, size - 2),
+      else: v
+  end
+
+  defp only_spaces?(<<?\s, rest::binary>>), do: only_spaces?(rest)
+  defp only_spaces?(rest), do: rest == <<>>
+
+  # `String.trim/1` and `:string.trim/3` trim other sets (Unicode whitespace,
+  # grapheme clusters) and read the binary from its start.
+  @spec ltrim_slice(binary()) :: binary()
+  def ltrim_slice(<<byte, rest::binary>>) when isspace(byte), do: ltrim_slice(rest)
+  def ltrim_slice(s), do: s
+
+  @doc """
+  Removes trailing spaces, tabs and line endings. comrak's `rtrim`, `rtrim_slice` and `rtrim_cow`.
+  """
+  @spec rtrim_slice(binary()) :: binary()
+  def rtrim_slice(s), do: rtrim_slice(s, byte_size(s))
+
+  defp rtrim_slice(_s, 0), do: <<>>
+
+  defp rtrim_slice(s, size) do
+    case :binary.at(s, size - 1) do
+      byte when isspace(byte) -> rtrim_slice(s, size - 1)
+      _ -> binary_part(s, 0, size)
+    end
+  end
+
+  @spec trim_slice(binary()) :: binary()
+  def trim_slice(s), do: s |> ltrim_slice() |> rtrim_slice()
+
+  @spec clean_url(binary()) :: binary()
+  def clean_url(url) do
+    case trim_slice(url) do
+      "" -> ""
+      url -> url |> Entity.unescape_html() |> unescape()
+    end
+  end
+
+  @spec clean_title(binary()) :: binary()
+  def clean_title(<<>>), do: <<>>
+
+  def clean_title(title) do
+    size = byte_size(title)
+
+    inner =
+      case {:binary.first(title), :binary.last(title)} do
+        {open, close} when size >= 2 and {open, close} in [{?', ?'}, {?(, ?)}, {?", ?"}] -> binary_part(title, 1, size - 2)
+        _ -> title
+      end
+
+    inner |> Entity.unescape_html() |> unescape()
+  end
+
+  @doc """
+  The key of a link label in the reference map: trimmed, each run of whitespace
+  collapsed to one space and, with `:fold`, case folded.
+  """
+  @spec normalize_label(binary(), :fold | :preserve) :: binary()
+  def normalize_label(i, casing \\ :fold) do
+    v = i |> trim_slice() |> collapse_whitespace(<<>>, false)
+
+    case casing do
+      # comrak folds with `caseless::default_case_fold_str` (full case folding of
+      # the caseless crate's Unicode version); this is OTP's.
+      :fold -> v |> :string.casefold() |> IO.chardata_to_string()
+      :preserve -> v
+    end
+  end
+
+  defp collapse_whitespace(<<char::utf8, rest::binary>>, acc, last_was_whitespace) when is_whitespace(char) do
+    if last_was_whitespace, do: collapse_whitespace(rest, acc, true), else: collapse_whitespace(rest, <<acc::binary, ?\s>>, true)
+  end
+
+  defp collapse_whitespace(<<byte, rest::binary>>, acc, _last_was_whitespace), do: collapse_whitespace(rest, <<acc::binary, byte>>, false)
+  defp collapse_whitespace(<<>>, acc, _last_was_whitespace), do: acc
+end

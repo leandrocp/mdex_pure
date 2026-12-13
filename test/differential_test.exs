@@ -24,11 +24,7 @@ defmodule MDExPure.DifferentialTest do
   for file <- Fixtures.files() do
     @fixture file
     test "documents of #{file}" do
-      Fixtures.check(@fixture, :ast, @known_failures, fn example, options ->
-        {:ok, native} = MDExNative.Comrak.parse_document(example.markdown, options)
-        actual = with {:ok, document} <- MDExPure.parse_document(example.markdown, options), do: document
-        {actual, Fixtures.to_pure(native)}
-      end)
+      Fixtures.check(@fixture, :ast, @known_failures, &Fixtures.ast_result/2)
     end
   end
 end

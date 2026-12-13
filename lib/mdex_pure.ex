@@ -6,10 +6,15 @@ defmodule MDExPure do
   The functions, options and node structs are the ones `MDExNative.Comrak` has,
   so [MDEx](https://hex.pm/packages/mdex) can use either package.
 
-  Nothing is ported yet: every function reports `MDExPure.NotImplementedError`.
+  Ported so far: CommonMark with comrak's default options, as `parse_document/2`,
+  `markdown_to_html/2` and `document_to_html/2`. The parser reads no option yet
+  and the HTML renderer reads the `render:` options of core nodes; the others
+  are ignored. The remaining functions report `MDExPure.NotImplementedError`.
   """
 
+  alias MDExPure.Html
   alias MDExPure.NotImplementedError
+  alias MDExPure.Parser.Blocks
 
   @comrak_version "1.4.0"
 
@@ -27,13 +32,16 @@ defmodule MDExPure do
   def comrak_version, do: @comrak_version
 
   @spec parse_document(markdown(), options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
-  def parse_document(markdown, options \\ []) when is_binary(markdown), do: not_implemented(:parse_document, options)
+  def parse_document(markdown, options \\ []) when is_binary(markdown), do: {:ok, Blocks.parse(markdown, options(options))}
 
   @spec markdown_to_html(markdown(), options()) :: {:ok, html()} | {:error, Exception.t()}
-  def markdown_to_html(markdown, options \\ []) when is_binary(markdown), do: not_implemented(:markdown_to_html, options)
+  def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
+    options = options(options)
+    {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
+  end
 
   @spec document_to_html(MDExPure.Document.t(), options()) :: {:ok, html()} | {:error, Exception.t()}
-  def document_to_html(%MDExPure.Document{}, options \\ []), do: not_implemented(:document_to_html, options)
+  def document_to_html(%MDExPure.Document{} = document, options \\ []), do: {:ok, Html.format_document(document, options(options))}
 
   @spec markdown_to_xml(markdown(), options()) :: {:ok, xml()} | {:error, Exception.t()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown), do: not_implemented(:markdown_to_xml, options)
@@ -54,4 +62,13 @@ defmodule MDExPure do
   def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, function: {:safe_html, 2})
 
   defp not_implemented(name, _options), do: {:error, %NotImplementedError{function: {name, 2}}}
+
+  # Callers pass keyword lists (as to `MDExNative.Comrak`) or the maps MDEx builds.
+  defp options(options) do
+    options = Map.new(options)
+    %{extension: group(options[:extension]), parse: group(options[:parse]), render: group(options[:render])}
+  end
+
+  defp group(nil), do: %{}
+  defp group(group), do: Map.new(group)
 end

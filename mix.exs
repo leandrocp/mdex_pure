@@ -33,7 +33,7 @@ defmodule MDExPure.MixProject do
       maintainers: ["Leandro Pereira"],
       licenses: ["MIT"],
       links: %{GitHub: @source_url, comrak: "https://crates.io/crates/comrak"},
-      files: ~w[lib mix.exs README.md LICENSE.md]
+      files: ~w[lib priv mix.exs README.md LICENSE.md]
     ]
   end
 

@@ -1,0 +1,738 @@
+defmodule MDExPure.Parser.Inlines do
+  @moduledoc false
+
+  # Port of comrak 1.4.0's src/parser/inlines.rs for CommonMark with default
+  # options, of `parse_inlines`, `postprocess_text_nodes` and
+  # `parse_reference_inline` in src/parser/mod.rs, and of `RefMap`.
+  #
+  # comrak appends nodes to a mutable tree and keeps the delimiters in a doubly
+  # linked list beside it. Here the inlines of the innermost open bracket are a
+  # reversed list of tokens, and each open bracket keeps the list of the scope
+  # around it:
+  #
+  #   {:text, start, stop, literal}
+  #   {:delim, start, stop, byte, can_open, can_close}   a run of "*" or "_"
+  #   {:node, start, stop, struct}
+  #   {:splice, tokens}                                  the tokens of a bracket that did not become a link
+  #
+  # `start` and `stop` are byte offsets into the subject, `stop` exclusive. No
+  # node gets a `sourcepos` yet; these offsets are what it will be computed from.
+  #
+  # A bracket that closes as a link runs `process_emphasis/1` over its own
+  # tokens, which are the delimiters comrak finds above `stack_bottom`.
+
+  import Bitwise, only: [>>>: 2]
+  import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
+
+  alias MDExPure.{Code, Emph, Entity, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Strings, Strong, Text}
+
+  @maxbackticks 80
+  @max_link_label_length 1000
+
+  # The fields of comrak's `Subject` that default options use. `brackets` holds
+  # `{image, position, bracket_after, opener, tokens}`, innermost first: `opener`
+  # is the "[" or "![" text token and `tokens` the scope around the bracket.
+  # An `unclosed_*` field is the offset from which no opener of that kind has a closer.
+  defstruct [
+    :input,
+    :len,
+    :refmap,
+    brackets: [],
+    depth: 0,
+    dead_link_openers: 0,
+    backticks: %{},
+    scanned_for_backticks: false,
+    unclosed_cdata: nil,
+    unclosed_declaration: nil,
+    unclosed_pi: nil,
+    unclosed_comment: nil
+  ]
+
+  ## Reference map
+
+  @doc """
+  An empty reference map. `max_ref_size` is what comrak's `Parser::parse` sets:
+  the byte size of the document or `MAX_REF_SIZE_FLOOR`, whichever is larger.
+  """
+  def new_refmap(max_ref_size), do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0}
+
+  @doc """
+  Adds a link reference definition under its normalized label. The first definition of a label wins.
+  """
+  def refmap_insert(%{map: map} = refmap, normalized_label, url, title) do
+    reference = %{url: url, title: title, size: size_with_nul_replaced(url) + size_with_nul_replaced(title)}
+    %{refmap | map: Map.put_new(map, normalized_label, reference)}
+  end
+
+  # The size once every NUL is U+FFFD, which takes two bytes more.
+  defp size_with_nul_replaced(s), do: byte_size(s) + 2 * length(:binary.matches(s, <<0>>))
+
+  # The references a document expands are limited to `max_ref_size` bytes in
+  # total, so the count goes from one inline parse to the next.
+  defp lookup(%{map: map, max_ref_size: max_ref_size, ref_size: ref_size} = refmap, label) do
+    case map do
+      %{^label => %{size: size} = reference} when size <= max_ref_size - ref_size -> {reference, %{refmap | ref_size: ref_size + size}}
+      _ -> nil
+    end
+  end
+
+  ## Parsers
+
+  @doc """
+  Parses the content of a paragraph or heading into inline nodes.
+
+  Returns the nodes and the reference map with its `ref_size` updated.
+  """
+  def parse_inlines(content, refmap, _options) do
+    input = Strings.rtrim_slice(content)
+    subject = %__MODULE__{input: input, len: byte_size(input), refmap: refmap}
+    {subject, tokens} = parse_inline(subject, 0, [])
+
+    # `clear_brackets`: what is still open is text.
+    tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
+
+    {process_emphasis(flatten(tokens, [])), subject.refmap}
+  end
+
+  defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
+
+  defp parse_inline(%{input: input} = subject, pos, tokens) do
+    {subject, pos, tokens} =
+      case :binary.at(input, pos) do
+        ?\n -> handle_newline(subject, pos, tokens)
+        ?` -> handle_backticks(subject, pos, tokens)
+        ?\\ -> handle_backslash(subject, pos, tokens)
+        ?& -> handle_entity(subject, pos, tokens)
+        ?< -> handle_pointy_brace(subject, pos, tokens)
+        byte when byte == ?* or byte == ?_ -> handle_delim(subject, pos, tokens, byte)
+        ?[ -> push_bracket(subject, false, {:text, pos, pos + 1, "["}, pos + 1, tokens)
+        ?] -> handle_close_bracket(subject, pos, tokens)
+        ?! -> handle_bang(subject, pos, tokens)
+        _ -> handle_text(subject, pos, tokens)
+      end
+
+    parse_inline(subject, pos, tokens)
+  end
+
+  # comrak asks about "^" with or without the footnotes extension.
+  defp handle_bang(%{input: input} = subject, pos, tokens) do
+    case input do
+      <<_::binary-size(pos), "![^", _::binary>> -> {subject, pos + 1, [{:text, pos, pos + 1, "!"} | tokens]}
+      <<_::binary-size(pos), "![", _::binary>> -> push_bracket(subject, true, {:text, pos, pos + 2, "!["}, pos + 2, tokens)
+      _ -> {subject, pos + 1, [{:text, pos, pos + 1, "!"} | tokens]}
+    end
+  end
+
+  # The catch-all arm of comrak's `parse_inline`. With other options comrak also
+  # stops at `"`, and gives `'`, `-`, `.`, `:`, `^`, `$` and `{` an arm when they
+  # come first; with default options each of those arms makes a text node of
+  # that one byte, which `postprocess_text_nodes` joins to its neighbours.
+  defp handle_text(%{input: input, len: len} = subject, pos, tokens) do
+    <<_::binary-size(pos), rest::binary>> = input
+    endpos = find_special_char(rest, pos)
+    contents = binary_part(input, pos, endpos - pos)
+    # Only "\n" can follow: a line ending is never "\r" once the block phase has read the line.
+    contents = if endpos < len and :binary.at(input, endpos) == ?\n, do: Strings.rtrim_slice(contents), else: contents
+
+    case contents do
+      <<>> -> {subject, endpos, tokens}
+      _ -> {subject, endpos, [{:text, pos, pos + byte_size(contents), contents} | tokens]}
+    end
+  end
+
+  # comrak's `ByteTables.special` for default options, without `"` (see `handle_text/3`).
+  defp find_special_char(<<byte, rest::binary>>, pos) when byte not in [?\n, ?_, ?*, ?`, ?\\, ?&, ?<, ?[, ?], ?!],
+    do: find_special_char(rest, pos + 1)
+
+  defp find_special_char(_rest, pos), do: pos
+
+  defp handle_newline(%{input: input} = subject, nlpos, tokens) do
+    node =
+      if nlpos > 1 and binary_part(input, nlpos - 2, 2) == "  ",
+        do: {:node, nlpos - 2, nlpos + 1, %LineBreak{}},
+        else: {:node, nlpos, nlpos + 1, %SoftBreak{}}
+
+    {subject, skip_spaces(input, nlpos + 1), [node | tokens]}
+  end
+
+  defp handle_backticks(%{input: input} = subject, startpos, tokens) do
+    openticks = take_while(input, startpos, ?`) - startpos
+
+    case scan_to_closing_backtick(subject, startpos + openticks, openticks) do
+      {nil, subject} ->
+        pos = startpos + openticks
+        {subject, pos, [{:text, startpos, pos, binary_part(input, startpos, openticks)} | tokens]}
+
+      {endpos, subject} ->
+        literal = Strings.normalize_code(binary_part(input, startpos + openticks, endpos - startpos - 2 * openticks))
+        {subject, endpos, [{:node, startpos, endpos, %Code{num_backticks: openticks, literal: literal}} | tokens]}
+    end
+  end
+
+  defp handle_backslash(%{input: input} = subject, startpos, tokens) do
+    case input do
+      # comrak wraps the character in an `Escaped` node, which `postprocess_text_nodes`
+      # turns back into text unless `escaped_char_spans` is set.
+      <<_::binary-size(startpos), ?\\, byte, _::binary>> when ispunct(byte) ->
+        {subject, startpos + 2, [{:text, startpos, startpos + 2, <<byte>>} | tokens]}
+
+      <<_::binary-size(startpos), ?\\, ?\n, _::binary>> ->
+        {subject, skip_spaces(input, startpos + 2), [{:node, startpos, startpos + 2, %LineBreak{}} | tokens]}
+
+      _ ->
+        {subject, startpos + 1, [{:text, startpos, startpos + 1, "\\"} | tokens]}
+    end
+  end
+
+  defp handle_entity(%{input: input, len: len} = subject, pos, tokens) do
+    case Entity.unescape(binary_part(input, pos, len - pos)) do
+      nil -> {subject, pos + 1, [{:text, pos, pos + 1, "&"} | tokens]}
+      {characters, size} -> {subject, pos + size, [{:text, pos, pos + size, characters} | tokens]}
+    end
+  end
+
+  defp handle_pointy_brace(%{input: input, len: len} = subject, startpos, tokens) do
+    pos = startpos + 1
+    rest = binary_part(input, pos, len - pos)
+
+    cond do
+      matchlen = Scanners.autolink_uri(rest) ->
+        {subject, pos + matchlen, [make_autolink(input, :uri, startpos, pos + matchlen) | tokens]}
+
+      matchlen = Scanners.autolink_email(rest) ->
+        {subject, pos + matchlen, [make_autolink(input, :email, startpos, pos + matchlen) | tokens]}
+
+      true ->
+        case scan_html(subject, pos, rest) do
+          {nil, subject} ->
+            {subject, pos, [{:text, startpos, pos, "<"} | tokens]}
+
+          {matchlen, subject} ->
+            endpos = pos + matchlen
+            {subject, endpos, [{:node, startpos, endpos, %HtmlInline{literal: binary_part(input, startpos, endpos - startpos)}} | tokens]}
+        end
+    end
+  end
+
+  defp make_autolink(input, kind, start, stop) do
+    url = binary_part(input, start + 1, stop - start - 2)
+    text = %Text{literal: Entity.unescape_html(url)}
+    {:node, start, stop, %Link{url: Strings.clean_autolink(url, kind), title: "", nodes: [text]}}
+  end
+
+  # The raw HTML that starts at the "<" before `pos`, as the number of bytes it
+  # takes after that "<". `rest` is the input from `pos`.
+  #
+  # As in comrak, once a comment opener is known to have no closer, no later
+  # "<!" starts a comment, a declaration or a CDATA section.
+  defp scan_html(%{unclosed_comment: unclosed} = subject, pos, <<?!, byte, after_byte::binary>> = rest) when unclosed == nil or pos < unclosed do
+    case {byte, after_byte} do
+      {?-, <<"->", _::binary>>} ->
+        {4, subject}
+
+      {?-, <<"-->", _::binary>>} ->
+        {5, subject}
+
+      {?-, <<?-, _::binary>>} ->
+        closer(subject, :unclosed_comment, pos, fn ->
+          case Scanners.html_comment(binary_part(rest, 1, byte_size(rest) - 1)) do
+            nil -> :unclosed
+            matchlen -> {:closed, matchlen + 1}
+          end
+        end)
+
+      {?[, <<>>} ->
+        {nil, subject}
+
+      {?[, _} ->
+        closer(subject, :unclosed_cdata, pos, fn ->
+          case Scanners.html_cdata(after_byte) do
+            nil -> :unopened
+            # The scanner does not read the "]]>", which has to follow.
+            matchlen -> if matchlen + 5 <= byte_size(rest), do: {:closed, matchlen + 5}, else: :unclosed
+          end
+        end)
+
+      _ ->
+        closer(subject, :unclosed_declaration, pos, fn ->
+          case Scanners.html_declaration(binary_part(rest, 1, byte_size(rest) - 1)) do
+            nil -> :unopened
+            # 2 for the "!" and the ">", which the scanner does not read.
+            matchlen -> if matchlen + 2 <= byte_size(rest), do: {:closed, matchlen + 2}, else: :unclosed
+          end
+        end)
+    end
+  end
+
+  defp scan_html(subject, pos, <<??, _, _::binary>> = rest) do
+    closer(subject, :unclosed_pi, pos, fn ->
+      # 3 for the "?" and the "?>". The body can be empty.
+      matchlen = Scanners.html_processing_instruction(binary_part(rest, 1, byte_size(rest) - 1)) || 0
+      if matchlen + 3 <= byte_size(rest), do: {:closed, matchlen + 3}, else: :unclosed
+    end)
+  end
+
+  defp scan_html(subject, _pos, <<_, _, _::binary>> = rest), do: {Scanners.html_tag(rest), subject}
+  defp scan_html(subject, _pos, _rest), do: {nil, subject}
+
+  # comrak's `Unclosed::closer`: an opener that has no closer makes every later
+  # opener of its kind fail without a scan, which keeps repeated openers linear.
+  defp closer(subject, field, opener, scan) do
+    case Map.fetch!(subject, field) do
+      unclosed when unclosed != nil and opener >= unclosed ->
+        {nil, subject}
+
+      _ ->
+        case scan.() do
+          {:closed, matchlen} -> {matchlen, subject}
+          :unclosed -> {nil, Map.replace!(subject, field, opener)}
+          :unopened -> {nil, subject}
+        end
+    end
+  end
+
+  defp handle_delim(%{input: input} = subject, startpos, tokens, byte) do
+    {pos, can_open, can_close} = scan_delims(subject, startpos, byte)
+
+    token =
+      if can_open or can_close,
+        do: {:delim, startpos, pos, byte, can_open, can_close},
+        else: {:text, startpos, pos, binary_part(input, startpos, pos - startpos)}
+
+    {subject, pos, [token | tokens]}
+  end
+
+  ## Emphasis and bracket processing
+
+  # comrak walks its delimiter list upwards looking for closers and, from each
+  # closer, downwards for an opener, moving the nodes in between into a new
+  # node. Here the delimiters that can still open are a stack, each with the
+  # tokens that follow it, so a closer finds its opener and the content between
+  # them in one walk down the stack.
+  #
+  # A stack entry is `{{byte, position, length, count, start, can_close}, tokens}`:
+  # `position` and `length` are those of comrak's `Delimiter`, which do not
+  # change, and `count` is how many delimiters are left, from `start`.
+  #
+  # `openers_bottom` holds, per kind of closer, the position below which no
+  # opener for it exists, which is what keeps the walks linear in total.
+  defp process_emphasis(tokens), do: process_emphasis(tokens, [], [], %{})
+
+  defp process_emphasis([{:delim, start, stop, byte, can_open, true} | rest], stack, bottom, openers_bottom) do
+    {stack, bottom, openers_bottom} = close_delimiter({byte, stop, stop - start, stop - start, can_open}, stack, bottom, openers_bottom)
+    process_emphasis(rest, stack, bottom, openers_bottom)
+  end
+
+  defp process_emphasis([{:delim, start, stop, byte, true, false} | rest], stack, bottom, openers_bottom) do
+    process_emphasis(rest, [{{byte, stop, stop - start, stop - start, start, false}, []} | stack], bottom, openers_bottom)
+  end
+
+  defp process_emphasis([token | rest], [{delimiter, tokens} | stack], bottom, openers_bottom) do
+    process_emphasis(rest, [{delimiter, [token | tokens]} | stack], bottom, openers_bottom)
+  end
+
+  defp process_emphasis([token | rest], [], bottom, openers_bottom), do: process_emphasis(rest, [], [token | bottom], openers_bottom)
+
+  # What is left on the stack is text.
+  defp process_emphasis([], stack, bottom, _openers_bottom) do
+    stack
+    |> Enum.reverse()
+    |> Enum.reduce(bottom, fn {delimiter, tokens}, below -> tokens ++ [delimiter_text(delimiter) | below] end)
+    |> to_nodes([], [])
+  end
+
+  # One closer, as `{byte, position, length, count, can_open}`: `count` of its
+  # delimiters are left, and they end at `position`.
+  defp close_delimiter({byte, position, length, count, can_open} = closer, stack, bottom, openers_bottom) do
+    ix = if(byte == ?*, do: 6, else: 0) + if(can_open, do: 3, else: 0) + rem(length, 3)
+
+    case find_opener(stack, closer, Map.get(openers_bottom, ix, 0), []) do
+      nil ->
+        openers_bottom = Map.put(openers_bottom, ix, position)
+
+        if can_open do
+          {[{{byte, position, length, count, position - count, true}, []} | stack], bottom, openers_bottom}
+        else
+          {stack, bottom} = push_token(stack, bottom, delimiter_text({byte, position, length, count, position - count, true}))
+          {stack, bottom, openers_bottom}
+        end
+
+      {{{^byte, opener_position, opener_length, opener_count, opener_start, opener_can_close}, tokens}, between, stack} ->
+        # `insert_emph`: the delimiters between the two are text inside the new node.
+        tokens = Enum.reduce(between, tokens, fn {delimiter, tokens}, inside -> tokens ++ [delimiter_text(delimiter) | inside] end)
+        use_delims = if count >= 2 and opener_count >= 2, do: 2, else: 1
+        opener_count = opener_count - use_delims
+        count = count - use_delims
+        nodes = to_nodes(tokens, [], [])
+        emph = {:node, opener_start + opener_count, position - count, if(use_delims == 1, do: %Emph{nodes: nodes}, else: %Strong{nodes: nodes})}
+
+        {stack, bottom} =
+          if opener_count == 0,
+            do: push_token(stack, bottom, emph),
+            else: {[{{byte, opener_position, opener_length, opener_count, opener_start, opener_can_close}, [emph]} | stack], bottom}
+
+        if count == 0,
+          do: {stack, bottom, openers_bottom},
+          else: close_delimiter({byte, position, length, count, can_open}, stack, bottom, openers_bottom)
+    end
+  end
+
+  # Walks down the stack to the opener of `closer`. Returns the opener's entry,
+  # the entries above it, lowest first, and the stack below it.
+  defp find_opener(
+         [{{opener_byte, opener_position, opener_length, _count, _start, opener_can_close}, _tokens} = entry | stack],
+         closer,
+         openers_bottom,
+         between
+       )
+       when opener_position >= openers_bottom do
+    {byte, _position, length, _count, can_open} = closer
+
+    # Every entry can open. When one of the two runs can both open and close,
+    # their lengths must not add up to a multiple of 3 unless both are one
+    # (rules 9 and 10 of https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis).
+    odd_match = (can_open or opener_can_close) and rem(opener_length + length, 3) == 0 and not (rem(opener_length, 3) == 0 and rem(length, 3) == 0)
+
+    if opener_byte == byte and not odd_match,
+      do: {entry, between, stack},
+      else: find_opener(stack, closer, openers_bottom, [entry | between])
+  end
+
+  defp find_opener(_stack, _closer, _openers_bottom, _between), do: nil
+
+  defp push_token([{delimiter, tokens} | stack], bottom, token), do: {[{delimiter, [token | tokens]} | stack], bottom}
+  defp push_token([], bottom, token), do: {[], [token | bottom]}
+
+  defp delimiter_text({byte, _position, _length, count, start, _can_close}), do: {:text, start, start + count, :binary.copy(<<byte>>, count)}
+
+  # Turns reversed tokens into nodes and, as `postprocess_text_nodes` does,
+  # joins adjacent texts and drops a text that is empty.
+  defp to_nodes([{:text, _start, _stop, literal} | tokens], texts, nodes), do: to_nodes(tokens, [literal | texts], nodes)
+  defp to_nodes([{:node, _start, _stop, node} | tokens], texts, nodes), do: to_nodes(tokens, [], [node | text_node(texts, nodes)])
+  defp to_nodes([], texts, nodes), do: text_node(texts, nodes)
+
+  defp text_node([], nodes), do: nodes
+
+  defp text_node(texts, nodes) do
+    case IO.iodata_to_binary(texts) do
+      <<>> -> nodes
+      literal -> [%Text{literal: literal} | nodes]
+    end
+  end
+
+  defp push_bracket(%{brackets: brackets, depth: depth} = subject, image, opener, pos, tokens) do
+    brackets =
+      case brackets do
+        [{last_image, position, _bracket_after, last_opener, outer} | rest] -> [{last_image, position, true, last_opener, outer} | rest]
+        [] -> []
+      end
+
+    {%{subject | brackets: [{image, pos, false, opener, tokens} | brackets], depth: depth + 1}, pos, []}
+  end
+
+  # Drops the innermost bracket, whose opener and tokens become tokens of the scope around it.
+  defp pop_bracket(%{brackets: [{_image, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject, tokens) do
+    {%{subject | brackets: brackets, depth: depth - 1, dead_link_openers: min(subject.dead_link_openers, depth - 1)}, splice(tokens, opener, outer)}
+  end
+
+  # Not `tokens ++ [opener | outer]`: a bracket closed n levels deep would be copied n times.
+  defp splice([], opener, outer), do: [opener | outer]
+  defp splice(tokens, opener, outer), do: [{:splice, tokens}, opener | outer]
+
+  # Reversed tokens, with the spliced ones in place, in source order.
+  defp flatten([{:splice, spliced} | tokens], flat), do: flatten(tokens, flatten(spliced, flat))
+  defp flatten([token | tokens], flat), do: flatten(tokens, [token | flat])
+  defp flatten([], flat), do: flat
+
+  defp handle_close_bracket(%{brackets: []} = subject, pos, tokens), do: {subject, pos + 1, [{:text, pos, pos + 1, "]"} | tokens]}
+
+  defp handle_close_bracket(%{input: input, len: len, brackets: [{image, position, bracket_after, _opener, _outer} | _]} = subject, pos, tokens) do
+    initial_pos = pos + 1
+
+    # `render.ignore_empty_links`, off by default, is checked here in comrak.
+    with true <- image or subject.depth > subject.dead_link_openers,
+         nil <- inline_link(input, len, initial_pos),
+         nil <- reference_link(subject, initial_pos, position, bracket_after) do
+      no_match(subject, pos, tokens)
+    else
+      false -> no_match(subject, pos, tokens)
+      {endpos, url, title, refmap} -> close_bracket_match(%{subject | refmap: refmap}, tokens, url, title, endpos)
+      {endpos, url, title} -> close_bracket_match(subject, tokens, url, title, endpos)
+    end
+  end
+
+  defp no_match(subject, pos, tokens) do
+    {subject, tokens} = pop_bracket(subject, tokens)
+    {subject, pos + 1, [{:text, pos, pos + 1, "]"} | tokens]}
+  end
+
+  # A link destination and title in parentheses, from the "(" at `pos`.
+  defp inline_link(input, len, pos) when pos < len do
+    with ?( <- :binary.at(input, pos),
+         starturl = pos + 1 + spacechars(input, len, pos + 1),
+         true <- starturl < len,
+         {url, size} <- manual_scan_link_url(binary_part(input, starturl, len - starturl)),
+         endurl = starturl + size,
+         starttitle = endurl + spacechars(input, len, endurl),
+         endtitle =
+           if(starttitle == endurl, do: starttitle, else: starttitle + (Scanners.link_title(binary_part(input, starttitle, len - starttitle)) || 0)),
+         endall = endtitle + spacechars(input, len, endtitle),
+         true <- endall < len and :binary.at(input, endall) == ?) do
+      {endall + 1, Strings.clean_url(url), Strings.clean_title(binary_part(input, starttitle, endtitle - starttitle))}
+    else
+      _ -> nil
+    end
+  end
+
+  defp inline_link(_input, _len, _pos), do: nil
+
+  defp spacechars(input, len, pos), do: Scanners.spacechars(binary_part(input, pos, len - pos)) || 0
+
+  # A full (`[text][label]`), collapsed (`[text][]`) or shortcut (`[text]`)
+  # reference, from after the "]" that closes the text.
+  defp reference_link(%{input: input, refmap: refmap}, initial_pos, position, bracket_after) do
+    {label, pos} =
+      case link_label(input, initial_pos) do
+        # The text is the label, unless a bracket was opened inside it.
+        {<<>>, pos} when not bracket_after -> {binary_part(input, position, initial_pos - 1 - position), pos}
+        {label, pos} -> {label, pos}
+        nil when not bracket_after -> {binary_part(input, position, initial_pos - 1 - position), initial_pos}
+        nil -> {nil, initial_pos}
+      end
+
+    with true <- label != nil,
+         {%{url: url, title: title}, refmap} <- lookup(refmap, Strings.normalize_label(label)) do
+      {pos, url, title, refmap}
+    else
+      _ -> nil
+    end
+  end
+
+  defp close_bracket_match(
+         %{brackets: [{image, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject,
+         tokens,
+         url,
+         title,
+         pos
+       ) do
+    {:text, start, _stop, _literal} = opener
+    nodes = process_emphasis(flatten(tokens, []))
+    node = if image, do: %Image{nodes: nodes, url: url, title: title}, else: %Link{nodes: nodes, url: url, title: title}
+    depth = depth - 1
+    # A link cannot hold a link: the brackets still open cannot become one.
+    dead_link_openers = if image, do: min(subject.dead_link_openers, depth), else: depth
+
+    {%{subject | brackets: brackets, depth: depth, dead_link_openers: dead_link_openers}, pos, [{:node, start, pos, node} | outer]}
+  end
+
+  ## Input scanning
+
+  defp skip_spaces(input, pos) do
+    case input do
+      <<_::binary-size(pos), byte, _::binary>> when byte == ?\s or byte == ?\t -> skip_spaces(input, pos + 1)
+      _ -> pos
+    end
+  end
+
+  # The offset after the run of `byte` that starts at `pos`.
+  defp take_while(input, pos, byte) do
+    <<_::binary-size(pos), rest::binary>> = input
+    take_while_run(rest, pos, byte)
+  end
+
+  defp take_while_run(<<byte, rest::binary>>, pos, byte), do: take_while_run(rest, pos + 1, byte)
+  defp take_while_run(_rest, pos, _byte), do: pos
+
+  # The offset after the backtick run that closes a code span opened by
+  # `openticklength` backticks. `backticks` remembers where the last run of each
+  # length seen starts: once a scan has reached the end of the input, it says
+  # without a scan that a run length has no closer left.
+  defp scan_to_closing_backtick(subject, _pos, openticklength) when openticklength > @maxbackticks, do: {nil, subject}
+
+  defp scan_to_closing_backtick(%{scanned_for_backticks: scanned, backticks: backticks} = subject, pos, openticklength) do
+    if scanned and Map.get(backticks, openticklength, 0) <= pos,
+      do: {nil, subject},
+      else: scan_to_closing_backtick(subject, pos, openticklength, backticks)
+  end
+
+  defp scan_to_closing_backtick(%{input: input, len: len} = subject, pos, openticklength, backticks) do
+    case :binary.match(input, "`", scope: {pos, len - pos}) do
+      :nomatch ->
+        {nil, %{subject | backticks: backticks, scanned_for_backticks: true}}
+
+      {start, 1} ->
+        pos = take_while(input, start, ?`)
+        numticks = pos - start
+        backticks = if numticks <= @maxbackticks, do: Map.put(backticks, numticks, start), else: backticks
+
+        if numticks == openticklength,
+          do: {pos, %{subject | backticks: backticks}},
+          else: scan_to_closing_backtick(subject, pos, openticklength, backticks)
+    end
+  end
+
+  # comrak's `get_before_char`. Without the extensions that skip their own
+  # delimiters, it is the character that ends at `pos`.
+  defp get_before_char(_input, 0), do: ?\n
+
+  defp get_before_char(input, pos) do
+    case :binary.at(input, pos - 1) do
+      byte when byte < 0x80 -> read_char(byte)
+      _ -> char_at(input, char_start(input, pos - 1))
+    end
+  end
+
+  defp char_start(input, pos) when pos > 0 do
+    if :binary.at(input, pos) >>> 6 == 2, do: char_start(input, pos - 1), else: pos
+  end
+
+  defp char_start(_input, 0), do: 0
+
+  defp get_after_char(_input, len, pos) when pos >= len, do: ?\n
+  defp get_after_char(input, _len, pos), do: char_at(input, pos)
+
+  defp char_at(input, pos) do
+    case input do
+      <<_::binary-size(pos), char::utf8, _::binary>> -> read_char(char)
+      # Not reached with valid UTF-8, which is all comrak can be given.
+      _ -> 0xFFFD
+    end
+  end
+
+  defp read_char(0), do: 0xFFFD
+  defp read_char(char), do: char
+
+  # The offset after the run of `byte` that starts at `pos`, and whether the run can open and close emphasis.
+  defp scan_delims(%{input: input, len: len}, pos, byte) do
+    before_char = get_before_char(input, pos)
+    pos = take_while(input, pos, byte)
+    after_char = get_after_char(input, len, pos)
+
+    before_whitespace = is_whitespace(before_char)
+    after_whitespace = is_whitespace(after_char)
+    before_punctuation = cmark_punctuation?(before_char)
+    after_punctuation = cmark_punctuation?(after_char)
+
+    left_flanking = not after_whitespace and (not after_punctuation or before_whitespace or before_punctuation)
+    right_flanking = not before_whitespace and (not before_punctuation or after_whitespace or after_punctuation)
+
+    if byte == ?_,
+      do: {pos, left_flanking and (not right_flanking or before_punctuation), right_flanking and (not left_flanking or after_punctuation)},
+      else: {pos, left_flanking, right_flanking}
+  end
+
+  # comrak's `is_cmark_punctuation`: the general categories P and S, which the
+  # finl_unicode crate gives it. Outside ASCII this asks OTP's Unicode table,
+  # which is as recent as the OTP release and not as finl_unicode.
+  defp cmark_punctuation?(char) when char < 0x80, do: ispunct(char)
+
+  defp cmark_punctuation?(char) do
+    case :unicode_util.lookup(char) do
+      %{category: {category, _subcategory}} -> category == :punctuation or category == :symbol
+      _ -> false
+    end
+  end
+
+  ## Links
+
+  # The raw label that starts with the "[" at `startpos`, trimmed, and the offset after its "]".
+  defp link_label(input, startpos) do
+    with <<_::binary-size(startpos), ?[, rest::binary>> <- input,
+         endpos when is_integer(endpos) <- link_label_end(rest, startpos + 1, 0) do
+      {Strings.trim_slice(binary_part(input, startpos + 1, endpos - startpos - 1)), endpos + 1}
+    else
+      _ -> nil
+    end
+  end
+
+  defp link_label_end(_rest, _pos, length) when length > @max_link_label_length, do: nil
+  defp link_label_end(<<?], _::binary>>, pos, _length), do: pos
+  defp link_label_end(<<?[, _::binary>>, _pos, _length), do: nil
+  defp link_label_end(<<?\\, byte, rest::binary>>, pos, length) when ispunct(byte), do: link_label_end(rest, pos + 2, length + 2)
+  defp link_label_end(<<_, rest::binary>>, pos, length), do: link_label_end(rest, pos + 1, length + 1)
+  defp link_label_end(<<>>, _pos, _length), do: nil
+
+  # The link destination at the start of `input`, as its text and the bytes it
+  # takes, or `nil`. A destination in `<>` is returned without them. As in
+  # comrak, one whose ">" is the last byte of the input is not a destination.
+  defp manual_scan_link_url(<<?<, rest::binary>> = input), do: pointy_link_url(rest, 1, input)
+  defp manual_scan_link_url(input), do: manual_scan_link_url_2(input)
+
+  defp pointy_link_url(<<?>, rest::binary>>, i, input), do: if(rest == <<>>, do: nil, else: {binary_part(input, 1, i - 1), i + 1})
+  defp pointy_link_url(<<?\\, _, rest::binary>>, i, input), do: pointy_link_url(rest, i + 2, input)
+  defp pointy_link_url(<<byte, _::binary>>, _i, _input) when byte == ?\n or byte == ?<, do: nil
+  defp pointy_link_url(<<_, rest::binary>>, i, input), do: pointy_link_url(rest, i + 1, input)
+  defp pointy_link_url(<<>>, _i, _input), do: nil
+
+  # Parentheses nest up to 32 deep.
+  defp manual_scan_link_url_2(input), do: link_url(input, 0, 0, input)
+
+  defp link_url(<<?\\, byte, rest::binary>>, i, nb_p, input) when ispunct(byte), do: link_url(rest, i + 2, nb_p, input)
+  defp link_url(<<?(, _::binary>>, _i, 32, _input), do: nil
+  defp link_url(<<?(, rest::binary>>, i, nb_p, input), do: link_url(rest, i + 1, nb_p + 1, input)
+  defp link_url(<<?), _::binary>>, i, 0, input), do: {binary_part(input, 0, i), i}
+  defp link_url(<<?), rest::binary>>, i, nb_p, input), do: link_url(rest, i + 1, nb_p - 1, input)
+  defp link_url(<<byte, _::binary>>, 0, _nb_p, _input) when isspace(byte) or byte in 0x01..0x1F or byte == 0x7F, do: nil
+  defp link_url(<<byte, _::binary>>, i, 0, input) when isspace(byte) or byte in 0x01..0x1F or byte == 0x7F, do: {binary_part(input, 0, i), i}
+  defp link_url(<<byte, _::binary>>, _i, _nb_p, _input) when isspace(byte) or byte in 0x01..0x1F or byte == 0x7F, do: nil
+  defp link_url(<<_, rest::binary>>, i, nb_p, input), do: link_url(rest, i + 1, nb_p, input)
+  defp link_url(<<>>, i, 0, input) when i > 0, do: {input, i}
+  defp link_url(<<>>, _i, _nb_p, _input), do: nil
+
+  @doc """
+  Reads a link reference definition from the start of `content`, the content
+  of a paragraph that starts with "[".
+
+  Returns `nil` when there is none. Otherwise returns the bytes it takes and
+  the definition, with the label as written, or `nil` in place of the
+  definition when its label normalizes to nothing.
+  """
+  def parse_reference_inline(content) do
+    with {label, pos} when label != <<>> <- link_label(content, 0),
+         <<_::binary-size(pos), ?:, _::binary>> <- content,
+         pos = spnl(content, pos + 1),
+         {url, matchlen} <- manual_scan_link_url(binary_part(content, pos, byte_size(content) - pos)),
+         beforetitle = pos + matchlen,
+         {title, pos} when is_integer(pos) <- reference_title(content, beforetitle) do
+      case Strings.normalize_label(label) do
+        <<>> -> {pos, nil}
+        _ -> {pos, %{label: label, url: Strings.clean_url(url), title: Strings.clean_title(title)}}
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  # The title after a destination and the offset after the line it ends. When
+  # the title is followed by something else on its line, the definition ends
+  # with the destination, if that ends a line.
+  defp reference_title(content, beforetitle) do
+    pos = spnl(content, beforetitle)
+    matchlen = if pos != beforetitle, do: Scanners.link_title(binary_part(content, pos, byte_size(content) - pos))
+
+    with true <- matchlen != nil,
+         endpos when endpos != nil <- skip_line_end(content, skip_spaces(content, pos + matchlen)) do
+      {binary_part(content, pos, matchlen), endpos}
+    else
+      _ -> {<<>>, skip_line_end(content, skip_spaces(content, beforetitle))}
+    end
+  end
+
+  defp spnl(input, pos) do
+    pos = skip_spaces(input, pos)
+
+    case skip_line_end(input, pos) do
+      nil -> pos
+      pos -> skip_spaces(input, pos)
+    end
+  end
+
+  # The offset after the line ending at `pos`, the end of the input being one, or `nil`.
+  defp skip_line_end(input, pos) do
+    case input do
+      <<_::binary-size(pos), ?\n, _::binary>> -> pos + 1
+      <<_::binary-size(pos)>> -> pos
+      _ -> nil
+    end
+  end
+end

@@ -9,10 +9,7 @@ defmodule MDExPure.SpecTest do
   for file <- Fixtures.files() do
     @fixture file
     test file do
-      Fixtures.check(@fixture, :html, @known_failures, fn example, options ->
-        actual = with {:ok, html} <- MDExPure.markdown_to_html(example.markdown, options), do: Fixtures.html(example, html)
-        {actual, Fixtures.expected_html(example, options)}
-      end)
+      Fixtures.check(@fixture, :html, @known_failures, &Fixtures.html_result/2)
     end
   end
 end

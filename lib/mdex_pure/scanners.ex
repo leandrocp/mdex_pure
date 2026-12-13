@@ -1,0 +1,413 @@
+defmodule MDExPure.Scanners do
+  @moduledoc false
+
+  # Port of the rules of comrak 1.4.0's src/scanners.re that CommonMark with
+  # default options uses, with comrak's function names.
+  #
+  # Every function takes a binary that starts where the scan starts and returns
+  # the number of bytes matched or `nil`, unless its comment says otherwise.
+  #
+  # Three things differ between re2c and NimbleParsec, and shape the rules below:
+  #
+  #   * re2c reads `\xff` at the end of the input, so a rule that ends in
+  #     `[\r\n\xff]` also matches there. That is `eos()` here. `\xff` in a negated
+  #     class only stops the rule at the end of the input, which needs nothing.
+  #   * `re2c:case-insensitive = 1` applies to string literals ('script',
+  #     "CDATA[") and not to character classes ([A-Z], [s]).
+  #   * re2c returns the longest match. NimbleParsec commits to the first choice
+  #     and never gives back what a repetition took, so each rule is written in a
+  #     form where the first match is the longest one.
+
+  import NimbleParsec
+
+  # A string literal of scanners.re, which matches in any case.
+  istring = fn string ->
+    for <<char <- string>>, reduce: empty() do
+      combinator -> ascii_char(combinator, Enum.uniq(~c"#{String.upcase(<<char>>)}#{String.downcase(<<char>>)}"))
+    end
+  end
+
+  alpha = [?A..?Z, ?a..?z]
+  alnum = [?0..?9 | alpha]
+  spacechar = ascii_char([?\s, ?\t, ?\v, ?\f, ?\r, ?\n])
+  line_end = choice([ascii_char([?\r, ?\n]), eos()])
+
+  ## Blocks
+
+  # [#]{1,6} ([ \t]+|[\r\n\xff])
+  defparsecp(
+    :scan_atx_heading_start,
+    ignore(times(ascii_char([?#]), min: 1, max: 6) |> choice([times(ascii_char([?\s, ?\t]), min: 1), line_end]))
+  )
+
+  @doc """
+  The bytes an ATX heading opener takes: the `#`s and the spaces and tabs after
+  them, or the `#`s and one line ending.
+  """
+  def atx_heading_start(s), do: matched(scan_atx_heading_start(s))
+
+  # [`]{3,} / [^`\r\n\xff]*[\r\n\xff]
+  # [~]{3,} / [^\r\n\xff]*[\r\n\xff]
+  defparsecp(
+    :scan_open_code_fence,
+    ignore(
+      choice([
+        times(ascii_char([?`]), min: 3) |> lookahead(repeat(ascii_char(not: ?`, not: ?\r, not: ?\n)) |> concat(line_end)),
+        times(ascii_char([?~]), min: 3)
+      ])
+    )
+  )
+
+  @doc """
+  The length of the fence that opens a code block. The rest of the line is not part of the match.
+  """
+  def open_code_fence(s), do: matched(scan_open_code_fence(s))
+
+  # [`]{3,} / [ \t]*[\r\n\xff]
+  # [~]{3,} / [ \t]*[\r\n\xff]
+  defparsecp(
+    :scan_close_code_fence,
+    ignore(
+      choice([times(ascii_char([?`]), min: 3), times(ascii_char([?~]), min: 3)])
+      |> lookahead(repeat(ascii_char([?\s, ?\t])) |> concat(line_end))
+    )
+  )
+
+  def close_code_fence(s), do: matched(scan_close_code_fence(s))
+
+  # [<] ('script'|'pre'|'textarea'|'style') (spacechar | [>]) { return Some(1); }
+  # '<!--' { return Some(2); }
+  # '<?' { return Some(3); }
+  # '<!' [A-Za-z] { return Some(4); }
+  # '<![CDATA[' { return Some(5); }
+  # [<] [/]? blocktagname (spacechar | [/]? [>])  { return Some(6); }
+  #
+  # A tag name ends at a byte that is not a letter or a digit in both tag rules,
+  # so the name is read whole and looked up in `html_block_start/1`.
+  defparsecp(
+    :scan_html_block_start,
+    choice([
+      string("<!--") |> replace(2),
+      string("<?") |> replace(3),
+      string("<!") |> ascii_char(alpha) |> replace(4),
+      string("<![") |> concat(istring.("CDATA[")) |> replace(5),
+      ignore(string("<"))
+      |> optional(string("/") |> replace(:closing))
+      |> ascii_string(alnum, min: 1)
+      |> choice([replace(spacechar, :plain), replace(string(">"), :plain), replace(string("/>"), :self_closing)])
+    ])
+  )
+
+  @literal_tags ~w(script pre textarea style)
+
+  @block_tags ~w(address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset
+                 figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem
+                 nav noframes ol optgroup option p param search section title summary table tbody td tfoot th thead tr track ul)
+
+  @doc """
+  The kind of HTML block a line starts, 1 to 6, or `nil`.
+  """
+  def html_block_start(s) do
+    case scan_html_block_start(s) do
+      {:ok, [kind], _rest, _context, _line, _offset} -> kind
+      {:ok, [name, :plain], _rest, _context, _line, _offset} -> html_block_tag(name, true)
+      {:ok, [name, :self_closing], _rest, _context, _line, _offset} -> html_block_tag(name, false)
+      {:ok, [:closing, name, _end], _rest, _context, _line, _offset} -> html_block_tag(name, false)
+      {:error, _reason, _rest, _context, _line, _offset} -> nil
+    end
+  end
+
+  defp html_block_tag(name, literal?) do
+    name = String.downcase(name, :ascii)
+
+    cond do
+      literal? and name in @literal_tags -> 1
+      name in @block_tags -> 6
+      true -> nil
+    end
+  end
+
+  tagname = ascii_char(alpha) |> repeat(ascii_char([?- | alnum]))
+  attributename = ascii_char([?_, ?: | alpha]) |> repeat(ascii_char([?:, ?., ?_, ?- | alnum]))
+
+  unquotedvalue =
+    times(ascii_char(not: ?\s, not: ?\t, not: ?\r, not: ?\n, not: ?\v, not: ?\f, not: ?", not: ?', not: ?=, not: ?<, not: ?>, not: ?`), min: 1)
+
+  singlequotedvalue = ascii_char([?']) |> repeat(ascii_char(not: ?')) |> ascii_char([?'])
+  doublequotedvalue = ascii_char([?"]) |> repeat(ascii_char(not: ?")) |> ascii_char([?"])
+  attributevalue = choice([unquotedvalue, singlequotedvalue, doublequotedvalue])
+  attributevaluespec = repeat(spacechar) |> ascii_char([?=]) |> repeat(spacechar) |> concat(attributevalue)
+  attribute = times(spacechar, min: 1) |> concat(attributename) |> optional(attributevaluespec)
+  opentag = tagname |> repeat(attribute) |> repeat(spacechar) |> optional(ascii_char([?/])) |> ascii_char([?>])
+  closetag = ascii_char([?/]) |> concat(tagname) |> repeat(spacechar) |> ascii_char([?>])
+  htmltag = choice([opentag, closetag])
+
+  # [<] (opentag | closetag) [\t\n\f ]* [\r\n\xff]
+  #
+  # "\n" is left out of the repetition: the first "\n" after the tag already ends the match.
+  defparsecp(:scan_html_block_start_7, ignore(string("<") |> concat(htmltag) |> repeat(ascii_char([?\t, ?\f, ?\s])) |> concat(line_end)))
+
+  @doc """
+  7 when the line is one complete open or closing tag, or `nil`.
+  """
+  def html_block_start_7(s), do: if(matched(scan_html_block_start_7(s)), do: 7)
+
+  # The five rules below are `[^\n\xff]* closer`: the closer anywhere before the first "\n".
+  until = fn [first | _] = closer_start, closer ->
+    repeat(choice([ascii_char(not: ?\n, not: first), lookahead_not(closer) |> ascii_char(closer_start)])) |> concat(closer)
+  end
+
+  # [^\n\xff]* [<] [/] ('script'|'pre'|'textarea'|'style') [>]
+  defparsecp(
+    :scan_html_block_end_1,
+    ignore(until.([?<], string("</") |> choice(Enum.map(@literal_tags, istring)) |> string(">")))
+  )
+
+  # [^\n\xff]* '-->'
+  defparsecp(:scan_html_block_end_2, ignore(until.([?-], string("-->"))))
+  # [^\n\xff]* '?>'
+  defparsecp(:scan_html_block_end_3, ignore(until.([??], string("?>"))))
+  # [^\n\xff]* '>'
+  defparsecp(:scan_html_block_end_4, ignore(repeat(ascii_char(not: ?\n, not: ?>)) |> string(">")))
+  # [^\n\xff]* ']]>'
+  defparsecp(:scan_html_block_end_5, ignore(until.([?]], string("]]>"))))
+
+  @doc """
+  Whether the line holds the end condition of an HTML block of kind 1.
+  """
+  def html_block_end_1(s), do: matched(scan_html_block_end_1(s)) != nil
+  def html_block_end_2(s), do: matched(scan_html_block_end_2(s)) != nil
+  def html_block_end_3(s), do: matched(scan_html_block_end_3(s)) != nil
+  def html_block_end_4(s), do: matched(scan_html_block_end_4(s)) != nil
+  def html_block_end_5(s), do: matched(scan_html_block_end_5(s)) != nil
+
+  # [=]+ [ \t]* [\r\n\xff] { return Some(SetextChar::Equals); }
+  # [-]+ [ \t]* [\r\n\xff] { return Some(SetextChar::Hyphen); }
+  defparsecp(
+    :scan_setext_heading_line,
+    choice([replace(times(ascii_char([?=]), min: 1), :equals), replace(times(ascii_char([?-]), min: 1), :hyphen)])
+    |> ignore(repeat(ascii_char([?\s, ?\t])) |> concat(line_end))
+  )
+
+  @doc """
+  `:equals` or `:hyphen` when the line is a setext heading underline, or `nil`.
+  """
+  def setext_heading_line(s) do
+    case scan_setext_heading_line(s) do
+      {:ok, [kind], _rest, _context, _line, _offset} -> kind
+      {:error, _reason, _rest, _context, _line, _offset} -> nil
+    end
+  end
+
+  ## Inlines
+
+  # scheme [:][^\x01-\x20\xff<>]*[>], scheme = [A-Za-z][A-Za-z0-9.+-]{1,31}
+  defparsecp(
+    :scan_autolink_uri,
+    ignore(
+      ascii_char(alpha)
+      |> times(ascii_char([?., ?+, ?- | alnum]), min: 1, max: 31)
+      |> ascii_char([?:])
+      |> repeat(ascii_char(not: 0x01..0x20, not: ?<, not: ?>))
+      |> ascii_char([?>])
+    )
+  )
+
+  @doc """
+  The length of an absolute URI and the `>` that closes it.
+  """
+  def autolink_uri(s), do: matched(scan_autolink_uri(s))
+
+  # [a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+ [@]
+  #   [a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?
+  #   ([.][a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)* [>]
+  #
+  # A domain label ends at "." or ">", so each label is read whole and its
+  # length and ends are checked in `autolink_email/1`.
+  defparsecp(
+    :scan_autolink_email,
+    ignore(times(ascii_char(~c".!#$%&'*+/=?^_`{|}~-" ++ alnum), min: 1) |> ascii_char([?@]))
+    |> ascii_string([?- | alnum], min: 1)
+    |> repeat(ignore(ascii_char([?.])) |> ascii_string([?- | alnum], min: 1))
+    |> ignore(ascii_char([?>]))
+  )
+
+  @doc """
+  The length of an email address and the `>` that closes it.
+  """
+  def autolink_email(s) do
+    with {:ok, labels, _rest, _context, _line, offset} <- scan_autolink_email(s),
+         true <- Enum.all?(labels, &domain_label?/1) do
+      offset
+    else
+      _ -> nil
+    end
+  end
+
+  defp domain_label?(label), do: byte_size(label) <= 63 and :binary.first(label) != ?- and :binary.last(label) != ?-
+
+  defparsecp(:scan_html_tag, ignore(htmltag))
+
+  @doc """
+  The length of an open or closing tag, read from after its `<`.
+  """
+  def html_tag(s), do: matched(scan_html_tag(s))
+
+  # "--" ([^\xff-]+ | "-" [^\xff-] | "--" [^\xff>])* "-->"
+  defparsecp(
+    :scan_html_comment,
+    ignore(
+      string("--")
+      |> repeat(choice([ascii_char(not: ?-), string("--") |> ascii_char(not: ?>), string("-") |> ascii_char(not: ?-)]))
+      |> string("-->")
+    )
+  )
+
+  @doc """
+  The length of a comment, read from after its `<!`.
+  """
+  def html_comment(s), do: matched(scan_html_comment(s))
+
+  # ([^?>\xff]+ | [?][^>\xff] | [>])+
+  defparsecp(
+    :scan_html_processing_instruction,
+    ignore(times(choice([ascii_char(not: ??, not: ?>), string("?") |> ascii_char(not: ?>), string(">")]), min: 1))
+  )
+
+  @doc """
+  The length of the body of a processing instruction, read from after its `<?`.
+  The `?>` that ends it is not part of the match and is not checked.
+  """
+  def html_processing_instruction(s), do: matched(scan_html_processing_instruction(s))
+
+  # [A-Z]+ spacechar+ [^>\xff]*
+  defparsecp(:scan_html_declaration, ignore(times(ascii_char([?A..?Z]), min: 1) |> times(spacechar, min: 1) |> repeat(ascii_char(not: ?>))))
+
+  @doc """
+  The length of the body of a declaration, read from after its `<!`. The `>` is not part of the match.
+  """
+  def html_declaration(s), do: matched(scan_html_declaration(s))
+
+  # "CDATA[" ([^\]\xff]+ | "]" [^\]\xff] | "]]" [^>\xff])*
+  defparsecp(
+    :scan_html_cdata,
+    ignore(
+      istring.("CDATA[")
+      |> repeat(choice([ascii_char(not: ?]), string("]]") |> ascii_char(not: ?>), string("]") |> ascii_char(not: ?])]))
+    )
+  )
+
+  @doc """
+  The length of the body of a CDATA section, read from after its `<![`. The `]]>` is not part of the match.
+  """
+  def html_cdata(s), do: matched(scan_html_cdata(s))
+
+  # [ \t\v\f\r\n]+
+  defparsecp(:scan_spacechars, ignore(times(spacechar, min: 1)))
+
+  def spacechars(s), do: matched(scan_spacechars(s))
+
+  # ["] (escaped_char|[^"\xff])* ["]
+  # ['] (escaped_char|[^'\xff])* [']
+  # [(] (escaped_char|[^()\xff])* [)]
+  #
+  # A backslash can be read as the start of an escape or as itself, so re2c's
+  # longest match ends at the first closer that has no backslash before it and,
+  # when there is none, at the last closer that has one. The parser reads up to
+  # the first and reports where each of the others ends.
+  title = fn open, close, escaped ->
+    ignore(ascii_char([open]))
+    |> repeat(
+      choice([
+        ignore(ascii_char(not: ?\\, not: open, not: close)),
+        post_traverse(ignore(string(<<?\\, close>>)), {:offset, []}),
+        ignore(escaped)
+      ])
+    )
+    |> optional(replace(ascii_char([close]), :closed))
+  end
+
+  backslash = ascii_char([?\\])
+
+  defparsecp(:scan_link_title, choice([title.(?", ?", backslash), title.(?', ?', backslash), title.(?(, ?), backslash |> optional(string("(")))]))
+
+  defp offset(rest, [], context, _position, offset), do: {rest, [offset], context}
+
+  @doc """
+  The length of a link title with its delimiters.
+  """
+  def link_title(s) do
+    with {:ok, closers, _rest, _context, _line, offset} <- scan_link_title(s) do
+      case List.last(closers) do
+        :closed -> offset
+        escaped_closer -> escaped_closer
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  # 'data:image/' ('png'|'gif'|'jpeg'|'webp') { return None; }
+  # 'javascript:' | 'vbscript:' | 'file:' | 'data:' { return Some(cursor); }
+  defparsecp(
+    :scan_dangerous_url,
+    choice([
+      replace(istring.("data:image/") |> choice(Enum.map(~w(png gif jpeg webp), istring)), :safe),
+      ignore(choice(Enum.map(~w(javascript: vbscript: file: data:), istring)))
+    ])
+  )
+
+  @doc """
+  The length of the scheme of a URL that is not rendered without `unsafe`.
+  """
+  def dangerous_url(s) do
+    case scan_dangerous_url(s) do
+      {:ok, [], _rest, _context, _line, offset} -> offset
+      _ -> nil
+    end
+  end
+
+  ipv6_host =
+    string("://[")
+    |> times(ascii_char([?0..?9, ?a..?f, ?A..?F, ?:]), min: 1)
+    |> optional(string("%25") |> times(ascii_char(alnum), min: 1))
+    |> string("]")
+
+  # 'http' [s]? '://[' [0-9a-fA-F:]+ ('%25' [a-zA-Z0-9]+)? ']'
+  defparsecp(:scan_ipv6_url_start, ignore(istring.("http") |> optional(ascii_char([?s])) |> concat(ipv6_host)))
+
+  def ipv6_url_start(s), do: matched(scan_ipv6_url_start(s))
+
+  # [a-z]+ '://[' [0-9a-fA-F:]+ ('%25' [a-zA-Z0-9]+)? ']'
+  defparsecp(:scan_ipv6_relaxed_url_start, ignore(times(ascii_char([?a..?z]), min: 1) |> concat(ipv6_host)))
+
+  def ipv6_relaxed_url_start(s), do: matched(scan_ipv6_relaxed_url_start(s))
+
+  # "&#" entity_dec{1,7}     ";"
+  # "&#" 'x' entity_hex{1,6} ";"
+  # "&" entity_named{2,32}   ";"
+  defparsecp(
+    :scan_entity,
+    ignore(string("&"))
+    |> choice([
+      ignore(string("#") |> ascii_char([?x, ?X])) |> unwrap_and_tag(ascii_string([?0..?9, ?a..?f, ?A..?F], min: 1, max: 6), :hexadecimal),
+      ignore(string("#")) |> unwrap_and_tag(ascii_string([?0..?9], min: 1, max: 7), :decimal),
+      unwrap_and_tag(ascii_string(alnum, min: 2, max: 32), :named)
+    ])
+    |> ignore(string(";"))
+  )
+
+  @doc """
+  The entity at the start of `s` as `{:named | :decimal | :hexadecimal, length, value}`,
+  `value` being the name or the digits.
+  """
+  def entity(s) do
+    case scan_entity(s) do
+      {:ok, [{type, value}], _rest, _context, _line, offset} -> {type, offset, value}
+      {:error, _reason, _rest, _context, _line, _offset} -> nil
+    end
+  end
+
+  defp matched({:ok, _acc, _rest, _context, _line, offset}), do: offset
+  defp matched({:error, _reason, _rest, _context, _line, _offset}), do: nil
+end

@@ -161,8 +161,7 @@ defmodule MDExPure.Test.Fixtures do
   """
   def check(file, kind, known_failures, fun) do
     results =
-      for example <- examples(file), not example.disabled do
-        {actual, expected} = fun.(example, options(example.flags))
+      for {example, actual, expected} <- results(file, fun) do
         {example, known_failure?(known_failures, kind, example), actual, expected}
       end
 
@@ -185,6 +184,40 @@ defmodule MDExPure.Test.Fixtures do
       actual:   #{inspect(actual, limit: :infinity, printable_limit: :infinity)}
       """)
     end
+  end
+
+  @doc """
+  `{example, actual, expected}` for every example of `file` that comrak runs.
+  An example that raises has the exception as its actual value.
+  """
+  def results(file, fun) do
+    for example <- examples(file), not example.disabled do
+      {actual, expected} =
+        try do
+          fun.(example, options(example.flags))
+        rescue
+          exception -> {{:raised, Exception.format(:error, exception, __STACKTRACE__)}, :no_exception}
+        end
+
+      {example, actual, expected}
+    end
+  end
+
+  @doc """
+  mdex_pure's HTML for an example and the HTML it must be, for `check/4`.
+  """
+  def html_result(example, options) do
+    actual = with {:ok, html} <- MDExPure.markdown_to_html(example.markdown, options), do: html(example, html)
+    {actual, expected_html(example, options)}
+  end
+
+  @doc """
+  mdex_pure's document for an example and mdex_native's, for `check/4`.
+  """
+  def ast_result(example, options) do
+    {:ok, native} = MDExNative.Comrak.parse_document(example.markdown, options)
+    actual = with {:ok, document} <- MDExPure.parse_document(example.markdown, options), do: document
+    {actual, to_pure(native)}
   end
 
   @doc """

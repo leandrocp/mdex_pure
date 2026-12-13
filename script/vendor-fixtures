@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Copies comrak's example files into test/fixtures/comrak.
+#
+#   script/vendor-fixtures PATH_TO_COMRAK_CHECKOUT
+#
+# The checkout must be at a release tag, with the submodules
+# vendor/commonmark-spec and vendor/cmark-gfm initialized.
+set -euo pipefail
+
+comrak="$(cd "$1" && pwd)"
+dest="$(cd "$(dirname "$0")/.." && pwd)/test/fixtures/comrak"
+tag="$(git -C "$comrak" describe --tags --exact-match)"
+gfm="$comrak/vendor/cmark-gfm/test"
+
+rm -rf "$dest"
+mkdir -p "$dest/commonmark" "$dest/gfm" "$dest/docs"
+
+cp "$comrak/vendor/commonmark-spec/spec.txt" "$dest/commonmark/spec.txt"
+cp "$gfm/smart_punct.txt" "$dest/gfm/smart_punct.txt"
+cp -R "$comrak/docs/extensions" "$comrak/docs/options" "$dest/docs/"
+
+# The edits below are the ones comrak's script/cibuild makes before it runs
+# these three files, with the same checks on how many lines each one changes.
+sed 's/^\(`* example\) tagfilter$/\1 disabled/' "$gfm/spec.txt" >"$dest/gfm/spec.txt"
+awk '
+    /^## HTML tag filter$/ { s = 1 }
+    s && /^`+ example$/ { $0 = $0 " disabled"; s = 0 }
+    { print }
+' "$gfm/extensions.txt" >"$dest/gfm/extensions.txt"
+sed -e 's/^<p>|Tot\.\.\.\.\.\[^_a_\]|<\/p>$/<p>|Tot.....[^<em>a<\/em>]|<\/p>/' \
+	-e 's/^<p>\[^~~is~~1\]<\/p>$/<p>[^<del>is<\/del>1]<\/p>/' \
+	"$gfm/regression.txt" >"$dest/gfm/regression.txt"
+
+changed() { diff "$gfm/$1" "$dest/gfm/$1" | grep -c '^>' || true; }
+test "$(changed spec.txt)" = 1
+test "$(changed extensions.txt)" = 1
+test "$(changed regression.txt)" = 2
+
+echo "$tag" >"$dest/VERSION"
+echo "vendored comrak $tag into $dest"

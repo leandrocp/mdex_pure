@@ -26,13 +26,15 @@ defmodule MDExPure.PropertyTest do
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
   # For `parse: [smart: true]`.
+  # For the extensions.
   @inline_pieces ~w(* * * _ _ ** __ *** [ [ ] ] \( \) ! ![ ` ` `` ``` \\ \\ < > & " ' : / ; # - = ? @ . a b c foo é £ „ ¡ € 　) ++
                    [" ", " ", " ", "\n", "\n", "  \n", "\\\n", " \n ", "\r\n", "  \r\n", "\\\r\n", "\n\t", "\n> ", "\u00A0", "\0", "&amp;"] ++
                    ["&#35;", "&#x22;", "&copy", "&nbsp;", "&ThisIsNotDefined;", "http://x.y", "<http://x.y>", "<a@b.c>", "<!--", "-->", "<!-->"] ++
                    ["<!--->", "<![CDATA[", "]]>", "<?", "?>", "<!X ", "<a href=\"x\">", "<a b='c'", "</a>", "<b>", "[foo]", "[bar]", "[Foo]"] ++
                    ["[]", "[foo][bar]", "(/u)", "(/u \"t\")", "(</u v> 't')", "(/u (t))", "](", "](<", "\\]", "\\[", "\\*", "\\\"", "\\(", "\\)"] ++
                    ["[ẞ]", "[ss]", "]: /u\n", "[x]: <y> 'z'\n"] ++
-                   ["\"", "'", "'", "--", "---", "..", "...", "<<", ">>", "\\'", "\\-"]
+                   ["\"", "'", "'", "--", "---", "..", "...", "<<", ">>", "\\'", "\\-"] ++
+                   ["~", "~", "~~", "~~", "~~~", "\\~"]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++
@@ -43,13 +45,17 @@ defmodule MDExPure.PropertyTest do
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption]
 
+  # The extensions that are ported, each on in one document out of two.
+  @extensions [:strikethrough]
+
   defp options do
     gen all(
+          extension <- fixed_list(for key <- @extensions, do: tuple({constant(key), boolean()})),
           parse <- flags(@parse_flags),
           default_info_string <- member_of([nil, nil, "rs", " x y ", " "]),
           render <- flags(@render_flags)
         ) do
-      [parse: [default_info_string: default_info_string] ++ parse, render: render]
+      [extension: extension, parse: [default_info_string: default_info_string] ++ parse, render: render]
     end
   end
 

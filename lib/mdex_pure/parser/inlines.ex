@@ -29,7 +29,8 @@ defmodule MDExPure.Parser.Inlines do
   import Bitwise, only: [>>>: 2]
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
-  alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strings, Strong, Text, Unicode}
+  alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strikethrough, Strings, Strong}
+  alias MDExPure.{Text, Unicode}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -51,11 +52,13 @@ defmodule MDExPure.Parser.Inlines do
     :block_line,
     :line_offsets,
     :crlf_lines,
+    :special,
     column_offset: 0,
     line_offset: 0,
     smart: false,
     keeps_escaped: false,
     ignore_empty_links: false,
+    strikethrough: false,
     brackets: [],
     depth: 0,
     dead_link_openers: 0,
@@ -98,9 +101,20 @@ defmodule MDExPure.Parser.Inlines do
   @doc """
   The options the inline phase reads, from `[extension: _, parse: _, render: _]` as maps.
   """
-  def options(%{parse: parse, render: render}) do
+  def options(%{extension: extension, parse: parse, render: render}) do
+    smart = Map.get(parse, :smart, false)
+    strikethrough = Map.get(extension, :strikethrough, false)
+
+    # comrak's `ByteTables.special`: the bytes that end a run of text.
+    special =
+      ~c"\n_*\"`\\&<[]!" ++
+        if(smart, do: ~c"'.->", else: []) ++
+        if(strikethrough, do: ~c"~", else: [])
+
     %{
-      smart: Map.get(parse, :smart, false),
+      special: :binary.compile_pattern(for byte <- special, do: <<byte>>),
+      smart: smart,
+      strikethrough: strikethrough,
       # comrak's `Options::keeps_escaped`.
       keeps_escaped: Map.get(parse, :escaped_char_spans, false) or Map.get(render, :escaped_char_spans, false),
       ignore_empty_links: Map.get(render, :ignore_empty_links, false)
@@ -130,6 +144,8 @@ defmodule MDExPure.Parser.Inlines do
       block_line: line,
       line_offsets: offsets,
       crlf_lines: crlf_lines,
+      special: options.special,
+      strikethrough: options.strikethrough,
       smart: options.smart,
       keeps_escaped: options.keeps_escaped,
       ignore_empty_links: options.ignore_empty_links
@@ -163,6 +179,7 @@ defmodule MDExPure.Parser.Inlines do
         ?< -> handle_pointy_brace(subject, pos, tokens)
         byte when byte == ?* or byte == ?_ -> handle_delim(subject, pos, tokens, byte)
         byte when smart and (byte == ?" or byte == ?') -> handle_quote(subject, pos, tokens, byte)
+        ?~ when subject.strikethrough -> handle_delim(subject, pos, tokens, ?~)
         ?- when smart -> handle_hyphen(subject, pos, tokens)
         ?. when smart -> handle_period(subject, pos, tokens)
         ?> when smart -> handle_guillemet_close(subject, pos, tokens)
@@ -184,13 +201,16 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # The catch-all arm of comrak's `parse_inline`. With other options comrak also
-  # stops at `"`, and gives `'`, `-`, `.`, `:`, `^`, `$` and `{` an arm when they
-  # come first; with default options each of those arms makes a text node of
-  # that one byte, which `postprocess_text_nodes` joins to its neighbours.
+  # The catch-all arm of comrak's `parse_inline`: text up to the next special
+  # byte, and at least one byte. Without the option that gives it a meaning,
+  # a special byte is text of its own, which `to_nodes/2` joins to its neighbours.
   defp handle_text(%{input: input, len: len} = subject, pos, tokens) do
-    <<_::binary-size(pos), rest::binary>> = input
-    endpos = if subject.smart, do: find_special_char_smart(rest, pos), else: find_special_char(rest, pos)
+    endpos =
+      case :binary.match(input, subject.special, scope: {pos + 1, len - pos - 1}) do
+        {endpos, 1} -> endpos
+        :nomatch -> len
+      end
+
     contents = binary_part(input, pos, endpos - pos)
     # Only "\n" can follow: a line ending is never "\r" once the block phase has read the line.
     contents = if endpos < len and :binary.at(input, endpos) == ?\n, do: Strings.rtrim_slice(contents), else: contents
@@ -200,18 +220,6 @@ defmodule MDExPure.Parser.Inlines do
       _ -> {subject, endpos, [{:text, sourcepos(subject, pos, pos + byte_size(contents) - 1), contents} | tokens]}
     end
   end
-
-  # comrak's `ByteTables.special` for default options, without `"` (see `handle_text/3`).
-  defp find_special_char(<<byte, rest::binary>>, pos) when byte not in [?\n, ?_, ?*, ?`, ?\\, ?&, ?<, ?[, ?], ?!],
-    do: find_special_char(rest, pos + 1)
-
-  defp find_special_char(_rest, pos), do: pos
-
-  # With `parse: [smart: true]`, which adds `"`, `'`, `.`, `-` and `>`.
-  defp find_special_char_smart(<<byte, rest::binary>>, pos) when byte not in [?\n, ?_, ?*, ?`, ?\\, ?&, ?<, ?[, ?], ?!, ?", ?', ?., ?-, ?>],
-    do: find_special_char_smart(rest, pos + 1)
-
-  defp find_special_char_smart(_rest, pos), do: pos
 
   defp handle_newline(%{input: input} = subject, nlpos, tokens) do
     eol_end = eol_end(subject, nlpos)
@@ -387,8 +395,9 @@ defmodule MDExPure.Parser.Inlines do
   defp handle_delim(%{input: input} = subject, startpos, tokens, byte) do
     {pos, can_open, can_close} = scan_delims(subject, startpos, byte)
 
+    # A run of more than two "~" is text.
     token =
-      if can_open or can_close,
+      if (can_open or can_close) and (byte != ?~ or pos - startpos <= 2),
         do: {:delim, startpos, pos, byte, can_open, can_close, subject.line, subject.column_offset + subject.line_offset},
         else: {:text, sourcepos(subject, startpos, pos - 1), binary_part(input, startpos, pos - startpos)}
 
@@ -523,7 +532,7 @@ defmodule MDExPure.Parser.Inlines do
   # One closer, as `{byte, position, length, count, can_open, line, base}`:
   # `count` of its delimiters are left, and they end at `position`.
   defp close_delimiter({byte, position, length, count, can_open, line, base} = closer, stack, bottom, openers_bottom, quotes) do
-    ix = if(byte == ?*, do: 6, else: 0) + if(can_open, do: 3, else: 0) + rem(length, 3)
+    ix = {byte, can_open, rem(length, 3)}
 
     case find_opener(stack, closer, Map.get(openers_bottom, ix, 0), []) do
       nil ->
@@ -536,32 +545,57 @@ defmodule MDExPure.Parser.Inlines do
           {stack, bottom, openers_bottom, quotes}
         end
 
-      {{{^byte, opener_position, opener_length, opener_count, opener_start, opener_can_close, opener_line, opener_base}, tokens}, between, stack} ->
+      {{{^byte, _opener_position, _opener_length, opener_count, _opener_start, _opener_can_close, _opener_line, _opener_base} = opener, tokens},
+       between, stack} ->
         # `insert_emph`: the delimiters between the two are text inside the new node.
         tokens = Enum.reduce(between, tokens, fn {delimiter, tokens}, inside -> tokens ++ [delimiter_text(delimiter) | inside] end)
         use_delims = if count >= 2 and opener_count >= 2, do: 2, else: 1
-        opener_count = opener_count - use_delims
-        count = count - use_delims
-        # A quote opened inside the emphasis cannot be closed after it.
+        # A quote opened after the opener cannot be closed after the closer.
+        opener_position = elem(opener, 1)
         quotes = %{quotes | ?" => drop_after(Map.fetch!(quotes, ?"), opener_position), ?' => drop_after(Map.fetch!(quotes, ?'), opener_position)}
-        nodes = to_nodes(tokens, quotes.left)
-
-        # From the first delimiter used of the opener to the last one used of the closer.
-        sourcepos = %Sourcepos{start: {opener_line, opener_start + opener_count + 1 + opener_base}, end: {line, position - count + base}}
-        emph = {:node, if(use_delims == 1, do: %Emph{nodes: nodes, sourcepos: sourcepos}, else: %Strong{nodes: nodes, sourcepos: sourcepos})}
-
-        {stack, bottom} =
-          if opener_count == 0 do
-            push_token(stack, bottom, emph)
-          else
-            opener = {byte, opener_position, opener_length, opener_count, opener_start, opener_can_close, opener_line, opener_base}
-            {[{opener, [emph]} | stack], bottom}
-          end
-
-        if count == 0,
-          do: {stack, bottom, openers_bottom, quotes},
-          else: close_delimiter({byte, position, length, count, can_open, line, base}, stack, bottom, openers_bottom, quotes)
+        close_delimiter_with(closer, {opener, tokens}, use_delims, stack, bottom, openers_bottom, quotes)
     end
+  end
+
+  # A "~" run closes only a run of its own length. Otherwise both runs and
+  # the delimiters between them are text, and none of them opens or closes
+  # anything after that.
+  defp close_delimiter_with({?~, _, _, count, _, _, _} = closer, {opener, tokens}, use_delims, stack, bottom, openers_bottom, quotes)
+       when count != use_delims or elem(opener, 3) != use_delims do
+    {?~, position, length, count, _can_open, line, base} = closer
+    text = delimiter_text({?~, position, length, count, position - count, true, line, base})
+    {stack, bottom} = push_tokens(stack, bottom, [text | tokens] ++ [delimiter_text(opener)])
+    {stack, bottom, openers_bottom, quotes}
+  end
+
+  defp close_delimiter_with(closer, {opener, tokens}, use_delims, stack, bottom, openers_bottom, quotes) do
+    {byte, position, length, count, can_open, line, base} = closer
+    {^byte, opener_position, opener_length, opener_count, opener_start, opener_can_close, opener_line, opener_base} = opener
+    opener_count = opener_count - use_delims
+    count = count - use_delims
+    nodes = to_nodes(tokens, quotes.left)
+
+    # From the first delimiter used of the opener to the last one used of the closer.
+    sourcepos = %Sourcepos{start: {opener_line, opener_start + opener_count + 1 + opener_base}, end: {line, position - count + base}}
+
+    emph =
+      cond do
+        byte == ?~ -> {:node, %Strikethrough{nodes: nodes, sourcepos: sourcepos}}
+        use_delims == 1 -> {:node, %Emph{nodes: nodes, sourcepos: sourcepos}}
+        true -> {:node, %Strong{nodes: nodes, sourcepos: sourcepos}}
+      end
+
+    {stack, bottom} =
+      if opener_count == 0 do
+        push_token(stack, bottom, emph)
+      else
+        opener = {byte, opener_position, opener_length, opener_count, opener_start, opener_can_close, opener_line, opener_base}
+        {[{opener, [emph]} | stack], bottom}
+      end
+
+    if count == 0,
+      do: {stack, bottom, openers_bottom, quotes},
+      else: close_delimiter({byte, position, length, count, can_open, line, base}, stack, bottom, openers_bottom, quotes)
   end
 
   defp drop_after([position | positions], opener_position) when position > opener_position, do: drop_after(positions, opener_position)
@@ -592,6 +626,10 @@ defmodule MDExPure.Parser.Inlines do
 
   defp push_token([{delimiter, tokens} | stack], bottom, token), do: {[{delimiter, [token | tokens]} | stack], bottom}
   defp push_token([], bottom, token), do: {[], [token | bottom]}
+
+  # `tokens` are reversed, as the tokens they go on.
+  defp push_tokens([{delimiter, existing} | stack], bottom, tokens), do: {[{delimiter, tokens ++ existing} | stack], bottom}
+  defp push_tokens([], bottom, tokens), do: {[], tokens ++ bottom}
 
   defp delimiter_text({byte, _position, _length, count, start, _can_close, line, base}) do
     {:text, %Sourcepos{start: {line, start + 1 + base}, end: {line, start + count + base}}, :binary.copy(<<byte>>, count)}
@@ -844,6 +882,44 @@ defmodule MDExPure.Parser.Inlines do
   defp get_after_char(_input, len, pos) when pos >= len, do: ?\n
   defp get_after_char(input, _len, pos), do: char_at(input, pos)
 
+  # With the strikethrough extension, comrak's `ByteTables.skip` holds "~":
+  # the characters around a delimiter run are the ones around the "~" next to
+  # it, and a line ending when there is nothing but "~" up to the end.
+  #
+  # comrak remembers the last walk in `before_char_walk` and `after_char_walk`.
+  # With one byte to skip, a walk is over a single run of it and needs no memory.
+  defp get_before_char_skipping(_input, 0), do: ?\n
+
+  defp get_before_char_skipping(input, pos) do
+    start = skip_back(input, pos - 1)
+
+    case input do
+      <<_::binary-size(start), ?~, _::binary>> -> ?\n
+      _ -> char_at(input, start)
+    end
+  end
+
+  # Back over "~" and over the bytes of a character that are not its first.
+  defp skip_back(_input, 0), do: 0
+
+  defp skip_back(input, pos) do
+    case :binary.at(input, pos) do
+      byte when byte >>> 6 == 2 or byte == ?~ -> skip_back(input, pos - 1)
+      _ -> pos
+    end
+  end
+
+  defp get_after_char_skipping(_input, len, pos) when pos >= len, do: ?\n
+
+  defp get_after_char_skipping(input, len, pos) do
+    pos = min(take_while(input, pos, ?~), len - 1)
+
+    case input do
+      <<_::binary-size(pos), ?~, _::binary>> -> ?\n
+      _ -> char_at(input, pos)
+    end
+  end
+
   defp char_at(input, pos) do
     case input do
       <<_::binary-size(pos), char::utf8, _::binary>> -> read_char(char)
@@ -856,11 +932,11 @@ defmodule MDExPure.Parser.Inlines do
   defp read_char(char), do: char
 
   # The offset after the run of `byte` that starts at `pos`, and whether the run can open and close emphasis.
-  defp scan_delims(%{input: input, len: len}, pos, byte) do
-    before_char = get_before_char(input, pos)
+  defp scan_delims(%{input: input, len: len, strikethrough: skip_tildes}, pos, byte) do
+    before_char = if skip_tildes, do: get_before_char_skipping(input, pos), else: get_before_char(input, pos)
     # Quotes are read one at a time.
     pos = if byte == ?" or byte == ?', do: pos + 1, else: take_while(input, pos, byte)
-    after_char = get_after_char(input, len, pos)
+    after_char = if skip_tildes, do: get_after_char_skipping(input, len, pos), else: get_after_char(input, len, pos)
 
     before_whitespace = is_whitespace(before_char)
     after_whitespace = is_whitespace(after_char)

@@ -144,6 +144,11 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDExPure.Emph) |> write("</em>")
   end
 
+  defp format_node(%MDExPure.Strikethrough{} = node, out, context, _env) do
+    out = out |> write("<del") |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, false, MDExPure.Strikethrough) |> write("</del>")
+  end
+
   # With `gfm_quirks`, a strong directly inside a strong writes no tags.
   defp format_node(%MDExPure.Strong{} = node, out, %{gfm_quirks: true} = context, %{parent: MDExPure.Strong}) do
     render_nodes(node.nodes, out, context, false, MDExPure.Strong)

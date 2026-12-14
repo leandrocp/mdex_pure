@@ -31,9 +31,636 @@ defmodule MDExPure.Parser.Blocks do
   @max_autocompleted_cells_floor 500_000
   @max_grid_table_depth 5
 
+  @typep line :: binary()
+  @typep line_number :: non_neg_integer()
+  @typep offset :: non_neg_integer()
+  @typep column :: non_neg_integer()
+  @typep position :: {line :: line_number(), column :: non_neg_integer()}
+  @typep byte_range :: {start :: offset(), stop :: offset()}
+  @typep tuple_of(_element) :: tuple()
+
+  @typep alert_type :: :note | :tip | :important | :warning | :caution
+  @typep bullet_char :: 0 | ?* | ?+ | ?-
+  @typep fence_char :: 0 | ?` | ?~
+  @typep crlf_lines :: %{optional(pos_integer()) => true}
+  @typep content :: [iodata()]
+
+  @typep marker_run ::
+           {start :: offset(), stop :: offset(), blank_after :: boolean(), alert :: {alert_type(), title_start :: offset()} | nil}
+
+  @typep cell_line_span :: {start :: pos_integer(), eol :: pos_integer()}
+  @typep cell_line_end :: {line :: pos_integer(), start :: pos_integer(), eol :: pos_integer()}
+  @typep cell_lines_by_line :: %{optional(pos_integer()) => {ends :: tuple_of(cell_line_span()), parents :: tuple_of(non_neg_integer() | nil)}}
+  @typep moved :: {from :: position(), eol :: pos_integer()}
+
+  @typep char_columns :: {:ascii, size :: non_neg_integer()} | {:starts, tuple_of(non_neg_integer())}
+  @typep char_columns_by_line :: %{optional(pos_integer()) => char_columns()}
+
+  @typep enabled :: %{
+           phoenix_heex: boolean(),
+           spoiler: boolean(),
+           greentext: boolean(),
+           alerts: boolean(),
+           multiline_block_quotes: boolean(),
+           description_lists: boolean(),
+           math_dollars_block: boolean(),
+           grid_table: boolean()
+         }
+
+  @typep parser :: %{
+           stack: [block(), ...],
+           unmatched: non_neg_integer(),
+           line: line(),
+           line_has_tab: boolean(),
+           offset: offset(),
+           column: column(),
+           first_nonspace: offset(),
+           first_nonspace_column: column(),
+           indent: non_neg_integer(),
+           blank: boolean(),
+           partially_consumed_tab: boolean(),
+           thematic_break_kill_pos: offset(),
+           line_number: line_number(),
+           curline_len: non_neg_integer(),
+           curline_end_col: offset(),
+           marker_run: marker_run() | nil,
+           enabled: enabled(),
+           grid_table_suppressed: boolean(),
+           grid_table_depth: non_neg_integer(),
+           cell_line_ends: [cell_line_end()],
+           heex_block_depth: non_neg_integer(),
+           last_line_length: non_neg_integer(),
+           last_content_line_end: position(),
+           refmap: Inlines.refmap(),
+           autocompleted_cells: non_neg_integer(),
+           max_autocompleted_cells: pos_integer(),
+           table_row: Table.row() | nil,
+           crlf_lines: crlf_lines(),
+           options: MDExPure.normalized_options()
+         }
+
+  @typep matched :: {parser(), all_matched :: boolean()} | {:done, parser()}
+  @typep continuation :: {continues :: boolean(), parser()} | {:done, parser()}
+  @typep closed :: block() | {:blocks, [block()]} | {:link_ref_defs, link_ref_defs()} | nil
+
+  @typep list_data :: %{
+           list_type: :bullet | :ordered,
+           marker_offset: non_neg_integer(),
+           padding: non_neg_integer(),
+           start: non_neg_integer(),
+           delimiter: :period | :paren,
+           bullet_char: bullet_char(),
+           tight: boolean(),
+           is_task_list: boolean()
+         }
+
+  @typep list_fields :: %{
+           list_type: :bullet | :ordered,
+           marker_offset: non_neg_integer(),
+           padding: non_neg_integer(),
+           start: non_neg_integer(),
+           delimiter: :period | :paren,
+           bullet_char: binary(),
+           tight: boolean(),
+           is_task_list: boolean(),
+           nodes: [block_node()],
+           sourcepos: MDExPure.Sourcepos.t()
+         }
+
+  @typep fragment :: %{text: binary(), eol: binary(), line: pos_integer(), byte: offset(), column: column()}
+
+  @typep grid_table_line :: %{
+           text: binary(),
+           eol: binary(),
+           line: pos_integer(),
+           byte: offset(),
+           column: column(),
+           table_byte: offset(),
+           table_column: column()
+         }
+
+  @typep link_ref_defs :: [link_reference_definition_block()]
+  @typep container_block ::
+           document_block()
+           | block_quote_block()
+           | multiline_block_quote_block()
+           | alert_block()
+           | item_block()
+           | footnote_definition_block()
+           | description_details_block()
+           | grid_table_cell_block()
+
+  @typep root_block :: document_block() | grid_table_cell_block()
+
+  @typep document_block :: %{
+           required(:type) => :document,
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep front_matter_block :: %{
+           required(:type) => :front_matter,
+           required(:literal) => binary(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep block_quote_block :: %{
+           required(:type) => :block_quote,
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep multiline_block_quote_block :: %{
+           required(:type) => :multiline_block_quote,
+           required(:fence_length) => pos_integer(),
+           required(:fence_offset) => non_neg_integer(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep alert_block :: %{
+           required(:type) => :alert,
+           required(:alert_type) => alert_type(),
+           required(:title) => binary() | nil,
+           required(:multiline) => boolean(),
+           required(:fence_length) => pos_integer(),
+           required(:fence_offset) => non_neg_integer(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep footnote_definition_block :: %{
+           required(:type) => :footnote_definition,
+           required(:name) => binary(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep description_list_block :: %{
+           required(:type) => :description_list,
+           required(:children) => [description_item_block() | link_reference_definition_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs) => link_ref_defs(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep description_item_block :: %{
+           required(:type) => :description_item,
+           required(:marker_offset) => non_neg_integer(),
+           required(:padding) => pos_integer(),
+           required(:tight) => boolean(),
+           required(:children) => [description_details_block() | description_term_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep description_term_block :: %{
+           required(:type) => :description_term,
+           required(:children) => [paragraph_block() | link_reference_definition_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean()
+         }
+
+  @typep description_details_block :: %{
+           required(:type) => :description_details,
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep list_block :: %{
+           required(:type) => :list,
+           required(:list) => list_data(),
+           required(:children) => [item_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep item_block :: %{
+           required(:type) => :item,
+           required(:list) => list_data(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep paragraph_block :: %{
+           required(:type) => :paragraph,
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs) => link_ref_defs(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:table_visited) => true,
+           optional(:heex_unclosed) => boolean(),
+           optional(:escaped_pipes) => [position()]
+         }
+
+  @typep heading_block :: %{
+           required(:type) => :heading,
+           required(:level) => 1..6,
+           required(:setext) => boolean(),
+           required(:closed) => boolean(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:attrs) => MDExPure.Attributes.t(),
+           optional(:link_ref_defs) => link_ref_defs(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:table_visited) => true,
+           optional(:heex_unclosed) => boolean()
+         }
+
+  @typep subtext_block :: %{
+           required(:type) => :subtext,
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep code_block :: %{
+           required(:type) => :code_block,
+           required(:fenced) => boolean(),
+           required(:fence_char) => fence_char(),
+           required(:fence_length) => non_neg_integer(),
+           required(:fence_offset) => non_neg_integer(),
+           required(:info) => binary(),
+           required(:literal) => binary(),
+           required(:closed) => boolean(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:attrs) => MDExPure.Attributes.t() | nil,
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep math_block :: %{
+           required(:type) => :math_block,
+           required(:fence_offset) => non_neg_integer(),
+           required(:literal) => binary(),
+           required(:closed) => boolean(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep heex_block :: %{
+           required(:type) => :heex_block,
+           required(:node) => binary(),
+           required(:literal) => binary(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep html_block :: %{
+           required(:type) => :html_block,
+           required(:block_type) => 1..7,
+           required(:literal) => binary(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep thematic_break_block :: %{
+           required(:type) => :thematic_break,
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep table_block :: %{
+           required(:type) => :table,
+           required(:alignments) => [Table.alignment()],
+           required(:num_columns) => pos_integer(),
+           required(:num_rows) => pos_integer(),
+           required(:num_nonempty_cells) => non_neg_integer(),
+           required(:children) => [table_row_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep table_row_block :: %{
+           required(:type) => :table_row,
+           required(:header) => boolean(),
+           required(:children) => [table_cell_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean()
+         }
+
+  @typep table_cell_block :: %{
+           required(:type) => :table_cell,
+           required(:escaped_pipes) => [position()],
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean()
+         }
+
+  @typep open_grid_table_block :: %{
+           required(:type) => :grid_table,
+           required(:indent) => non_neg_integer(),
+           required(:lines) => [grid_table_line()],
+           required(:layout) => Layout.t() | nil,
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean()
+         }
+
+  @typep grid_table_block :: %{
+           required(:type) => :grid_table,
+           required(:indent) => non_neg_integer(),
+           required(:columns) => [Layout.column()],
+           required(:children) => [grid_table_row_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
+  @typep grid_table_row_block :: %{
+           required(:type) => :grid_table_row,
+           required(:section) => Layout.section(),
+           required(:children) => [grid_table_cell_block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean()
+         }
+
+  @typep grid_table_cell_block :: %{
+           required(:type) => :grid_table_cell,
+           required(:column) => non_neg_integer(),
+           required(:colspan) => pos_integer(),
+           required(:rowspan) => pos_integer(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep link_reference_definition_block :: %{
+           required(:type) => :link_reference_definition,
+           required(:label) => binary(),
+           required(:url) => binary(),
+           required(:title) => binary(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean()
+         }
+
+  @typep block ::
+           document_block()
+           | front_matter_block()
+           | block_quote_block()
+           | multiline_block_quote_block()
+           | alert_block()
+           | footnote_definition_block()
+           | description_list_block()
+           | description_item_block()
+           | description_term_block()
+           | description_details_block()
+           | list_block()
+           | item_block()
+           | paragraph_block()
+           | heading_block()
+           | subtext_block()
+           | code_block()
+           | math_block()
+           | heex_block()
+           | html_block()
+           | thematic_break_block()
+           | table_block()
+           | table_row_block()
+           | table_cell_block()
+           | open_grid_table_block()
+           | grid_table_block()
+           | grid_table_row_block()
+           | grid_table_cell_block()
+           | link_reference_definition_block()
+
+  @typep block_type ::
+           :document
+           | :front_matter
+           | :block_quote
+           | :multiline_block_quote
+           | :alert
+           | :footnote_definition
+           | :description_list
+           | :description_item
+           | :description_term
+           | :description_details
+           | :list
+           | :item
+           | :paragraph
+           | :heading
+           | :subtext
+           | :code_block
+           | :math_block
+           | :heex_block
+           | :html_block
+           | :thematic_break
+           | :table
+           | :table_row
+           | :table_cell
+           | :grid_table
+           | :grid_table_row
+           | :grid_table_cell
+           | :link_reference_definition
+
+  @typep block_data :: %{
+           optional(:children) => [block()],
+           optional(:content) => content(),
+           optional(:offsets) => [offset()],
+           optional(:escaped_pipes) => [position()],
+           optional(:literal) => binary(),
+           optional(:alert_type) => alert_type(),
+           optional(:title) => binary() | nil,
+           optional(:multiline) => boolean(),
+           optional(:fence_length) => non_neg_integer(),
+           optional(:fence_offset) => non_neg_integer(),
+           optional(:name) => binary(),
+           optional(:marker_offset) => non_neg_integer(),
+           optional(:padding) => pos_integer(),
+           optional(:tight) => boolean(),
+           optional(:list) => list_data(),
+           optional(:level) => 1..6,
+           optional(:setext) => boolean(),
+           optional(:closed) => boolean(),
+           optional(:fenced) => boolean(),
+           optional(:fence_char) => fence_char(),
+           optional(:info) => binary(),
+           optional(:node) => binary(),
+           optional(:block_type) => 1..7,
+           optional(:indent) => non_neg_integer(),
+           optional(:lines) => [grid_table_line()],
+           optional(:layout) => Layout.t() | nil,
+           optional(:section) => Layout.section(),
+           optional(:column) => non_neg_integer(),
+           optional(:colspan) => pos_integer(),
+           optional(:rowspan) => pos_integer(),
+           optional(:header) => boolean(),
+           optional(:alignments) => [Table.alignment()],
+           optional(:num_columns) => pos_integer(),
+           optional(:num_rows) => pos_integer(),
+           optional(:num_nonempty_cells) => non_neg_integer(),
+           optional(:label) => binary(),
+           optional(:url) => binary()
+         }
+
+  @typep found_definition :: {start :: offset(), size :: pos_integer(), Inlines.definition()}
+  @typep line_cursor :: {line :: non_neg_integer(), start :: offset()}
+
+  @typep block_node ::
+           MDExPure.Document.t()
+           | MDExPure.FrontMatter.t()
+           | MDExPure.BlockQuote.t()
+           | MDExPure.MultilineBlockQuote.t()
+           | MDExPure.Alert.t()
+           | MDExPure.FootnoteDefinition.t()
+           | MDExPure.DescriptionList.t()
+           | MDExPure.DescriptionItem.t()
+           | MDExPure.DescriptionTerm.t()
+           | MDExPure.DescriptionDetails.t()
+           | MDExPure.List.t()
+           | MDExPure.ListItem.t()
+           | MDExPure.TaskItem.t()
+           | MDExPure.Paragraph.t()
+           | MDExPure.Heading.t()
+           | MDExPure.Subtext.t()
+           | MDExPure.CodeBlock.t()
+           | MDExPure.MathBlock.t()
+           | MDExPure.HeexBlock.t()
+           | MDExPure.HtmlBlock.t()
+           | MDExPure.ThematicBreak.t()
+           | MDExPure.Table.t()
+           | MDExPure.TableRow.t()
+           | MDExPure.TableCell.t()
+           | MDExPure.GridTable.t()
+           | MDExPure.GridTableRow.t()
+           | MDExPure.GridTableCell.t()
+           | MDExPure.LinkReferenceDefinition.t()
+
+  @typep context :: %{
+           inline_options: Inlines.options(),
+           crlf_lines: crlf_lines(),
+           item_task: :item | nil,
+           footnotes_leave_items: boolean(),
+           cell_task: :cell | nil
+         }
+
   @doc """
   Parses Markdown into an `MDExPure.Document`.
   """
+  @spec parse(MDExPure.markdown(), MDExPure.normalized_options()) :: MDExPure.Document.t()
   def parse(md, options) do
     {front_matter, start} = split_off_front_matter(md, options.extension[:front_matter_delimiter]) || {nil, 0}
     size = byte_size(md) - start
@@ -46,6 +673,7 @@ defmodule MDExPure.Parser.Blocks do
     if option(parser, :parse, :sourcepos_chars), do: convert_sourcepos_columns_to_chars(document, md), else: document
   end
 
+  @spec new_parser(MDExPure.normalized_options(), root_block(), Inlines.refmap(), pos_integer()) :: parser()
   defp new_parser(options, root, refmap, max_autocompleted_cells) do
     %{
       stack: [root],
@@ -96,10 +724,12 @@ defmodule MDExPure.Parser.Blocks do
     }
   end
 
+  @spec block(block_type(), position(), position(), block_data()) :: block()
   defp block(type, start, end_, data \\ %{}) do
     Map.merge(%{type: type, children: [], content: [], offsets: [], start: start, end: end_, last_line_blank: false}, data)
   end
 
+  @spec split_off_front_matter(binary(), term()) :: {front_matter :: binary(), stop :: pos_integer()} | nil
   defp split_off_front_matter(md, delimiter) when is_binary(delimiter) and delimiter != "" do
     start = if match?(<<0xFEFF::utf8, _::binary>>, md), do: 3, else: 0
 
@@ -117,6 +747,7 @@ defmodule MDExPure.Parser.Blocks do
 
   defp split_off_front_matter(_md, _delimiter), do: nil
 
+  @spec front_matter_closer_end(binary(), offset(), binary()) :: pos_integer() | nil
   defp front_matter_closer_end(md, pos, delimiter) do
     case line_end(md, pos) do
       nil ->
@@ -129,6 +760,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec front_matter_delimiter_line?(line(), binary()) :: boolean()
   defp front_matter_delimiter_line?(line, delimiter) do
     case line do
       <<^delimiter::binary-size(byte_size(delimiter)), rest::binary>> -> blank_rest?(rest)
@@ -136,9 +768,11 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec blank_rest?(binary()) :: boolean()
   defp blank_rest?(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: blank_rest?(rest)
   defp blank_rest?(rest), do: rest == <<>>
 
+  @spec line_end(binary(), offset()) :: {stop :: pos_integer(), newline_size :: 0..2} | nil
   defp line_end(md, pos) when pos >= byte_size(md), do: nil
 
   defp line_end(md, pos) do
@@ -148,6 +782,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_front_matter(parser(), binary()) :: parser()
   defp handle_front_matter(%{stack: [document]} = p, front_matter) do
     lines = lines_with_endings(front_matter)
     lines = if newlines_of(List.last(lines)) == byte_size(List.last(lines)), do: Enum.drop(lines, -1), else: lines
@@ -161,6 +796,7 @@ defmodule MDExPure.Parser.Blocks do
     %{p | stack: [%{document | children: [block]}], line_number: p.line_number + newlines + 1, last_line_length: last_line_length}
   end
 
+  @spec feed(parser(), binary(), offset(), non_neg_integer()) :: parser()
   defp feed(p, _md, ix, size) when ix >= size, do: p
 
   defp feed(p, md, ix, size) do
@@ -180,6 +816,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # `column` is the column the line starts at, which is not 0 for a line of a
   # grid table cell.
+  @spec process_line(parser(), line(), column()) :: parser()
   defp process_line(p, line, column \\ 0) do
     size = byte_size(line)
     end_col = if size > 0 and :binary.last(line) == ?\n, do: size - 1, else: size
@@ -200,6 +837,7 @@ defmodule MDExPure.Parser.Blocks do
     %{p | curline_len: 0, curline_end_col: 0}
   end
 
+  @spec start_line(parser(), column()) :: parser()
   defp start_line(p, column) do
     %{
       p
@@ -222,6 +860,7 @@ defmodule MDExPure.Parser.Blocks do
   # A grid table that the line does not continue has ended. When its lines draw
   # no grid, they are parsed again as other blocks, and the line is matched
   # against the blocks that leaves open.
+  @spec check_open_blocks_resolving(parser(), column()) :: matched()
   defp check_open_blocks_resolving(p, column) do
     case check_open_blocks(p) do
       {%{unmatched: unmatched, stack: [%{type: :grid_table} = table | below]} = p, all_matched} when unmatched > 0 ->
@@ -235,11 +874,13 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec check_open_blocks(parser()) :: matched()
   defp check_open_blocks(p) do
     [_document | blocks] = Enum.reverse(p.stack)
     check_open_blocks_inner(p, blocks, length(blocks))
   end
 
+  @spec check_open_blocks_inner(parser(), [block()], non_neg_integer()) :: matched()
   defp check_open_blocks_inner(p, [], _unmatched), do: {%{p | unmatched: 0}, true}
 
   defp check_open_blocks_inner(p, [block | rest], unmatched) do
@@ -252,6 +893,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec continues(parser(), block(), [block()]) :: continuation()
   defp continues(p, %{type: :multiline_block_quote} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
   defp continues(p, %{type: :alert, multiline: true} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
   defp continues(p, %{type: type}, _rest) when type in [:block_quote, :alert], do: parse_block_quote_prefix(p)
@@ -278,6 +920,7 @@ defmodule MDExPure.Parser.Blocks do
   defp continues(p, %{type: type}, _rest) when type in [:heading, :subtext, :table_row], do: {false, p}
   defp continues(p, _block, _rest), do: {true, p}
 
+  @spec find_first_nonspace(parser()) :: parser()
   defp find_first_nonspace(p) do
     p =
       if p.first_nonspace <= p.offset do
@@ -290,6 +933,7 @@ defmodule MDExPure.Parser.Blocks do
     %{p | indent: p.first_nonspace_column - p.column, blank: line_end?(byte_at(p.line, p.first_nonspace))}
   end
 
+  @spec skip_spaces(line(), offset(), column(), 1..4) :: {offset(), column()}
   defp skip_spaces(line, pos, column, chars_to_tab) do
     case byte_at(line, pos) do
       ?\s -> skip_spaces(line, pos + 1, column + 1, if(chars_to_tab == 1, do: @tab_stop, else: chars_to_tab - 1))
@@ -298,6 +942,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec parse_block_quote_prefix(parser()) :: {boolean(), parser()}
   defp parse_block_quote_prefix(p) do
     if p.indent <= 3 and byte_at(p.line, p.first_nonspace) == ?> do
       p = advance_offset(p, p.indent + 1, true)
@@ -307,6 +952,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec parse_multiline_block_quote_prefix(parser(), multiline_block_quote_block() | alert_block(), [block()]) :: {true, parser()} | {:done, parser()}
   defp parse_multiline_block_quote_prefix(p, %{fence_length: fence_length, fence_offset: fence_offset}, deeper) do
     p = marker_run(p)
 
@@ -327,6 +973,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec parse_node_item_prefix(parser(), item_block(), [block()]) :: {boolean(), parser()}
   defp parse_node_item_prefix(p, %{list: list} = item, rest) do
     cond do
       p.indent >= list.marker_offset + list.padding -> {true, advance_offset(p, list.marker_offset + list.padding, true)}
@@ -335,6 +982,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec parse_description_item_prefix(parser(), description_item_block(), [block()]) :: {boolean(), parser()}
   defp parse_description_item_prefix(p, %{marker_offset: marker_offset, padding: padding}, deeper) do
     cond do
       p.indent >= marker_offset + padding -> {true, advance_offset(p, marker_offset + padding, true)}
@@ -343,10 +991,12 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec description_details_has_child?([block()]) :: boolean()
   defp description_details_has_child?([%{children: [_ | _]} | _]), do: true
   defp description_details_has_child?([_details, _child | _]), do: true
   defp description_details_has_child?(_deeper), do: false
 
+  @spec parse_code_block_prefix(parser(), code_block()) :: continuation()
   defp parse_code_block_prefix(p, %{fenced: false}) do
     cond do
       p.indent >= @code_indent -> {true, advance_offset(p, @code_indent, true)}
@@ -371,6 +1021,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec parse_math_block_prefix(parser(), math_block()) :: {true, parser()} | {:done, parser()}
   defp parse_math_block_prefix(%{stack: [top | below]} = p, %{fence_offset: fence_offset}) do
     if p.indent <= 3 and Math.block_fence?(rest(p.line, p.first_nonspace)) do
       {:done, close_top(%{p | stack: [%{top | closed: true, end: {p.line_number, p.curline_end_col}} | below]})}
@@ -379,6 +1030,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec skip_fence_offset(parser(), non_neg_integer()) :: parser()
   defp skip_fence_offset(p, 0), do: p
 
   defp skip_fence_offset(p, i) do
@@ -387,8 +1039,10 @@ defmodule MDExPure.Parser.Blocks do
 
   ## Open new blocks
 
+  @spec open_new_blocks(parser(), boolean()) :: parser()
   defp open_new_blocks(p, all_matched), do: open_new_blocks(p, all_matched, hd(p.stack).type == :paragraph)
 
+  @spec open_new_blocks(parser(), boolean(), boolean()) :: parser()
   defp open_new_blocks(p, all_matched, maybe_lazy) do
     container = container(p)
 
@@ -407,6 +1061,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # The order comrak tries the block starts in. Each handler returns the parser
   # with the new block opened, or nil.
+  @spec open_new_block(parser(), block(), boolean(), boolean(), boolean()) :: {boolean(), parser()}
   defp open_new_block(p, container, indented, all_matched, maybe_lazy) do
     opened =
       if indented do
@@ -443,6 +1098,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec marker_run(parser()) :: parser()
   defp marker_run(%{marker_run: {start, stop, _blank_after, _alert}, first_nonspace: pos} = p) when pos >= start and pos < stop, do: p
 
   defp marker_run(%{line: line, first_nonspace: start} = p) do
@@ -465,6 +1121,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_alert(parser()) :: parser() | nil
   defp handle_alert(%{marker_run: {start, stop, _blank_after, {alert_type, title_start}}, first_nonspace: first_nonspace} = p)
        when first_nonspace >= start and first_nonspace < stop do
     fence_length = stop - first_nonspace
@@ -488,6 +1145,7 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_alert(_p), do: nil
 
+  @spec handle_multiline_blockquote(parser()) :: parser() | nil
   defp handle_multiline_blockquote(
          %{marker_run: {start, stop, true, _alert}, first_nonspace: first_nonspace, enabled: %{multiline_block_quotes: true}} = p
        )
@@ -503,8 +1161,10 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_multiline_blockquote(_p), do: nil
 
+  @spec nesting_fits?(parser()) :: boolean()
   defp nesting_fits?(p), do: length(p.stack) - p.unmatched <= @max_nesting_depth
 
+  @spec handle_blockquote(parser()) :: parser() | nil
   defp handle_blockquote(p) do
     if byte_at(p.line, p.first_nonspace) == ?> and not (p.enabled.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))) do
       startpos = p.first_nonspace
@@ -514,6 +1174,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_footnote(parser()) :: parser() | nil
   defp handle_footnote(%{line: line, first_nonspace: first_nonspace} = p) do
     with ?[ <- byte_at(line, first_nonspace),
          true <- option(p, :extension, :footnotes),
@@ -529,6 +1190,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_description_list(parser()) :: parser() | nil
   defp handle_description_list(%{enabled: %{description_lists: true}, line: line, first_nonspace: first_nonspace} = p) do
     next = byte_at(line, first_nonspace + 1)
 
@@ -542,6 +1204,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # comrak never finalizes a paragraph that the next line turns into a term, so
   # the link reference definitions it starts with stay in it.
+  @spec parse_desc_list_details(parser(), pos_integer()) :: parser() | nil
   defp parse_desc_list_details(%{unmatched: 0, stack: [%{type: :paragraph} = paragraph | below]} = p, padding) do
     open_description_term(%{p | stack: below}, %{paragraph | end: {p.line_number - 1, p.last_line_length}}, padding, true)
   end
@@ -564,9 +1227,11 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec last_child(parser()) :: block() | nil
   defp last_child(%{unmatched: 0, stack: [%{children: children} | _]}), do: List.first(children)
   defp last_child(p), do: Enum.at(p.stack, p.unmatched - 1)
 
+  @spec open_description_term(parser(), paragraph_block(), pos_integer(), boolean()) :: parser()
   defp open_description_term(p, paragraph, padding, tight) do
     column = p.first_nonspace + 1
     {paragraph, p} = open_description_list(p, paragraph, column)
@@ -578,6 +1243,7 @@ defmodule MDExPure.Parser.Blocks do
   # comrak's `reanchor_link_ref_defs` stops at the newest group of definitions
   # that does not move, and the group after the paragraph is newer than every
   # group that would.
+  @spec open_description_list(parser(), paragraph_block(), pos_integer()) :: {paragraph_block(), parser()}
   defp open_description_list(p, %{link_ref_defs_after: _} = paragraph, column) do
     case p.stack do
       [%{children: [%{type: :description_list} = list | children]} = container | below] ->
@@ -604,9 +1270,12 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec put_link_ref_defs(block, :link_ref_defs | :link_ref_defs_after, link_ref_defs()) :: block
+        when block: description_list_block() | description_item_block()
   defp put_link_ref_defs(block, _key, []), do: block
   defp put_link_ref_defs(block, key, defs), do: Map.update(block, key, defs, &(defs ++ &1))
 
+  @spec handle_atx_heading(parser()) :: parser() | nil
   defp handle_atx_heading(p) do
     if matched = Scanners.atx_heading_start(rest(p.line, p.first_nonspace)) do
       startpos = p.first_nonspace
@@ -618,6 +1287,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_atx_subtext(parser()) :: parser() | nil
   defp handle_atx_subtext(p) do
     if matched = option(p, :extension, :subtext) && Scanners.atx_subtext_start(rest(p.line, p.first_nonspace)) do
       startpos = p.first_nonspace
@@ -625,6 +1295,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_code_fence(parser()) :: parser() | nil
   defp handle_code_fence(p) do
     if matched = Scanners.open_code_fence(rest(p.line, p.first_nonspace)) do
       first_nonspace = p.first_nonspace
@@ -644,6 +1315,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_math_block(parser()) :: parser() | nil
   defp handle_math_block(%{enabled: %{math_dollars_block: true}, first_nonspace: first_nonspace, offset: offset} = p) do
     if Math.block_fence?(rest(p.line, first_nonspace)) do
       p
@@ -654,6 +1326,7 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_math_block(_p), do: nil
 
+  @spec handle_heex(parser(), block()) :: parser() | nil
   defp handle_heex(%{enabled: %{phoenix_heex: false}}, _container), do: nil
 
   defp handle_heex(%{line: line, first_nonspace: first_nonspace} = p, container) do
@@ -684,9 +1357,11 @@ defmodule MDExPure.Parser.Blocks do
     if node, do: add_child(%{p | heex_block_depth: 0}, :heex_block, first_nonspace + 1, %{node: node, literal: ""})
   end
 
+  @spec blank_until?(line(), offset(), offset()) :: boolean()
   defp blank_until?(_line, pos, stop) when pos >= stop, do: true
   defp blank_until?(line, pos, stop), do: :binary.at(line, pos) in [?\s, ?\t, ?\r, ?\n] and blank_until?(line, pos + 1, stop)
 
+  @spec handle_html_block(parser(), block()) :: parser() | nil
   defp handle_html_block(p, container) do
     line = rest(p.line, p.first_nonspace)
 
@@ -695,6 +1370,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_setext_heading(parser(), block()) :: parser() | nil
   defp handle_setext_heading(p, %{type: :paragraph}) do
     setext = !option(p, :parse, :ignore_setext) && Scanners.setext_heading_line(rest(p.line, p.first_nonspace))
 
@@ -717,9 +1393,11 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_setext_heading(_p, _container), do: nil
 
+  @spec setext_level(:equals | :hyphen) :: 1 | 2
   defp setext_level(:equals), do: 1
   defp setext_level(:hyphen), do: 2
 
+  @spec handle_thematic_break(parser(), block(), boolean()) :: {boolean(), parser()}
   defp handle_thematic_break(p, container, all_matched) do
     if not (container.type == :paragraph and not all_matched) and p.thematic_break_kill_pos <= p.first_nonspace do
       case scan_thematic_break_inner(p) do
@@ -735,6 +1413,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec scan_thematic_break_inner(parser()) :: {matched :: pos_integer(), true} | {kill_pos :: offset(), false}
   defp scan_thematic_break_inner(%{line: line, first_nonspace: first_nonspace}) do
     case byte_at(line, first_nonspace) do
       byte when byte in [?*, ?_, ?-] -> scan_thematic_break_inner(line, first_nonspace, first_nonspace + 1, byte, 1)
@@ -742,6 +1421,8 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec scan_thematic_break_inner(line(), offset(), offset(), ?* | ?_ | ?-, pos_integer()) ::
+          {matched :: pos_integer(), true} | {kill_pos :: pos_integer(), false}
   defp scan_thematic_break_inner(line, first_nonspace, i, byte, count) do
     case byte_at(line, i) do
       ^byte -> scan_thematic_break_inner(line, first_nonspace, i + 1, byte, count + 1)
@@ -751,6 +1432,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec handle_list(parser(), block(), boolean()) :: parser() | nil
   defp handle_list(p, container, indented) do
     with true <- (not indented or container.type == :list) and p.indent < 4,
          {matched, list} <- parse_list_marker(p.line, p.first_nonspace, container.type == :paragraph),
@@ -767,6 +1449,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec marker_padding(parser(), pos_integer()) :: {padding :: pos_integer(), parser()}
   defp marker_padding(p, marker_width) do
     saved = p
     p = skip_marker_spaces(p, saved.column)
@@ -779,12 +1462,14 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec skip_marker_spaces(parser(), column()) :: parser()
   defp skip_marker_spaces(p, start_column) do
     if p.column - start_column <= 5 and space_or_tab?(byte_at(p.line, p.offset)),
       do: p |> advance_offset(1, true) |> skip_marker_spaces(start_column),
       else: p
   end
 
+  @spec parse_list_marker(line(), offset(), boolean()) :: {matched :: pos_integer(), list_data()} | nil
   defp parse_list_marker(line, pos, interrupts_paragraph) do
     case byte_at(line, pos) do
       byte when byte in [?*, ?-, ?+] ->
@@ -803,11 +1488,13 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec list(:bullet | :ordered, non_neg_integer(), :period | :paren, bullet_char()) :: list_data()
   defp list(type, start, delimiter, bullet_char) do
     %{list_type: type, marker_offset: 0, padding: 0, start: start, delimiter: delimiter, bullet_char: bullet_char, tight: false, is_task_list: false}
   end
 
   # At most nine digits, as in comrak.
+  @spec list_start(line(), offset(), non_neg_integer(), 0..9) :: {start :: non_neg_integer(), after_digits :: offset()}
   defp list_start(line, pos, start, digits) do
     case byte_at(line, pos) do
       byte when byte in ?0..?9 and digits < 9 -> list_start(line, pos + 1, 10 * start + byte - ?0, digits + 1)
@@ -818,6 +1505,7 @@ defmodule MDExPure.Parser.Blocks do
   # A marker ends at a space, a tab or the end of the line (comrak's `isspace`,
   # which has no vertical tab and no form feed). An empty item cannot interrupt
   # a paragraph.
+  @spec marker_end?(line(), offset(), boolean()) :: boolean()
   defp marker_end?(line, pos, interrupts_paragraph) do
     case byte_at(line, pos) do
       nil -> not interrupts_paragraph
@@ -826,6 +1514,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec blank_from?(binary(), offset()) :: boolean()
   defp blank_from?(line, pos) do
     case byte_at(line, pos) do
       byte when byte in [?\s, ?\t] -> blank_from?(line, pos + 1)
@@ -833,8 +1522,10 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec lists_match?(list_data(), list_data()) :: boolean()
   defp lists_match?(list, item), do: list.list_type == item.list_type and list.delimiter == item.delimiter and list.bullet_char == item.bullet_char
 
+  @spec handle_code_block(parser(), boolean(), boolean()) :: parser() | nil
   defp handle_code_block(p, indented, maybe_lazy) do
     if indented and not maybe_lazy and not p.blank do
       p = advance_offset(p, @code_indent, true)
@@ -849,6 +1540,7 @@ defmodule MDExPure.Parser.Blocks do
   # it ends. Only then is it known whether the lines draw a grid: when they do,
   # the lines of each cell are parsed as a document of their own, and when they
   # do not, the lines are parsed again as if grid tables were off.
+  @spec handle_grid_table(parser(), block(), boolean(), boolean()) :: parser() | nil
   defp handle_grid_table(%{enabled: %{grid_table: true}, grid_table_suppressed: false} = p, container, false, false) do
     if p.grid_table_depth < @max_grid_table_depth and not p.blank and container.type != :table and
          Layout.rule?(Layout.trim_end(binary_part(p.line, p.first_nonspace, p.curline_end_col - p.first_nonspace)), ?-) do
@@ -860,6 +1552,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # `text` is the line after the markers of the containers, which starts at
   # byte `byte` and column `column`. The table starts at `table_byte`.
+  @spec add_grid_table_line(parser()) :: parser()
   defp add_grid_table_line(%{stack: [table | below]} = p) do
     line = %{
       text: binary_part(p.line, p.offset, p.curline_end_col - p.offset),
@@ -874,21 +1567,27 @@ defmodule MDExPure.Parser.Blocks do
     %{p | stack: [%{table | lines: [line | table.lines]} | below]}
   end
 
+  @spec grid_table_layout(open_grid_table_block()) :: Layout.t() | nil
   defp grid_table_layout(%{layout: nil, lines: lines}) do
     Layout.layout(for line <- Enum.reverse(lines), do: {table_text(line), line.table_column})
   end
 
   defp grid_table_layout(%{layout: layout}), do: layout
 
+  @spec table_text(grid_table_line()) :: binary()
   defp table_text(line), do: rest(line.text, line.table_byte - line.byte)
 
+  @spec table_end(grid_table_line()) :: offset()
   defp table_end(line), do: line.table_byte + byte_size(Layout.trim_end(table_text(line)))
 
+  @spec replay_fragments(open_grid_table_block()) :: [fragment()]
   defp replay_fragments(table), do: for(line <- Enum.reverse(table.lines), do: Map.take(line, [:text, :eol, :line, :byte, :column]))
 
+  @spec replay_holder() :: document_block()
   defp replay_holder, do: block(:document, {1, 1}, {1, 1})
 
   # The blocks the lines open stay open, as the blocks the next line is matched against.
+  @spec reject_ended_grid_table(parser()) :: parser()
   defp reject_ended_grid_table(%{stack: [table, parent | below]} = p) do
     fragments = replay_fragments(table)
     child = fragment_parser(%{p | stack: [parent | below]}, replay_holder(), fragments, true)
@@ -899,6 +1598,7 @@ defmodule MDExPure.Parser.Blocks do
     %{p | stack: Enum.map(open, &remap(&1, fragments)) ++ [%{parent | children: children ++ parent.children} | below]}
   end
 
+  @spec finalize_grid_table(parser(), open_grid_table_block()) :: {grid_table_block() | {:blocks, [block()]}, parser()}
   defp finalize_grid_table(p, table) do
     case grid_table_layout(table) do
       nil ->
@@ -915,6 +1615,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec grid_table_row(parser(), Layout.row(), tuple_of(grid_table_line())) :: {grid_table_row_block(), parser()}
   defp grid_table_row(p, %{top: top, bottom: bottom} = row, lines) do
     {start, stop} = if bottom > top + 1, do: {elem(lines, top + 1), elem(lines, bottom - 1)}, else: {nil, nil}
     {cells, p} = Enum.map_reduce(row.cells, p, &grid_table_cell(&2, &1, top, lines))
@@ -927,6 +1628,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec grid_table_cell(parser(), Layout.cell(), non_neg_integer(), tuple_of(grid_table_line())) :: {grid_table_cell_block(), parser()}
   defp grid_table_cell(p, cell, top, lines) do
     content = for {range, i} <- Enum.with_index(cell.content, top + 1), do: {range, elem(lines, i)}
     fragments = for {range, line} <- content, do: cell_fragment(line, range, cell.left)
@@ -948,11 +1650,14 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   # A row or a cell without a content line is at the border above it, with an end before its start.
+  @spec empty_start(grid_table_line()) :: position()
   defp empty_start(line), do: {line.line, line.table_byte + 1}
+  @spec empty_end(grid_table_line()) :: position()
   defp empty_end(line), do: {line.line, line.table_byte}
 
   # The text of a cell on one line, without the space or the last column of a
   # tab after the border.
+  @spec cell_fragment(grid_table_line(), byte_range(), non_neg_integer()) :: fragment()
   defp cell_fragment(line, {start, stop}, left) do
     text = Layout.trim_end(binary_part(table_text(line), start, stop - start))
     byte = line.table_byte + start
@@ -972,6 +1677,7 @@ defmodule MDExPure.Parser.Blocks do
   # comrak's `parse_fragments`: the blocks of `fragments`, each `text`, `eol`
   # and where the text starts in the document (`line`, `byte`, `column`), as
   # the children of `container`.
+  @spec parse_fragments(parser(), root_block(), [fragment()], boolean()) :: {root_block(), parser()}
   defp parse_fragments(p, container, fragments, suppress_grid_tables) do
     child = p |> fragment_parser(container, fragments, suppress_grid_tables) |> finalize_blocks()
     [root] = child.stack
@@ -981,6 +1687,7 @@ defmodule MDExPure.Parser.Blocks do
     {%{root | start: container.start, end: container.end}, reclaim(p, child, fragments)}
   end
 
+  @spec fragment_parser(parser(), root_block(), [fragment()], boolean()) :: parser()
   defp fragment_parser(p, container, fragments, suppress_grid_tables) do
     child = %{
       new_parser(p.options, container, p.refmap, p.max_autocompleted_cells)
@@ -992,6 +1699,7 @@ defmodule MDExPure.Parser.Blocks do
     Enum.reduce(fragments, child, &process_line(&2, &1.text <> &1.eol, &1.column))
   end
 
+  @spec reclaim(parser(), parser(), [fragment()]) :: parser()
   defp reclaim(p, child, fragments) do
     fragments = List.to_tuple(fragments)
 
@@ -1007,6 +1715,7 @@ defmodule MDExPure.Parser.Blocks do
   # The child parser counts lines from 1 and columns from the start of each
   # fragment. This moves a block and what it holds to the lines and bytes of
   # the document.
+  @spec remap(block, tuple_of(fragment())) :: block when block: block()
   defp remap(%{start: {line, _column} = start, end: stop} = block, fragments) do
     {offsets, _line} =
       block.offsets
@@ -1032,6 +1741,7 @@ defmodule MDExPure.Parser.Blocks do
     remap_link_ref_defs(block, fragments)
   end
 
+  @spec remap_link_ref_defs(block, tuple_of(fragment())) :: block when block: block()
   defp remap_link_ref_defs(block, fragments) do
     Enum.reduce([:link_ref_defs, :link_ref_defs_after, :link_ref_defs_first], block, fn key, block ->
       case block do
@@ -1041,6 +1751,7 @@ defmodule MDExPure.Parser.Blocks do
     end)
   end
 
+  @spec remap_position(position(), tuple_of(fragment())) :: position()
   defp remap_position({line, column}, fragments) when line >= 1 and line <= tuple_size(fragments) do
     fragment = elem(fragments, line - 1)
     {fragment.line, fragment.byte + column}
@@ -1049,6 +1760,7 @@ defmodule MDExPure.Parser.Blocks do
   # comrak's `place_cell_line_ends`: a line break at the end of a line of a
   # grid table cell is at the border that ends the cell on that line, where
   # the line of the cell ends, and not at the line ending of the document.
+  @spec place_cell_line_ends(MDExPure.Document.t(), [cell_line_end()]) :: MDExPure.Document.t()
   defp place_cell_line_ends(document, []), do: document
 
   defp place_cell_line_ends(document, cell_line_ends) do
@@ -1066,6 +1778,9 @@ defmodule MDExPure.Parser.Blocks do
 
   # For every `{start, eol}`, the index of the nearest one before it that ends
   # at or after its start, which is the cell line it is nested in.
+  @spec enclosing_cell_lines([cell_line_span()], non_neg_integer(), [{index :: non_neg_integer(), cell_line_span()}], [non_neg_integer() | nil]) :: [
+          non_neg_integer() | nil
+        ]
   defp enclosing_cell_lines([], _index, _open, parents), do: Enum.reverse(parents)
 
   defp enclosing_cell_lines([{start, _eol} = line_end | ends], index, open, parents) do
@@ -1082,6 +1797,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # Returns the node and, when it is a soft break that moved, where it was and
   # the column it moved to: a node that starts with it starts there too.
+  @spec place_cell_line_end(node, cell_lines_by_line()) :: {node, moved() | nil} when node: MDExPure.ast_node()
   defp place_cell_line_end(%module{sourcepos: %{start: {line, column} = start} = sourcepos} = node, by_line)
        when module in [MDExPure.SoftBreak, MDExPure.LineBreak] do
     with %{^line => {ends, parents}} <- by_line,
@@ -1107,6 +1823,7 @@ defmodule MDExPure.Parser.Blocks do
   defp place_cell_line_end(node, _by_line), do: {node, nil}
 
   # The number of cell lines that start at or before `column`.
+  @spec last_start_at_or_before(tuple_of(cell_line_span()), pos_integer(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   defp last_start_at_or_before(_ends, _column, low, high) when low >= high, do: low
 
   defp last_start_at_or_before(ends, column, low, high) do
@@ -1117,6 +1834,7 @@ defmodule MDExPure.Parser.Blocks do
       else: last_start_at_or_before(ends, column, low, middle)
   end
 
+  @spec cell_line_eol(tuple_of(cell_line_span()), tuple_of(non_neg_integer() | nil), integer() | nil, pos_integer()) :: pos_integer() | nil
   defp cell_line_eol(_ends, _parents, index, _column) when index == nil or index < 0, do: nil
 
   defp cell_line_eol(ends, parents, index, column) do
@@ -1131,6 +1849,7 @@ defmodule MDExPure.Parser.Blocks do
   # A paragraph becomes a table when a delimiter row follows a header row, and
   # a table gets a row from each line that splits into cells. Both are tried
   # last, so a line that starts another block ends the table.
+  @spec handle_table(parser(), block(), boolean()) :: parser() | nil
   defp handle_table(p, container, indented) do
     if not indented and option(p, :extension, :table) do
       case container.type do
@@ -1143,6 +1862,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # The paragraph was continued by this line, so it is the deepest open block.
   # Its last line is the header row. The lines before it stay a paragraph.
+  @spec try_opening_header(parser()) :: parser() | nil
   defp try_opening_header(%{stack: [paragraph, parent | below]} = p) do
     line = rest(p.line, p.first_nonspace)
 
@@ -1191,6 +1911,8 @@ defmodule MDExPure.Parser.Blocks do
   # comrak inserts the lines before the header row as a paragraph that is never
   # finalized: link reference definitions in it stay text. The backslash of
   # every `\|` in it is removed, as in a cell.
+  @spec try_inserting_table_header_paragraph(parent, paragraph_block(), binary(), Table.row()) :: {parent, paragraph_block()}
+        when parent: container_block()
   defp try_inserting_table_header_paragraph(parent, paragraph, content, %{paragraph_offset: paragraph_offset, row_start: row_start}) do
     if can_contain?(parent.type, :paragraph) do
       preface = binary_part(content, 0, paragraph_offset)
@@ -1216,6 +1938,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec try_opening_row(parser(), table_block()) :: parser() | nil
   defp try_opening_row(p, table) do
     # The table is the container, so `continues/3` split this line into `table_row`.
     this_row = if p.blank or p.autocompleted_cells > p.max_autocompleted_cells, do: nil, else: p.table_row
@@ -1254,6 +1977,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec table_cell(Table.cell(), position(), position(), offset()) :: table_cell_block()
   defp table_cell(cell, start, stop, offset) do
     {line, _column} = start
 
@@ -1264,6 +1988,7 @@ defmodule MDExPure.Parser.Blocks do
     })
   end
 
+  @spec newlines_of(binary()) :: 0..2
   defp newlines_of(binary) do
     size = byte_size(binary)
 
@@ -1274,6 +1999,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec advance_offset(parser(), integer(), boolean()) :: parser()
   defp advance_offset(p, count, _columns) when count <= 0, do: p
 
   defp advance_offset(%{line_has_tab: false} = p, count, _columns) do
@@ -1313,15 +2039,18 @@ defmodule MDExPure.Parser.Blocks do
   # comrak appends the child to the container and closes the unmatched blocks
   # when it adds the line's text. A new block goes on top of the open list
   # here, so they are closed first; nothing reads them in between.
+  @spec add_child(parser(), block_type(), pos_integer(), block_data()) :: parser()
   defp add_child(p, type, start_column, data \\ %{}) do
     p = p |> close_unmatched_blocks() |> make_room(type)
     %{p | stack: [block(type, {p.line_number, start_column}, {p.line_number, p.curline_end_col}, data) | p.stack]}
   end
 
+  @spec make_room(parser(), block_type()) :: parser()
   defp make_room(p, type) do
     if can_contain?(hd(p.stack).type, type), do: p, else: p |> close_top() |> make_room(type)
   end
 
+  @spec can_contain?(block_type(), block_type()) :: boolean()
   defp can_contain?(parent, child)
        when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition, :description_details, :grid_table_cell],
        do: child != :item
@@ -1332,11 +2061,14 @@ defmodule MDExPure.Parser.Blocks do
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
 
+  @spec accepts_lines?(block_type()) :: boolean()
   defp accepts_lines?(type), do: type in [:paragraph, :heading, :subtext, :code_block, :heex_block, :math_block]
 
+  @spec close_unmatched_blocks(parser()) :: parser()
   defp close_unmatched_blocks(%{unmatched: 0} = p), do: p
   defp close_unmatched_blocks(p), do: p |> close_top() |> close_unmatched_blocks()
 
+  @spec close_top(parser()) :: parser()
   defp close_top(%{stack: [block, parent | below]} = p) do
     {block, p} = finalize(p, block)
 
@@ -1359,16 +2091,19 @@ defmodule MDExPure.Parser.Blocks do
   # on the block they go after (`LinkRefDefAnchor::After`) or, without one, on
   # the block they are the first children of (`FirstIn`), the last one first.
   # The definitions of a paragraph that is kept wait on it, in `:link_ref_defs` (`Before`).
+  @spec anchor_link_ref_defs(parent, link_ref_defs()) :: parent when parent: container_block()
   defp anchor_link_ref_defs(%{children: [previous | children]} = parent, defs) do
     %{parent | children: [Map.update(previous, :link_ref_defs_after, defs, &(defs ++ &1)) | children]}
   end
 
   defp anchor_link_ref_defs(%{children: []} = parent, defs), do: Map.update(parent, :link_ref_defs_first, defs, &(defs ++ &1))
 
+  @spec container(parser()) :: block()
   defp container(p), do: Enum.at(p.stack, p.unmatched)
 
   ## Add text to container
 
+  @spec add_text_to_container(parser()) :: parser()
   defp add_text_to_container(p) do
     p = find_first_nonspace(p)
     {unmatched, [container | ancestors]} = Enum.split(p.stack, p.unmatched)
@@ -1411,6 +2146,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec add_text(parser()) :: parser()
   defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:code_block, :math_block], do: add_line(p, p.line)
   defp add_text(%{stack: [%{type: :grid_table} | _]} = p), do: add_grid_table_line(p)
 
@@ -1460,6 +2196,7 @@ defmodule MDExPure.Parser.Blocks do
     p |> add_child(:paragraph, p.first_nonspace + 1) |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(p.line)
   end
 
+  @spec add_line(parser(), line()) :: parser()
   defp add_line(%{stack: [block | below]} = p, line) do
     # Keep the end column of the line as written, before a tab is expanded.
     block =
@@ -1492,6 +2229,7 @@ defmodule MDExPure.Parser.Blocks do
     %{p | stack: [block | below]}
   end
 
+  @spec heex_unclosed?(paragraph_block(), binary()) :: boolean()
   defp heex_unclosed?(paragraph, added) do
     case :binary.matches(added, "<%") do
       [] ->
@@ -1503,6 +2241,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec line_text(binary()) :: iodata()
   defp line_text(text) do
     size = byte_size(text)
 
@@ -1513,6 +2252,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec chop_trailing_hashes(line()) :: {line(), closed :: boolean()}
   defp chop_trailing_hashes(line) do
     line = Strings.rtrim_slice(line)
     without_hashes = String.trim_trailing(line, "#")
@@ -1524,6 +2264,7 @@ defmodule MDExPure.Parser.Blocks do
 
   ## Finalize
 
+  @spec finalize_document(parser()) :: MDExPure.Document.t()
   defp finalize_document(p) do
     p = finalize_blocks(p)
     [document] = p.stack
@@ -1553,11 +2294,13 @@ defmodule MDExPure.Parser.Blocks do
   # With `parse: [sourcepos_chars: true]`, the columns of every `sourcepos`
   # count characters and not bytes. `columns` keeps, per line that has a node,
   # what its byte columns convert to.
+  @spec convert_sourcepos_columns_to_chars(MDExPure.Document.t(), binary()) :: MDExPure.Document.t()
   defp convert_sourcepos_columns_to_chars(document, md) do
     {document, _columns} = convert_sourcepos(document, md |> lines_with_endings() |> List.to_tuple(), %{})
     document
   end
 
+  @spec convert_sourcepos(node, tuple_of(line()), char_columns_by_line()) :: {node, char_columns_by_line()} when node: MDExPure.ast_node()
   defp convert_sourcepos(%{sourcepos: %{start: start, end: stop} = sourcepos} = node, lines, columns) do
     {start, columns} = convert_line_column(start, lines, columns)
     {stop, columns} = convert_line_column(stop, lines, columns)
@@ -1573,6 +2316,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec convert_line_column(position(), tuple_of(line()), char_columns_by_line()) :: {position(), char_columns_by_line()}
   defp convert_line_column({line, column}, lines, columns) when column == 0 or line < 1 or line > tuple_size(lines),
     do: {{line, column}, columns}
 
@@ -1592,6 +2336,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # comrak's `CharColumns`: for a line that is not ASCII, how many characters
   # start in its first n bytes, for every n up to its size.
+  @spec char_columns(line()) :: char_columns()
   defp char_columns(line) do
     if ascii?(line) do
       {:ascii, byte_size(line)}
@@ -1603,15 +2348,18 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec ascii?(binary()) :: boolean()
   defp ascii?(<<byte, rest::binary>>) when byte < 0x80, do: ascii?(rest)
   defp ascii?(rest), do: rest == <<>>
 
   # A column after the end of the line is the one after its last character.
+  @spec char_col(char_columns(), pos_integer()) :: non_neg_integer()
   defp char_col({:ascii, size}, byte_col), do: min(byte_col, size + 1)
   defp char_col({:starts, starts}, byte_col) when byte_col < tuple_size(starts), do: elem(starts, byte_col)
   defp char_col({:starts, starts}, _byte_col), do: elem(starts, tuple_size(starts) - 1) + 1
 
   # The lines of the document, each with its line ending.
+  @spec lines_with_endings(binary()) :: [line()]
   defp lines_with_endings(md) do
     {lines, start} =
       Enum.reduce(:binary.matches(md, ["\r\n", "\r", "\n"]), {[], 0}, fn {pos, size}, {lines, start} ->
@@ -1621,12 +2369,14 @@ defmodule MDExPure.Parser.Blocks do
     Enum.reverse(if start < byte_size(md), do: [rest(md, start) | lines], else: lines)
   end
 
+  @spec finalize_blocks(parser()) :: parser()
   defp finalize_blocks(%{stack: [_document]} = p), do: p
   defp finalize_blocks(p), do: p |> close_top() |> finalize_blocks()
 
   # Returns the closed block. For a paragraph that held nothing but link
   # reference definitions, returns `{:link_ref_defs, definitions}` when they
   # are kept and `nil` otherwise.
+  @spec finalize(parser(), block()) :: {closed(), parser()}
   defp finalize(p, block) do
     last_content_end = block.end
 
@@ -1657,6 +2407,7 @@ defmodule MDExPure.Parser.Blocks do
     finalize(p, %{block | end: block_end}, last_content_end)
   end
 
+  @spec finalize(parser(), block(), position()) :: {closed(), parser()}
   defp finalize(p, %{type: :paragraph} = paragraph, _last_content_end) do
     case resolve_reference_link_definitions(p, paragraph) do
       {true, paragraph, p} -> {paragraph, p}
@@ -1721,6 +2472,7 @@ defmodule MDExPure.Parser.Blocks do
   defp finalize(p, block, _last_content_end), do: {block, p}
 
   # comrak's `Parse::default_info`: `parse: [default_info_string: _]`, trimmed.
+  @spec default_info(parser()) :: binary()
   defp default_info(p) do
     case option(p, :parse, :default_info_string) do
       info when is_binary(info) -> Strings.trim_slice(info)
@@ -1728,12 +2480,14 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec content(block()) :: binary()
   defp content(block), do: block.content |> Enum.reverse() |> IO.iodata_to_binary()
 
   # Takes the link reference definitions off the start of a paragraph and
   # returns whether anything is left. With
   # `parse: [leave_link_reference_definitions: true]` the definitions are added
   # to `:link_ref_defs` of the paragraph, the last one first.
+  @spec resolve_reference_link_definitions(parser(), paragraph_block()) :: {has_content :: boolean(), paragraph_block(), parser()}
   defp resolve_reference_link_definitions(p, paragraph) do
     content = content(paragraph)
     {pos, indent, refmap, found} = parse_references(content, 0, 0, p.refmap, [])
@@ -1766,6 +2520,8 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   # `found` holds `{offset, size, definition}` for every definition that was added to the reference map, the last one first.
+  @spec parse_references(binary(), offset(), non_neg_integer(), Inlines.refmap(), [found_definition()]) ::
+          {offset(), indent :: non_neg_integer(), Inlines.refmap(), [found_definition()]}
   defp parse_references(content, pos, indent, refmap, found) do
     with true <- byte_at(content, pos) == ?[,
          {consumed, definition} <- Inlines.parse_reference_inline(rest(content, pos)) do
@@ -1787,6 +2543,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # The definitions as blocks, the last one first. A definition is at its
   # bytes in the document, without the line ending after it.
+  @spec link_ref_defs([found_definition()], binary(), tuple_of(offset()), pos_integer()) :: link_ref_defs()
   defp link_ref_defs(found, content, offsets, start_line) do
     {defs, _cursor} =
       Enum.reduce(found, {[], {0, 0}}, fn {pos, size, definition}, {defs, cursor} ->
@@ -1803,6 +2560,7 @@ defmodule MDExPure.Parser.Blocks do
   # comrak's `LineCursor::seek`: the line and column of the byte at `ix` of the
   # content of a paragraph. The cursor is the line of the paragraph it is on
   # and the offset that line starts at, and it only moves forward.
+  @spec seek(line_cursor(), binary(), tuple_of(offset()), pos_integer(), offset()) :: {position(), line_cursor()}
   defp seek({line, start}, content, offsets, start_line, ix) do
     case :binary.match(content, "\n", scope: {start, ix - start}) do
       {newline, 1} -> seek({line + 1, newline + 1}, content, offsets, start_line, ix)
@@ -1815,6 +2573,7 @@ defmodule MDExPure.Parser.Blocks do
   # it to the end of the last definition, up to the first block that ends later.
   #
   # Returns the block and the end that the block around it has to reach, or `nil`.
+  @spec insert_link_ref_defs(block) :: {block, position() | nil} when block: block()
   defp insert_link_ref_defs(block) do
     {first, block} = Map.pop(block, :link_ref_defs_first, [])
 
@@ -1833,9 +2592,11 @@ defmodule MDExPure.Parser.Blocks do
     if stop != nil and block.end < stop, do: {%{block | end: stop}, stop}, else: {block, nil}
   end
 
+  @spec last_end(link_ref_defs()) :: position() | nil
   defp last_end([last | _]), do: last.end
   defp last_end([]), do: nil
 
+  @spec determine_list_tight(list_block()) :: boolean()
   defp determine_list_tight(list) do
     {_has_next, tight} =
       Enum.reduce(list.children, {false, true}, fn item, {has_next, tight} ->
@@ -1846,6 +2607,7 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   # Children are held last first, so only the head has no next sibling.
+  @spec loosening_child?([block()], boolean()) :: boolean()
   defp loosening_child?(children, item_has_next) do
     {_has_next, loosens} =
       Enum.reduce(children, {false, false}, fn child, {has_next, loosens} ->
@@ -1855,6 +2617,7 @@ defmodule MDExPure.Parser.Blocks do
     loosens
   end
 
+  @spec ends_with_blank_line?(block()) :: boolean()
   defp ends_with_blank_line?(%{last_line_blank: true}), do: true
 
   defp ends_with_blank_line?(%{type: type, children: [last_child | _]})
@@ -1867,6 +2630,7 @@ defmodule MDExPure.Parser.Blocks do
   # last one first. An item with a term starts a group. A blank line between
   # two blocks of the details makes the item loose, and with it the items
   # before it in its group.
+  @spec loosen_description_item(description_item_block(), [description_item_block()]) :: [description_item_block(), ...]
   defp loosen_description_item(%{children: [details | term]} = item, previous) do
     gap = match?([_last | _], details.children) and Enum.any?(tl(details.children), &ends_with_blank_line?/1)
 
@@ -1877,6 +2641,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec loosen_description_group([description_term_block()], [description_item_block()]) :: [description_item_block()]
   defp loosen_description_group([], [%{tight: true, children: [_details | term]} = previous | earlier]) do
     [%{previous | tight: false} | loosen_description_group(term, earlier)]
   end
@@ -1887,6 +2652,7 @@ defmodule MDExPure.Parser.Blocks do
 
   # Inlines are parsed here, after every link reference definition is known,
   # in document order, as comrak's process_inlines does.
+  @spec to_node(block(), Inlines.refmap(), context()) :: {block_node(), Inlines.refmap()}
   defp to_node(%{type: :document} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
     {%MDExPure.Document{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
@@ -2099,10 +2865,18 @@ defmodule MDExPure.Parser.Blocks do
     {%MDExPure.ThematicBreak{sourcepos: sourcepos(block)}, refmap}
   end
 
+  @spec to_nodes([block()], Inlines.refmap(), context()) :: {[block_node()], Inlines.refmap()}
   defp to_nodes(children, refmap, context) do
     children |> Enum.reverse() |> Enum.map_reduce(refmap, &to_node(&1, &2, context))
   end
 
+  @spec parse_inlines(
+          paragraph_block() | heading_block() | subtext_block() | table_cell_block(),
+          Inlines.refmap(),
+          context(),
+          Inlines.task_kind() | nil
+        ) ::
+          {[Inlines.task_marker() | Inlines.inline() | Inlines.restored()], Inlines.refmap()}
   defp parse_inlines(%{start: {line, _column}, offsets: offsets} = block, refmap, context, task) do
     position = %{
       line: line,
@@ -2115,41 +2889,54 @@ defmodule MDExPure.Parser.Blocks do
     Inlines.parse_inlines(content(block), refmap, position, context.inline_options)
   end
 
+  @spec restore([Inlines.inline() | Inlines.restored()], paragraph_block() | table_cell_block()) :: [Inlines.inline()]
   defp restore(nodes, block), do: Table.restore(nodes, Map.get(block, :escaped_pipes, []))
 
+  @spec list_fields(list_data(), [block_node()], list_block() | item_block()) :: list_fields()
   defp list_fields(list, nodes, block) do
     bullet_char = if list.bullet_char == 0, do: "", else: <<list.bullet_char>>
     list |> Map.merge(%{nodes: nodes, bullet_char: bullet_char, sourcepos: sourcepos(block)})
   end
 
+  @spec sourcepos(block()) :: MDExPure.Sourcepos.t()
   defp sourcepos(block), do: %MDExPure.Sourcepos{start: block.start, end: block.end}
 
   ## Bytes
 
+  @spec option(parser(), :extension | :parse | :render, atom()) :: term()
   defp option(p, group, key), do: p.options |> Map.fetch!(group) |> Map.get(key, false)
 
+  @spec byte_at(binary(), offset()) :: byte() | nil
   defp byte_at(binary, pos) when pos < byte_size(binary), do: :binary.at(binary, pos)
   defp byte_at(_binary, _pos), do: nil
 
+  @spec last_byte(binary()) :: byte() | nil
   defp last_byte(""), do: nil
   defp last_byte(binary), do: :binary.last(binary)
 
+  @spec rest(binary(), offset()) :: binary()
   defp rest(binary, pos) when pos >= byte_size(binary), do: ""
   defp rest(binary, pos), do: binary_part(binary, pos, byte_size(binary) - pos)
 
+  @spec line_end?(byte() | nil) :: boolean()
   defp line_end?(byte), do: byte in [nil, ?\n, ?\r]
+  @spec space_or_tab?(byte() | nil) :: boolean()
   defp space_or_tab?(byte), do: byte in [?\s, ?\t]
 
+  @spec count_byte(binary(), offset(), byte(), non_neg_integer()) :: non_neg_integer()
   defp count_byte(binary, pos, byte, count) do
     if byte_at(binary, pos) == byte, do: count_byte(binary, pos + 1, byte, count + 1), else: count
   end
 
+  @spec count_spaces(binary(), offset(), non_neg_integer()) :: non_neg_integer()
   defp count_spaces(binary, pos, count) do
     if space_or_tab?(byte_at(binary, pos)), do: count_spaces(binary, pos + 1, count + 1), else: count
   end
 
+  @spec blank_to_line_end?(binary()) :: boolean()
   defp blank_to_line_end?(content), do: blank_from?(content, 0)
 
+  @spec remove_trailing_blank_lines(binary()) :: binary()
   defp remove_trailing_blank_lines(content) do
     case last_nonblank(content, byte_size(content)) do
       0 ->
@@ -2163,6 +2950,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  @spec last_nonblank(binary(), non_neg_integer()) :: non_neg_integer()
   defp last_nonblank(_content, 0), do: 0
 
   defp last_nonblank(content, pos) do

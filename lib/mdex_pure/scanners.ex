@@ -20,6 +20,13 @@ defmodule MDExPure.Scanners do
 
   import NimbleParsec
 
+  @typep context :: %{}
+  @typep line :: {number :: pos_integer(), start :: non_neg_integer()}
+
+  @typep scanned ::
+           {:ok, [], rest :: binary(), context(), line(), offset :: non_neg_integer()}
+           | {:error, reason :: String.t(), rest :: binary(), context(), line(), offset :: non_neg_integer()}
+
   # A string literal of scanners.re, which matches in any case.
   istring = fn string ->
     for <<char <- string>>, reduce: empty() do
@@ -44,6 +51,7 @@ defmodule MDExPure.Scanners do
   The bytes an ATX heading opener takes: the `#`s and the spaces and tabs after
   them, or the `#`s and one line ending.
   """
+  @spec atx_heading_start(binary()) :: pos_integer() | nil
   def atx_heading_start(s), do: matched(scan_atx_heading_start(s))
 
   defparsecp(:scan_atx_subtext_start, ignore(string("-#") |> choice([times(ascii_char([?\s, ?\t]), min: 1), line_end])))
@@ -66,6 +74,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of the fence that opens a code block. The rest of the line is not part of the match.
   """
+  @spec open_code_fence(binary()) :: pos_integer() | nil
   def open_code_fence(s), do: matched(scan_open_code_fence(s))
 
   # [`]{3,} / [ \t]*[\r\n\xff]
@@ -78,6 +87,7 @@ defmodule MDExPure.Scanners do
     )
   )
 
+  @spec close_code_fence(binary()) :: pos_integer() | nil
   def close_code_fence(s), do: matched(scan_close_code_fence(s))
 
   # [<] ('script'|'pre'|'textarea'|'style') (spacechar | [>]) { return Some(1); }
@@ -112,6 +122,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The kind of HTML block a line starts, 1 to 6, or `nil`.
   """
+  @spec html_block_start(binary()) :: 1..6 | nil
   def html_block_start(s) do
     case scan_html_block_start(s) do
       {:ok, [kind], _rest, _context, _line, _offset} -> kind
@@ -122,6 +133,7 @@ defmodule MDExPure.Scanners do
     end
   end
 
+  @spec html_block_tag(binary(), boolean()) :: 1 | 6 | nil
   defp html_block_tag(name, literal?) do
     name = String.downcase(name, :ascii)
 
@@ -155,6 +167,7 @@ defmodule MDExPure.Scanners do
   @doc """
   7 when the line is one complete open or closing tag, or `nil`.
   """
+  @spec html_block_start_7(binary()) :: 7 | nil
   def html_block_start_7(s), do: if(matched(scan_html_block_start_7(s)), do: 7)
 
   # The five rules below are `[^\n\xff]* closer`: the closer anywhere before the first "\n".
@@ -180,10 +193,15 @@ defmodule MDExPure.Scanners do
   @doc """
   Whether the line holds the end condition of an HTML block of kind 1.
   """
+  @spec html_block_end_1(binary()) :: boolean()
   def html_block_end_1(s), do: matched(scan_html_block_end_1(s)) != nil
+  @spec html_block_end_2(binary()) :: boolean()
   def html_block_end_2(s), do: matched(scan_html_block_end_2(s)) != nil
+  @spec html_block_end_3(binary()) :: boolean()
   def html_block_end_3(s), do: matched(scan_html_block_end_3(s)) != nil
+  @spec html_block_end_4(binary()) :: boolean()
   def html_block_end_4(s), do: matched(scan_html_block_end_4(s)) != nil
+  @spec html_block_end_5(binary()) :: boolean()
   def html_block_end_5(s), do: matched(scan_html_block_end_5(s)) != nil
 
   # [=]+ [ \t]* [\r\n\xff] { return Some(SetextChar::Equals); }
@@ -197,6 +215,7 @@ defmodule MDExPure.Scanners do
   @doc """
   `:equals` or `:hyphen` when the line is a setext heading underline, or `nil`.
   """
+  @spec setext_heading_line(binary()) :: :equals | :hyphen | nil
   def setext_heading_line(s) do
     case scan_setext_heading_line(s) do
       {:ok, [kind], _rest, _context, _line, _offset} -> kind
@@ -207,6 +226,7 @@ defmodule MDExPure.Scanners do
   @doc """
   comrak's `footnote_definition`: the bytes the `[^name]:` at the start of `s` takes, with the spaces and tabs after it.
   """
+  @spec footnote_definition(binary()) :: pos_integer() | nil
   def footnote_definition(<<"[^", rest::binary>>) do
     with {size, 1} when size > 0 <- :binary.match(rest, ["]", " ", "\t", "\r", "\n"]),
          <<_name::binary-size(size), "]:", after_colon::binary>> <- rest do
@@ -218,6 +238,7 @@ defmodule MDExPure.Scanners do
 
   def footnote_definition(_s), do: nil
 
+  @spec trim_leading_blanks(binary()) :: binary()
   defp trim_leading_blanks(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: trim_leading_blanks(rest)
   defp trim_leading_blanks(rest), do: rest
 
@@ -227,6 +248,7 @@ defmodule MDExPure.Scanners do
   comrak's `tasklist`: the bytes a task list marker takes at the start of `s`,
   with the space or tab after it, and what is between its brackets.
   """
+  @spec tasklist(binary()) :: {size :: pos_integer(), symbol :: binary()} | nil
   def tasklist(<<?[, rest::binary>>) do
     with {size, 1} when size > 0 <- :binary.match(rest, ["]", "\r", "\n"]),
          <<matched::binary-size(size), ?], after_bracket::binary>> <- rest do
@@ -257,6 +279,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of an absolute URI and the `>` that closes it.
   """
+  @spec autolink_uri(binary()) :: pos_integer() | nil
   def autolink_uri(s), do: matched(scan_autolink_uri(s))
 
   # [a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+ [@]
@@ -276,6 +299,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of an email address and the `>` that closes it.
   """
+  @spec autolink_email(binary()) :: pos_integer() | nil
   def autolink_email(s) do
     with {:ok, labels, _rest, _context, _line, offset} <- scan_autolink_email(s),
          true <- Enum.all?(labels, &domain_label?/1) do
@@ -285,6 +309,7 @@ defmodule MDExPure.Scanners do
     end
   end
 
+  @spec domain_label?(binary()) :: boolean()
   defp domain_label?(label), do: byte_size(label) <= 63 and :binary.first(label) != ?- and :binary.last(label) != ?-
 
   defparsecp(:scan_html_tag, ignore(htmltag))
@@ -292,6 +317,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of an open or closing tag, read from after its `<`.
   """
+  @spec html_tag(binary()) :: pos_integer() | nil
   def html_tag(s), do: matched(scan_html_tag(s))
 
   # "--" ([^\xff-]+ | "-" [^\xff-] | "--" [^\xff>])* "-->"
@@ -307,6 +333,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of a comment, read from after its `<!`.
   """
+  @spec html_comment(binary()) :: pos_integer() | nil
   def html_comment(s), do: matched(scan_html_comment(s))
 
   # ([^?>\xff]+ | [?][^>\xff] | [>])+
@@ -319,6 +346,7 @@ defmodule MDExPure.Scanners do
   The length of the body of a processing instruction, read from after its `<?`.
   The `?>` that ends it is not part of the match and is not checked.
   """
+  @spec html_processing_instruction(binary()) :: pos_integer() | nil
   def html_processing_instruction(s), do: matched(scan_html_processing_instruction(s))
 
   # [A-Z]+ spacechar+ [^>\xff]*
@@ -327,6 +355,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of the body of a declaration, read from after its `<!`. The `>` is not part of the match.
   """
+  @spec html_declaration(binary()) :: pos_integer() | nil
   def html_declaration(s), do: matched(scan_html_declaration(s))
 
   # "CDATA[" ([^\]\xff]+ | "]" [^\]\xff] | "]]" [^>\xff])*
@@ -341,11 +370,13 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of the body of a CDATA section, read from after its `<![`. The `]]>` is not part of the match.
   """
+  @spec html_cdata(binary()) :: pos_integer() | nil
   def html_cdata(s), do: matched(scan_html_cdata(s))
 
   # [ \t\v\f\r\n]+
   defparsecp(:scan_spacechars, ignore(times(spacechar, min: 1)))
 
+  @spec spacechars(binary()) :: pos_integer() | nil
   def spacechars(s), do: matched(scan_spacechars(s))
 
   # ["] (escaped_char|[^"\xff])* ["]
@@ -372,11 +403,13 @@ defmodule MDExPure.Scanners do
 
   defparsecp(:scan_link_title, choice([title.(?", ?", backslash), title.(?', ?', backslash), title.(?(, ?), backslash |> optional(string("(")))]))
 
+  @spec offset(binary(), [], context(), line(), non_neg_integer()) :: {binary(), [non_neg_integer(), ...], context()}
   defp offset(rest, [], context, _position, offset), do: {rest, [offset], context}
 
   @doc """
   The length of a link title with its delimiters.
   """
+  @spec link_title(binary()) :: pos_integer() | nil
   def link_title(s) do
     with {:ok, closers, _rest, _context, _line, offset} <- scan_link_title(s) do
       case List.last(closers) do
@@ -401,6 +434,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of the scheme of a URL that is not rendered without `unsafe`.
   """
+  @spec dangerous_url(binary()) :: pos_integer() | nil
   def dangerous_url(s) do
     case scan_dangerous_url(s) do
       {:ok, [], _rest, _context, _line, offset} -> offset
@@ -417,11 +451,13 @@ defmodule MDExPure.Scanners do
   # 'http' [s]? '://[' [0-9a-fA-F:]+ ('%25' [a-zA-Z0-9]+)? ']'
   defparsecp(:scan_ipv6_url_start, ignore(istring.("http") |> optional(ascii_char([?s])) |> concat(ipv6_host)))
 
+  @spec ipv6_url_start(binary()) :: pos_integer() | nil
   def ipv6_url_start(s), do: matched(scan_ipv6_url_start(s))
 
   # [a-z]+ '://[' [0-9a-fA-F:]+ ('%25' [a-zA-Z0-9]+)? ']'
   defparsecp(:scan_ipv6_relaxed_url_start, ignore(times(ascii_char([?a..?z]), min: 1) |> concat(ipv6_host)))
 
+  @spec ipv6_relaxed_url_start(binary()) :: pos_integer() | nil
   def ipv6_relaxed_url_start(s), do: matched(scan_ipv6_relaxed_url_start(s))
 
   # "&#" entity_dec{1,7}     ";"
@@ -442,6 +478,7 @@ defmodule MDExPure.Scanners do
   The entity at the start of `s` as `{:named | :decimal | :hexadecimal, length, value}`,
   `value` being the name or the digits.
   """
+  @spec entity(binary()) :: {:named | :decimal | :hexadecimal, size :: pos_integer(), value :: binary()} | nil
   def entity(s) do
     case scan_entity(s) do
       {:ok, [{type, value}], _rest, _context, _line, offset} -> {type, offset, value}
@@ -477,6 +514,7 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of the delimiter row of a table, with its line ending.
   """
+  @spec table_start(binary()) :: pos_integer() | nil
   def table_start(s), do: matched(scan_table_start(s))
 
   # ([\\][^\xff\r\n]|[^\xff|\r\n\\])+ [\\]? | [\\]
@@ -513,6 +551,7 @@ defmodule MDExPure.Scanners do
     end
   end
 
+  @spec spoiler_cell(binary(), non_neg_integer(), boolean(), boolean(), non_neg_integer()) :: non_neg_integer()
   defp spoiler_cell(_s, _pos, false, false, matched), do: matched
 
   defp spoiler_cell(<<byte, rest::binary>>, pos, here, next, matched) do
@@ -533,11 +572,13 @@ defmodule MDExPure.Scanners do
   # [|] table_spacechar*
   defparsecp(:scan_table_cell_end, ignore(ascii_char([?|]) |> repeat(table_spacechar)))
 
+  @spec table_cell_end(binary()) :: pos_integer() | nil
   def table_cell_end(s), do: matched(scan_table_cell_end(s))
 
   # table_spacechar* table_newline
   defparsecp(:scan_table_row_end, ignore(repeat(table_spacechar) |> concat(table_newline)))
 
+  @spec table_row_end(binary()) :: pos_integer() | nil
   def table_row_end(s), do: matched(scan_table_row_end(s))
 
   phoenix_name_char = ascii_char(for byte <- ~c"-<>{}!\"'/= \t\r\n\v\f.", do: {:not, byte})
@@ -573,6 +614,7 @@ defmodule MDExPure.Scanners do
     end
   end
 
+  @spec matched(scanned()) :: non_neg_integer() | nil
   defp matched({:ok, _acc, _rest, _context, _line, offset}), do: offset
   defp matched({:error, _reason, _rest, _context, _line, _offset}), do: nil
 end

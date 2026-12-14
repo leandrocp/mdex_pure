@@ -8,6 +8,7 @@ defmodule MDExPure.NotImplementedError do
   @type t() :: %__MODULE__{function: {atom(), arity()}}
 
   @impl true
+  @spec message(t()) :: String.t()
   def message(%__MODULE__{function: {name, arity}}) do
     "MDExPure.#{name}/#{arity} is not implemented yet"
   end

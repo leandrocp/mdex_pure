@@ -59,6 +59,7 @@ defmodule MDExPure.Unicode do
   def width(char) when char >= 0x20 and char < 0x7F, do: 1
   def width(char), do: width(char, 0, tuple_size(@width) - 1)
 
+  @spec width(char(), non_neg_integer(), integer()) :: 0..3
   defp width(_char, low, high) when low > high, do: 1
 
   defp width(char, low, high) do
@@ -71,6 +72,9 @@ defmodule MDExPure.Unicode do
     end
   end
 
+  @typep ranges :: tuple()
+
+  @spec in_ranges?(char(), ranges(), non_neg_integer(), integer()) :: boolean()
   defp in_ranges?(_char, _ranges, low, high) when low > high, do: false
 
   defp in_ranges?(char, ranges, low, high) do
@@ -90,6 +94,7 @@ defmodule MDExPure.Unicode do
   @spec lowercase(binary()) :: binary()
   def lowercase(string), do: lowercase(string, <<>>, false)
 
+  @spec lowercase(binary(), binary(), boolean()) :: binary()
   defp lowercase(<<0x03A3::utf8, rest::binary>>, acc, after_cased) do
     sigma = if after_cased and not before_cased?(rest), do: 0x03C2, else: 0x03C3
     lowercase(rest, <<acc::binary, sigma::utf8>>, true)
@@ -103,14 +108,20 @@ defmodule MDExPure.Unicode do
   defp lowercase(<<byte, rest::binary>>, acc, _after_cased), do: lowercase(rest, <<acc::binary, byte>>, false)
   defp lowercase(<<>>, acc, _after_cased), do: acc
 
+  @spec before_cased?(binary()) :: boolean()
   defp before_cased?(<<char::utf8, rest::binary>>) do
     if case_ignorable?(char), do: before_cased?(rest), else: cased?(char)
   end
 
   defp before_cased?(_rest), do: false
 
+  @spec cased?(char()) :: boolean()
   defp cased?(char), do: in_ranges?(char, @cased, 0, tuple_size(@cased) - 1)
+
+  @spec case_ignorable?(char()) :: boolean()
   defp case_ignorable?(char), do: in_ranges?(char, @case_ignorable, 0, tuple_size(@case_ignorable) - 1)
+
+  @spec lower(char()) :: binary()
 
   for line <- lowercase, [code, lower] = String.split(line, "; ") do
     lower = for code <- String.split(lower, " "), into: "", do: <<String.to_integer(code, 16)::utf8>>
@@ -126,10 +137,13 @@ defmodule MDExPure.Unicode do
   @spec case_fold(binary()) :: binary()
   def case_fold(string), do: case_fold(string, <<>>)
 
+  @spec case_fold(binary(), binary()) :: binary()
   defp case_fold(<<char::utf8, rest::binary>>, acc), do: case_fold(rest, <<acc::binary, fold(char)::binary>>)
   # Not reached with valid UTF-8, which is all comrak can be given.
   defp case_fold(<<byte, rest::binary>>, acc), do: case_fold(rest, <<acc::binary, byte>>)
   defp case_fold(<<>>, acc), do: acc
+
+  @spec fold(char()) :: binary()
 
   for line <- case_folding, [code, folded] = String.split(line, "; ") do
     folded = for code <- String.split(folded, " "), into: "", do: <<String.to_integer(code, 16)::utf8>>

@@ -3,11 +3,35 @@ defmodule MDExPure.Parser.Footnotes do
 
   alias MDExPure.{FootnoteDefinition, FootnoteReference, Strings}
 
+  @typedoc "The normalized names of the footnote definitions of a document."
+  @type labels :: MapSet.t(label())
+
+  @typedoc "The name of a footnote as `MDExPure.Strings.normalize_label/1` returns it."
+  @type label :: binary()
+
+  @typep block :: %{required(:type) => atom(), required(:children) => [block()], optional(atom()) => term()}
+
+  @typep definitions :: %{
+           optional(label()) => %{node: FootnoteDefinition.t(), ix: pos_integer() | nil, total_references: non_neg_integer(), name: binary()}
+         }
+
+  @typep numbered :: MDExPure.ast_node() | {:definition, label()} | {:duplicate, FootnoteDefinition.t()}
+
+  @typep state :: %{
+           definitions: definitions(),
+           order: [label()],
+           count: non_neg_integer(),
+           pending: :queue.queue(label()),
+           walked: %{optional(label()) => [numbered()]}
+         }
+
   @doc """
   comrak's `define_footnote_labels`: the normalized name of every footnote definition under `blocks`.
   """
+  @spec labels([block()]) :: labels()
   def labels(blocks), do: labels(blocks, MapSet.new())
 
+  @spec labels([block()], labels()) :: labels()
   defp labels(blocks, labels) do
     Enum.reduce(blocks, labels, fn
       %{type: :footnote_definition, name: name, children: children}, labels -> labels(children, MapSet.put(labels, Strings.normalize_label(name)))
@@ -21,6 +45,7 @@ defmodule MDExPure.Parser.Footnotes do
   referenced definitions to the end of the document in that order and drops
   the other ones.
   """
+  @spec process(MDExPure.Document.t(), boolean()) :: MDExPure.Document.t()
   def process(%MDExPure.Document{nodes: nodes} = document, leave) do
     {definitions, in_document_order} = collect(nodes, {%{}, []})
     state = %{definitions: definitions, order: [], count: 0, pending: :queue.new(), walked: %{}}
@@ -35,6 +60,7 @@ defmodule MDExPure.Parser.Footnotes do
     end
   end
 
+  @spec collect([MDExPure.ast_node()], {definitions(), [label()]}) :: {definitions(), in_reverse_document_order :: [label()]}
   defp collect(nodes, acc) do
     Enum.reduce(nodes, acc, fn
       %FootnoteDefinition{name: name, nodes: nodes} = node, {definitions, order} ->
@@ -57,6 +83,7 @@ defmodule MDExPure.Parser.Footnotes do
     end)
   end
 
+  @spec walk_definitions(state(), [label()], boolean()) :: state()
   defp walk_definitions(state, in_document_order, leave) do
     case :queue.out(state.pending) do
       {{:value, label}, pending} ->
@@ -70,14 +97,17 @@ defmodule MDExPure.Parser.Footnotes do
     end
   end
 
+  @spec walk_definition(state(), label()) :: state()
   defp walk_definition(state, label) do
     state = put_in(state.walked[label], [])
     {nodes, state} = number(state.definitions[label].node.nodes, state)
     put_in(state.walked[label], nodes)
   end
 
+  @spec number([MDExPure.ast_node()], state()) :: {[numbered()], state()}
   defp number(nodes, state), do: Enum.map_reduce(nodes, state, &number_node/2)
 
+  @spec number_node(MDExPure.ast_node(), state()) :: {numbered(), state()}
   defp number_node(%FootnoteDefinition{name: name, sourcepos: sourcepos} = node, state) do
     label = Strings.normalize_label(name)
 
@@ -109,6 +139,7 @@ defmodule MDExPure.Parser.Footnotes do
 
   defp number_node(node, state), do: {node, state}
 
+  @spec resolve([numbered()], state(), boolean()) :: [MDExPure.ast_node()]
   defp resolve(nodes, state, leave) do
     Enum.flat_map(nodes, fn
       {:definition, label} -> if leave, do: [definition(label, state, true)], else: []
@@ -118,6 +149,7 @@ defmodule MDExPure.Parser.Footnotes do
     end)
   end
 
+  @spec resolve_unwalked([MDExPure.ast_node()], state()) :: [MDExPure.ast_node()]
   defp resolve_unwalked(nodes, state) do
     Enum.map(nodes, fn
       %FootnoteDefinition{} = node ->
@@ -134,6 +166,7 @@ defmodule MDExPure.Parser.Footnotes do
     end)
   end
 
+  @spec definition(label(), state(), boolean()) :: FootnoteDefinition.t()
   defp definition(label, state, leave) do
     %{node: node, ix: ix, name: name, total_references: total_references} = Map.fetch!(state.definitions, label)
     nodes = resolve(Map.get(state.walked, label, node.nodes), state, leave)

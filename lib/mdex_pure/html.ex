@@ -14,9 +14,101 @@ defmodule MDExPure.Html do
   @filtered_tags ~w(title textarea style xmp iframe noembed noframes script plaintext)
   @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails, MDExPure.GridTableCell]
 
+  @typedoc "The `render:` options the renderer reads, among the other ones of the group."
+  @type render_options :: %{
+          optional(:unsafe) => boolean(),
+          optional(:escape) => boolean(),
+          optional(:hardbreaks) => boolean(),
+          optional(:sourcepos) => boolean(),
+          optional(:github_pre_lang) => boolean(),
+          optional(:full_info_string) => boolean(),
+          optional(:gfm_quirks) => boolean(),
+          optional(:compact_html) => boolean(),
+          optional(:escaped_char_spans) => boolean(),
+          optional(:figure_with_caption) => boolean(),
+          optional(:grid_table_widths) => boolean(),
+          optional(:grid_table_width_unit) => width_unit(),
+          optional(:tasklist_classes) => boolean(),
+          optional(:alert_style) => alert_style(),
+          optional(:attributes) => boolean(),
+          optional(atom()) => term()
+        }
+
+  @typedoc "The `extension:` options the renderer reads, among the other ones of the group."
+  @type extension_options :: %{
+          optional(:math_code) => boolean(),
+          optional(:tagfilter) => boolean(),
+          optional(:header_id_prefix) => binary() | nil,
+          optional(:header_id_prefix_in_href) => boolean(),
+          optional(:phoenix_heex) => boolean(),
+          optional(atom()) => term()
+        }
+
+  @typedoc "The `parse:` options the renderer reads, among the other ones of the group."
+  @type parse_options :: %{optional(:relaxed_autolinks) => boolean(), optional(atom()) => term()}
+
+  @typedoc "The comrak options, each group as a map."
+  @type options :: %{extension: extension_options(), parse: parse_options(), render: render_options()}
+
+  @typedoc "The unit of the column widths of a grid table."
+  @type width_unit :: :percent | :ch
+
+  @typedoc "The markup of an alert: GitHub's `div` or an `aside`."
+  @type alert_style :: :specific | :semantic
+
+  @typedoc "The HTML written so far: iodata built with improper lists."
+  @type output :: iolist()
+
+  @typedoc "The footnote definitions opened, the last one with its backreferences written, and the heading ids taken."
+  @type footnotes :: {footnote_ix :: non_neg_integer(), written :: non_neg_integer(), anchorizer :: Anchorizer.t() | nil}
+
+  @typedoc "The output, whether its last byte is a line feed, and the footnote state."
+  @type out :: {html :: output(), lf :: boolean(), footnotes :: footnotes()}
+
+  @typep context :: %{
+           required(:unsafe) => boolean(),
+           required(:escape) => boolean(),
+           required(:hardbreaks) => boolean(),
+           required(:sourcepos) => boolean(),
+           required(:github_pre_lang) => boolean(),
+           required(:full_info_string) => boolean(),
+           required(:gfm_quirks) => boolean(),
+           required(:compact) => boolean(),
+           required(:escaped_char_spans) => boolean(),
+           required(:figure_with_caption) => boolean(),
+           required(:grid_table_widths) => boolean(),
+           required(:grid_table_width_unit) => width_unit(),
+           required(:math_code) => boolean(),
+           required(:relaxed_autolinks) => boolean(),
+           required(:tasklist_classes) => boolean(),
+           required(:tagfilter) => boolean(),
+           required(:alert_style) => alert_style(),
+           required(:attributes) => boolean(),
+           required(:header_id_prefix) => binary() | nil,
+           required(:header_id_prefix_in_href) => boolean(),
+           optional(:footnote_definition) => MDExPure.FootnoteDefinition.t()
+         }
+
+  @typep env :: %{tight: boolean(), parent: module() | nil, previous: module() | nil, next: module() | nil}
+  @typep column_alignments :: tuple()
+  @typep attribute :: {name :: binary(), value :: binary()}
+  @typep written_id :: binary() | {:heading, id :: binary()}
+  @typep heading_anchor :: {id :: binary(), text :: binary()}
+
+  @typep span_node ::
+           MDExPure.Highlight.t()
+           | MDExPure.Insert.t()
+           | MDExPure.Subscript.t()
+           | MDExPure.Superscript.t()
+           | MDExPure.Underline.t()
+           | MDExPure.SpoileredText.t()
+
+  @typep attributed_node :: MDExPure.Heading.t() | MDExPure.Code.t() | MDExPure.Link.t() | MDExPure.Image.t()
+
   @doc """
   Renders an `MDExPure.Document` to HTML.
   """
+  @spec format_document(MDExPure.Document.t(), options()) :: MDExPure.html()
   def format_document(%MDExPure.Document{nodes: nodes}, options) do
     render = options.render
 
@@ -53,9 +145,11 @@ defmodule MDExPure.Html do
   # `tight` says whether a paragraph among `nodes` is written without its tags,
   # which is the case for the children of an item of a tight list, of a
   # description term and of the details of a tight description item.
+  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil) :: out()
   defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil)
 
   # `previous` and `next` are the modules of the siblings of a node.
+  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, module() | nil) :: out()
   defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous) do
     next =
       case rest do
@@ -69,6 +163,7 @@ defmodule MDExPure.Html do
 
   defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
 
+  @spec format_node(MDExPure.ast_node(), out(), context(), env()) :: out()
   defp format_node(%module{} = node, out, context, _env) when module in [MDExPure.BlockQuote, MDExPure.MultilineBlockQuote] do
     out = out |> cr(context) |> write("<blockquote") |> render_sourcepos(node, context) |> write(">") |> lf(context)
     node.nodes |> render_nodes(out, context, false, module) |> cr(context) |> write("</blockquote>") |> lf(context)
@@ -420,6 +515,7 @@ defmodule MDExPure.Html do
     raise ArgumentError, "MDExPure cannot render #{inspect(module)} to HTML yet"
   end
 
+  @spec render_table_row(MDExPure.TableRow.t(), out(), context(), [MDExPure.Parser.Table.alignment()], boolean()) :: out()
   defp render_table_row(%MDExPure.TableRow{header: header, nodes: cells} = row, out, context, alignments, previous_header) do
     out = cr(out, context)
 
@@ -449,6 +545,7 @@ defmodule MDExPure.Html do
     if header, do: out |> cr(context) |> write("</thead>"), else: out
   end
 
+  @spec render_colgroup(out(), [MDExPure.GridTableColumn.t()], context()) :: out()
   defp render_colgroup(out, columns, context) do
     total = columns |> Enum.map(& &1.width) |> Enum.sum()
 
@@ -462,6 +559,7 @@ defmodule MDExPure.Html do
   end
 
   # The share of `width` in `total` with two decimals, written as Rust writes an `f64`.
+  @spec percent(width :: non_neg_integer(), total :: non_neg_integer()) :: binary()
   defp percent(_width, 0), do: "NaN"
 
   defp percent(width, total) do
@@ -469,6 +567,8 @@ defmodule MDExPure.Html do
     if percent == trunc(percent), do: Integer.to_string(trunc(percent)), else: Float.to_string(percent)
   end
 
+  @spec render_grid_table_rows([MDExPure.GridTableRow.t()], out(), context(), column_alignments(), MDExPure.Parser.GridTable.Layout.section() | nil) ::
+          out()
   defp render_grid_table_rows([], out, _context, _alignments, _previous), do: out
 
   defp render_grid_table_rows([%MDExPure.GridTableRow{section: section, nodes: cells} = row | rows], out, context, alignments, previous) do
@@ -504,17 +604,20 @@ defmodule MDExPure.Html do
     render_grid_table_rows(rows, out, context, alignments, section)
   end
 
+  @spec render_alignment(MDExPure.Parser.Table.alignment()) :: binary() | []
   defp render_alignment(:left), do: " align=\"left\""
   defp render_alignment(:right), do: " align=\"right\""
   defp render_alignment(:center), do: " align=\"center\""
   defp render_alignment(:none), do: []
 
+  @spec format_span(span_node(), out(), context(), binary(), binary(), binary()) :: out()
   defp format_span(%module{} = node, out, context, open, open_end, close) do
     out = out |> write(open) |> render_sourcepos(node, context) |> write(open_end)
     node.nodes |> render_nodes(out, context, false, module) |> write(close)
   end
 
   # The text of an image's description, which becomes its `alt`.
+  @spec plain([MDExPure.ast_node()], out()) :: out()
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
       %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out -> nodes |> plain(escape(out, literal)) |> escape(literal)
@@ -526,9 +629,11 @@ defmodule MDExPure.Html do
     end)
   end
 
+  @spec filtered_tag?(binary()) :: boolean()
   defp filtered_tag?(<<?/, name::binary>>), do: filtered_name?(name)
   defp filtered_tag?(name), do: filtered_name?(name)
 
+  @spec filtered_name?(binary()) :: boolean()
   defp filtered_name?(name) do
     Enum.any?(@filtered_tags, fn tag ->
       size = byte_size(tag)
@@ -543,10 +648,12 @@ defmodule MDExPure.Html do
     end)
   end
 
+  @spec raw_html(out(), binary(), context()) :: out()
   defp raw_html(out, literal, %{escape: true}), do: escape(out, literal)
   defp raw_html(out, literal, %{unsafe: true}), do: write(out, literal)
   defp raw_html(out, _literal, _context), do: write(out, "<!-- raw HTML omitted -->")
 
+  @spec url(out(), binary(), context()) :: out()
   defp url(out, url, context) do
     if context.unsafe or not dangerous_url(url), do: escape_href(out, url, context.relaxed_autolinks), else: out
   end
@@ -554,9 +661,11 @@ defmodule MDExPure.Html do
   @doc """
   Whether comrak leaves the URL out of `href` and `src` unless `render: [unsafe: true]` is set.
   """
+  @spec dangerous_url(binary()) :: boolean()
   def dangerous_url(url), do: Scanners.dangerous_url(url) != nil
 
   # comrak keeps the attributes in a BTreeMap, so they are written sorted by name.
+  @spec code_block_attributes(MDExPure.CodeBlock.t(), context()) :: {pre :: [attribute()], code :: [attribute()]}
   defp code_block_attributes(%{info: info} = node, context) do
     {lang, meta} = split_info_string(info)
 
@@ -574,6 +683,7 @@ defmodule MDExPure.Html do
     {Enum.sort(pre_attributes), Enum.sort(code_attributes)}
   end
 
+  @spec authored_attributes(MDExPure.Attributes.t() | nil) :: [attribute()]
   defp authored_attributes(nil), do: []
 
   defp authored_attributes(%MDExPure.Attributes{id: id, classes: classes, pairs: pairs}) do
@@ -582,12 +692,14 @@ defmodule MDExPure.Html do
       Enum.filter(pairs, fn {name, _value} -> attribute_name?(name) end)
   end
 
+  @spec attribute_name?(binary()) :: boolean()
   defp attribute_name?(<<first, rest::binary>>) when first in ?a..?z or first in ?A..?Z or first == ?_ or first == ?: do
     for(<<byte <- rest>>, byte not in ?a..?z and byte not in ?A..?Z and byte not in ?0..?9 and byte not in ~c"-_:.", do: byte) == []
   end
 
   defp attribute_name?(_name), do: false
 
+  @spec write_attributes(out(), attributed_node(), boolean(), written :: [binary()], context()) :: out()
   defp write_attributes(out, %{attrs: attrs}, true, written, context) do
     written = if context.sourcepos, do: ["data-sourcepos" | written], else: written
 
@@ -599,6 +711,7 @@ defmodule MDExPure.Html do
 
   defp write_attributes(out, _node, false, _written, _context), do: out
 
+  @spec split_info_string(binary()) :: {lang :: binary(), meta :: binary()}
   defp split_info_string(info) do
     # comrak's `isspace`: no vertical tab and no form feed.
     case :binary.match(info, [" ", "\t", "\n", "\r"]) do
@@ -607,21 +720,25 @@ defmodule MDExPure.Html do
     end
   end
 
+  @spec write_opening_tag(out(), binary(), [attribute()]) :: out()
   defp write_opening_tag(out, tag, attributes) do
     out = write(out, ["<", tag])
     out = Enum.reduce(attributes, out, fn {name, value}, out -> out |> write([" ", name, "=\""]) |> escape(value) |> write("\"") end)
     write(out, ">")
   end
 
+  @spec render_sourcepos(out(), MDExPure.ast_node(), context()) :: out()
   defp render_sourcepos(out, %{sourcepos: %{start: {line, _column}}} = node, %{sourcepos: true}) when line > 0 do
     write(out, [" data-sourcepos=\"", sourcepos(node), "\""])
   end
 
   defp render_sourcepos(out, _node, _context), do: out
 
+  @spec footnote_ref_id(MDExPure.FootnoteReference.t()) :: binary()
   defp footnote_ref_id(%{name: name, ref_num: ref_num}) when is_integer(ref_num) and ref_num > 1, do: "fnref-#{name}-#{ref_num}"
   defp footnote_ref_id(%{name: name}), do: "fnref-#{name}"
 
+  @spec reserve_written_ids([MDExPure.ast_node()], context()) :: Anchorizer.t()
   defp reserve_written_ids(nodes, %{header_id_prefix: prefix} = context) do
     nodes
     |> written_ids(context, [])
@@ -634,6 +751,7 @@ defmodule MDExPure.Html do
     end)
   end
 
+  @spec written_ids(MDExPure.ast_node() | [MDExPure.ast_node()], context(), [written_id()]) :: [written_id()]
   defp written_ids(%MDExPure.Heading{attrs: %{id: id}, nodes: nodes}, %{attributes: true} = context, ids) when is_binary(id),
     do: written_ids(nodes, context, [{:heading, id} | ids])
 
@@ -653,6 +771,7 @@ defmodule MDExPure.Html do
   defp written_ids(%{nodes: nodes}, context, ids), do: written_ids(nodes, context, ids)
   defp written_ids(_node, _context, ids), do: ids
 
+  @spec write_heading_id(out(), MDExPure.Heading.t(), context()) :: {out(), heading_anchor() | nil}
   defp write_heading_id(out, _node, %{header_id_prefix: nil}), do: {out, nil}
 
   defp write_heading_id({html, lf, {footnote_ix, written, anchorizer}}, node, %{header_id_prefix: prefix} = context) do
@@ -668,6 +787,7 @@ defmodule MDExPure.Html do
     {out, {id, text}}
   end
 
+  @spec write_heading_anchor(out(), heading_anchor() | nil, context()) :: out()
   defp write_heading_anchor(out, nil, _context), do: out
 
   defp write_heading_anchor(out, {id, text}, context) do
@@ -682,6 +802,7 @@ defmodule MDExPure.Html do
     |> write("\" class=\"anchor\"></a>")
   end
 
+  @spec collect_text(MDExPure.ast_node() | [MDExPure.ast_node()], iolist()) :: iolist()
   defp collect_text(nodes, text) when is_list(nodes), do: Enum.reduce(nodes, text, &collect_text/2)
   defp collect_text(%MDExPure.Text{literal: literal}, text), do: [text | literal]
   defp collect_text(%module{literal: literal}, text) when module in [MDExPure.Code, MDExPure.Math, MDExPure.MathBlock], do: [text | literal]
@@ -690,6 +811,7 @@ defmodule MDExPure.Html do
   defp collect_text(%{nodes: nodes}, text), do: collect_text(nodes, text)
   defp collect_text(_node, text), do: text
 
+  @spec put_footnote_backref(out(), MDExPure.FootnoteDefinition.t(), context()) :: {written? :: boolean(), out()}
   defp put_footnote_backref({_html, _lf, {footnote_ix, written, _anchorizer}} = out, _definition, _context) when written >= footnote_ix,
     do: {false, out}
 
@@ -713,9 +835,11 @@ defmodule MDExPure.Html do
     {true, out}
   end
 
+  @spec finish(out(), context()) :: out()
   defp finish({_html, _lf, {0, _written, _anchorizer}} = out, _context), do: out
   defp finish(out, context), do: out |> write("</ol>") |> lf(context) |> write("</section>") |> lf(context)
 
+  @spec write_checkbox(out(), MDExPure.TaskItem.t(), context(), sourcepos? :: boolean()) :: out()
   defp write_checkbox(out, node, context, sourcepos?) do
     out = write(out, "<input type=\"checkbox\"")
     out = if sourcepos?, do: render_sourcepos(out, node, context), else: out
@@ -724,6 +848,7 @@ defmodule MDExPure.Html do
     write(out, [class, checked, " disabled=\"\" /> "])
   end
 
+  @spec sourcepos(MDExPure.ast_node()) :: binary()
   defp sourcepos(%{sourcepos: %{start: {start_line, start_column}, end: {end_line, end_column}}}) do
     "#{start_line}:#{start_column}-#{end_line}:#{end_column}"
   end
@@ -732,20 +857,25 @@ defmodule MDExPure.Html do
 
   # comrak's `Context::cr`, `lf` and `ensure_lf`: `compact_html` leaves out the
   # line endings of the first two.
+  @spec cr(out(), context()) :: out()
   defp cr(out, %{compact: true}), do: out
   defp cr(out, _context), do: ensure_lf(out)
 
+  @spec lf(out(), context()) :: out()
   defp lf(out, %{compact: true}), do: out
   defp lf({html, _lf, footnotes}, _context), do: {[html | "\n"], true, footnotes}
 
+  @spec ensure_lf(out()) :: out()
   defp ensure_lf({_html, true, _footnotes} = out), do: out
   defp ensure_lf({html, false, footnotes}), do: {[html | "\n"], true, footnotes}
 
   # comrak's `cr_beside`: an HTML block keeps a line ending between it and a
   # paragraph written without its tags, also with `compact_html`.
+  @spec cr_beside(out(), sibling :: module() | nil, context(), env()) :: out()
   defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
 
+  @spec write(out(), iodata()) :: out()
   defp write({html, lf, footnotes}, iodata) do
     case IO.iodata_length(iodata) do
       0 -> {html, lf, footnotes}
@@ -753,15 +883,18 @@ defmodule MDExPure.Html do
     end
   end
 
+  @spec last_byte(iodata()) :: byte()
   defp last_byte(binary) when is_binary(binary), do: :binary.last(binary)
   defp last_byte(iodata), do: iodata |> IO.iodata_to_binary() |> :binary.last()
 
   @doc """
   Escapes text for HTML, as iodata.
   """
+  @spec escape(out(), binary()) :: out()
   def escape({_html, _lf, _footnotes} = out, ""), do: out
   def escape({html, _lf, footnotes}, text), do: {[html | escape(text)], :binary.last(text) == ?\n, footnotes}
 
+  @spec escape(binary()) :: iodata()
   def escape(text) do
     case :binary.match(text, ["\"", "&", "<", ">", <<0>>]) do
       :nomatch -> text
@@ -769,6 +902,7 @@ defmodule MDExPure.Html do
     end
   end
 
+  @spec escape(rest :: binary(), text :: binary(), start :: non_neg_integer(), length :: non_neg_integer(), acc :: iolist()) :: iolist()
   for {byte, escaped} <- [{?", "&quot;"}, {?&, "&amp;"}, {?<, "&lt;"}, {?>, "&gt;"}, {0, "\u{FFFD}"}] do
     defp escape(<<unquote(byte), rest::binary>>, text, start, length, acc) do
       escape(rest, text, start + length + 1, 0, [acc, binary_part(text, start, length) | unquote(escaped)])
@@ -780,14 +914,17 @@ defmodule MDExPure.Html do
 
   # An IPv6 host is written as it is, then every byte outside comrak's
   # HREF_SAFE set is percent-encoded, apart from `&` and `'`.
+  @spec escape_href(out(), binary(), relaxed_ipv6 :: boolean()) :: out()
   defp escape_href(out, url, relaxed_ipv6), do: write(out, href_escaped(url, relaxed_ipv6))
 
+  @spec href_escaped(binary(), relaxed_ipv6 :: boolean()) :: iolist()
   defp href_escaped(url, relaxed_ipv6) do
     prefix = if(relaxed_ipv6, do: Scanners.ipv6_relaxed_url_start(url), else: Scanners.ipv6_url_start(url)) || 0
     rest = binary_part(url, prefix, byte_size(url) - prefix)
     [binary_part(url, 0, prefix) | escape_href(rest, rest, 0, 0, [])]
   end
 
+  @spec escape_href(rest :: binary(), url :: binary(), start :: non_neg_integer(), length :: non_neg_integer(), acc :: iolist()) :: iolist()
   defp escape_href(<<byte, rest::binary>>, url, start, length, acc) when byte in @href_safe do
     escape_href(rest, url, start, length + 1, acc)
   end

@@ -11,7 +11,21 @@ defmodule MDExPure.Parser.Attributes do
   defguardp is_alpha(char) when char in ?a..?z or char in ?A..?Z
   defguardp is_name_char(char) when is_alpha(char) or char in ?0..?9 or char === ?- or char === ?_ or char === ?: or char === ?.
 
+  @typedoc "The offsets of the `{` that are known not to open an attribute block."
   @type rejected :: MapSet.t(non_neg_integer())
+
+  @typep kind :: :id | :class | {:pair, key :: binary()}
+
+  @typep scan_state ::
+           :betwixt
+           | :post_quote
+           | {:key, binary()}
+           | {:bare, kind(), value :: binary()}
+           | {:quoted, kind(), value :: binary()}
+           | {:quoted_escaped, kind(), value :: binary()}
+
+  @typep braces :: {pending :: [non_neg_integer()], settled :: [non_neg_integer()]}
+  @typep scanned :: {:ok, Attributes.t(), stop :: pos_integer()} | {:error, settled :: [non_neg_integer()]}
 
   @spec parse(binary(), non_neg_integer()) :: {Attributes.t(), pos_integer()} | nil
   def parse(input, offset \\ 0) do
@@ -29,6 +43,8 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec chain(binary(), non_neg_integer(), binary() | nil, [binary()], [{binary(), binary()}], pos_integer(), rejected()) ::
+          {{Attributes.t(), pos_integer()}, rejected()}
   defp chain(input, offset, id, classes, pairs, len, rejected) do
     case parse_sanctioned(input, offset + len, rejected) do
       {nil, rejected} ->
@@ -39,6 +55,7 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec parse_sanctioned(binary(), non_neg_integer(), rejected()) :: {{Attributes.t(), pos_integer()} | nil, rejected()}
   defp parse_sanctioned(input, offset, rejected) do
     if MapSet.member?(rejected, offset) do
       {nil, rejected}
@@ -56,6 +73,7 @@ defmodule MDExPure.Parser.Attributes do
     if stop > 0 and :binary.at(content, stop - 1) == ?}, do: within(content, stop - 2, stop)
   end
 
+  @spec within(binary(), integer(), pos_integer()) :: {Attributes.t(), binary()} | nil
   defp within(_content, i, _stop) when i < 0, do: nil
 
   defp within(content, i, stop) do
@@ -66,6 +84,7 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec opener(binary(), non_neg_integer(), pos_integer()) :: {Attributes.t(), binary()} | nil
   defp opener(content, i, stop) do
     kept = trim_end(content, i)
 
@@ -77,12 +96,15 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec quoted(binary(), integer(), pos_integer()) :: {Attributes.t(), binary()} | nil
   defp quoted(_content, i, _stop) when i < 0, do: nil
   defp quoted(content, i, stop), do: if(:binary.at(content, i) == ?", do: maybe_quote_end(content, i - 1, stop), else: quoted(content, i - 1, stop))
 
+  @spec maybe_quote_end(binary(), integer(), pos_integer()) :: {Attributes.t(), binary()} | nil
   defp maybe_quote_end(_content, i, _stop) when i < 0, do: nil
   defp maybe_quote_end(content, i, stop), do: if(:binary.at(content, i) == ?\\, do: quoted(content, i - 1, stop), else: within(content, i, stop))
 
+  @spec trim_end(binary(), non_neg_integer()) :: non_neg_integer()
   defp trim_end(_content, 0), do: 0
 
   defp trim_end(content, size) do
@@ -94,10 +116,12 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec char_start(binary(), non_neg_integer()) :: non_neg_integer()
   defp char_start(content, i) do
     if i > 0 and band(:binary.at(content, i), 0xC0) == 0x80, do: char_start(content, i - 1), else: i
   end
 
+  @spec scan_from(binary(), non_neg_integer()) :: scanned()
   defp scan_from(input, offset) do
     case input do
       <<_::binary-size(offset), ?{, rest::binary>> -> scan(rest, offset + 1, :betwixt, %Attributes{}, {[], []})
@@ -105,6 +129,7 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec scan(binary(), non_neg_integer(), scan_state(), Attributes.t(), braces()) :: scanned()
   defp scan(<<>>, _i, _state, _attrs, {pending, settled}), do: {:error, pending ++ settled}
 
   defp scan(<<?#, rest::binary>>, i, :betwixt, attrs, braces), do: scan(rest, i + 1, {:bare, :id, <<>>}, attrs, braces)
@@ -157,11 +182,13 @@ defmodule MDExPure.Parser.Attributes do
 
   defp scan(_input, _i, _state, _attrs, {_pending, settled}), do: {:error, settled}
 
+  @spec push_entity(binary(), non_neg_integer(), {:bare | :quoted, kind(), binary()}, Attributes.t(), braces()) :: scanned()
   defp push_entity(input, i, {quote, kind, value}, attrs, braces) do
     {decoded, len} = Entity.unescape(input) || {"&", 1}
     scan(binary_part(input, len, byte_size(input) - len), i + len, {quote, kind, value <> decoded}, attrs, braces)
   end
 
+  @spec put(Attributes.t(), kind(), binary()) :: Attributes.t()
   defp put(attrs, :id, value), do: %{attrs | id: value}
   defp put(attrs, :class, <<>>), do: attrs
   defp put(attrs, :class, value), do: %{attrs | classes: [value | attrs.classes]}
@@ -174,6 +201,7 @@ defmodule MDExPure.Parser.Attributes do
     end
   end
 
+  @spec dedupe_pairs([{binary(), binary()}]) :: [{binary(), binary()}]
   defp dedupe_pairs(pairs) do
     pairs |> Enum.reverse() |> Enum.uniq_by(fn {key, _value} -> String.downcase(key, :ascii) end) |> Enum.reverse()
   end

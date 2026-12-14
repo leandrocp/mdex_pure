@@ -31,6 +31,73 @@ defmodule MDExPure do
   @typedoc "Comrak options as `[extension: _, parse: _, render: _]`, each a keyword list or a map."
   @type options :: keyword() | map()
 
+  @typedoc "One group of comrak options by name. A value is whatever the caller passed: an option that is not read is ignored."
+  @type option_group :: %{optional(atom()) => term()}
+
+  @typedoc "The options as the parser and the renderer read them: every group as a map."
+  @type normalized_options :: %{extension: option_group(), parse: option_group(), render: option_group()}
+
+  @typedoc "A node of a document: the `MDExPure.Document` or one of the blocks and inlines under it."
+  @type ast_node ::
+          MDExPure.Document.t()
+          | MDExPure.FrontMatter.t()
+          | MDExPure.BlockQuote.t()
+          | MDExPure.List.t()
+          | MDExPure.ListItem.t()
+          | MDExPure.DescriptionList.t()
+          | MDExPure.DescriptionItem.t()
+          | MDExPure.DescriptionTerm.t()
+          | MDExPure.DescriptionDetails.t()
+          | MDExPure.CodeBlock.t()
+          | MDExPure.HtmlBlock.t()
+          | MDExPure.Paragraph.t()
+          | MDExPure.Heading.t()
+          | MDExPure.ThematicBreak.t()
+          | MDExPure.FootnoteDefinition.t()
+          | MDExPure.FootnoteReference.t()
+          | MDExPure.Table.t()
+          | MDExPure.TableRow.t()
+          | MDExPure.TableCell.t()
+          | MDExPure.GridTable.t()
+          | MDExPure.GridTableRow.t()
+          | MDExPure.GridTableCell.t()
+          | MDExPure.Text.t()
+          | MDExPure.TaskItem.t()
+          | MDExPure.SoftBreak.t()
+          | MDExPure.LineBreak.t()
+          | MDExPure.Code.t()
+          | MDExPure.HtmlInline.t()
+          | MDExPure.Raw.t()
+          | MDExPure.Emph.t()
+          | MDExPure.Strong.t()
+          | MDExPure.Strikethrough.t()
+          | MDExPure.Highlight.t()
+          | MDExPure.Insert.t()
+          | MDExPure.Superscript.t()
+          | MDExPure.Link.t()
+          | MDExPure.Image.t()
+          | MDExPure.ShortCode.t()
+          | MDExPure.Math.t()
+          | MDExPure.MathBlock.t()
+          | MDExPure.MultilineBlockQuote.t()
+          | MDExPure.Escaped.t()
+          | MDExPure.WikiLink.t()
+          | MDExPure.Underline.t()
+          | MDExPure.Subscript.t()
+          | MDExPure.SpoileredText.t()
+          | MDExPure.Subtext.t()
+          | MDExPure.EscapedTag.t()
+          | MDExPure.Alert.t()
+          | MDExPure.BlockId.t()
+          | MDExPure.LinkReferenceDefinition.t()
+          | MDExPure.CommentInline.t()
+          | MDExPure.MultilineComment.t()
+          | MDExPure.Callout.t()
+          | MDExPure.CalloutTitle.t()
+          | MDExPure.BlockDirective.t()
+          | MDExPure.HeexBlock.t()
+          | MDExPure.HeexInline.t()
+
   @doc """
   The comrak release this version of mdex_pure matches.
   """
@@ -68,18 +135,22 @@ defmodule MDExPure do
   @spec safe_html(html(), keyword()) :: html()
   def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, function: {:safe_html, 2})
 
+  @spec not_implemented(atom(), options()) :: {:error, NotImplementedError.t()}
   defp not_implemented(name, _options), do: {:error, %NotImplementedError{function: {name, 2}}}
 
+  @spec html_options(options()) :: {:ok, normalized_options()} | {:error, NotImplementedError.t()}
   defp html_options(options) do
     if Map.new(options)[:sanitize] in [nil, false], do: {:ok, options(options)}, else: not_implemented(:safe_html, options)
   end
 
   # Callers pass keyword lists (as to `MDExNative.Comrak`) or the maps MDEx builds.
+  @spec options(options()) :: normalized_options()
   defp options(options) do
     options = Map.new(options)
     %{extension: group(options[:extension]), parse: group(options[:parse]), render: group(options[:render])}
   end
 
+  @spec group(keyword() | map() | nil) :: option_group()
   defp group(nil), do: %{}
   defp group(group), do: Map.new(group)
 end

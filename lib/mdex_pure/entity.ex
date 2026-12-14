@@ -15,6 +15,8 @@ defmodule MDExPure.Entity do
   @entities_path Path.expand("../../priv/entities.tsv", __DIR__)
   @external_resource @entities_path
 
+  @spec lookup(binary()) :: binary() | nil
+
   # As comrak's build.rs: only the entities written with the trailing ";", looked up by the name between "&" and ";".
   for line <- File.stream!(@entities_path), [entity, codepoints] = String.split(line, ["\t", "\n"], trim: true), String.ends_with?(entity, ";") do
     name = binary_part(entity, 1, byte_size(entity) - 2)
@@ -49,6 +51,7 @@ defmodule MDExPure.Entity do
   end
 
   # comrak caps the number at `MAX_CODEPOINT` digit by digit, which gives the same result.
+  @spec numeric(non_neg_integer()) :: binary()
   defp numeric(codepoint) when codepoint == 0 or codepoint in 0xD800..0xDFFF or codepoint >= @max_codepoint, do: "\u{FFFD}"
   defp numeric(codepoint), do: <<codepoint::utf8>>
 
@@ -63,6 +66,7 @@ defmodule MDExPure.Entity do
     end
   end
 
+  @spec unescape_html(binary(), non_neg_integer(), iolist()) :: nonempty_improper_list(iolist(), binary())
   defp unescape_html(src, pos, acc) do
     <<before::binary-size(pos), rest::binary>> = src
 

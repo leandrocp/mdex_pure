@@ -15,6 +15,7 @@ defmodule MDExPure.Parser.Shortcodes do
   @spec name_len(binary(), non_neg_integer()) :: non_neg_integer()
   def name_len(input, pos), do: name_len(input, pos, 0)
 
+  @spec name_len(binary(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   defp name_len(input, pos, len) when pos + len < byte_size(input) do
     byte = :binary.at(input, pos + len)
 

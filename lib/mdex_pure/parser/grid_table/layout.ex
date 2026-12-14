@@ -9,6 +9,43 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   @tab_stop 4
 
+  @typedoc "A line of a grid table: its text from the table's first byte and the display column that byte is at."
+  @type line :: {text :: binary(), column :: non_neg_integer()}
+
+  @type section :: :head | :body | :foot
+
+  @typedoc "A column of a grid table: its alignment and the display columns between its borders."
+  @type column :: %{alignment: MDExPure.Parser.Table.alignment(), width: non_neg_integer()}
+
+  @typedoc "The bytes of a line of a grid table from the first offset up to, and without, the second."
+  @type range :: {start :: non_neg_integer(), stop :: non_neg_integer()}
+
+  @typedoc "A cell of a grid table: its first slot, its first column, its spans and one range per content line."
+  @type cell :: %{left: non_neg_integer(), column: non_neg_integer(), colspan: pos_integer(), rowspan: pos_integer(), content: [range()]}
+
+  @typedoc "A row of a grid table: the lines of its top and bottom borders and the cells that start in it."
+  @type row :: %{section: section(), top: non_neg_integer(), bottom: pos_integer(), cells: [cell()]}
+
+  @typedoc "The columns and rows a grid table draws."
+  @type t :: %{columns: [column()], rows: [row()]}
+
+  @typep glyph :: :plus | :dash | :pipe | :other
+  @typep table :: tuple()
+  @typep reaches :: %{optional(non_neg_integer()) => non_neg_integer()}
+  @typep index :: %{optional(non_neg_integer()) => non_neg_integer()}
+  @typep rect :: %{top: non_neg_integer(), left: non_neg_integer(), bottom: pos_integer(), right: pos_integer()}
+  @typep search :: %{corners: reaches(), reach: reaches(), count: non_neg_integer(), explored: non_neg_integer()}
+
+  @typep grid :: %{
+           width: pos_integer(),
+           height: pos_integer(),
+           glyphs: table(),
+           bytes: table(),
+           down: table(),
+           right: table(),
+           part_separators: [pos_integer()]
+         }
+
   @doc """
   The columns and rows of the grid table drawn by `lines`, each `{text, column}`
   with the display column the text starts at, or `nil` when they draw none.
@@ -16,6 +53,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
   A cell has its first slot `left` and one `{start, stop}` byte range per
   content line, in the text of that line.
   """
+  @spec layout([line()]) :: t() | nil
   def layout(lines) do
     with %{} = grid <- grid(lines),
          [_ | _] = rects <- trace(grid) do
@@ -29,9 +67,11 @@ defmodule MDExPure.Parser.GridTable.Layout do
   comrak's `is_rule`: whether `text` is `+`, then segments of `fill` bytes that
   each end in `+` and may start and end with a `:`.
   """
+  @spec rule?(binary(), byte()) :: boolean()
   def rule?(<<?+, rest::binary>>, fill), do: segments?(rest, fill)
   def rule?(_text, _fill), do: false
 
+  @spec segments?(binary(), byte()) :: boolean()
   defp segments?(<<>>, _fill), do: true
 
   defp segments?(rest, fill) do
@@ -41,12 +81,14 @@ defmodule MDExPure.Parser.GridTable.Layout do
     end
   end
 
+  @spec segment?(binary(), non_neg_integer(), byte()) :: boolean()
   defp segment?(text, stop, fill) do
     start = if stop > 0 and :binary.at(text, 0) == ?:, do: 1, else: 0
     stop = if stop > start and :binary.at(text, stop - 1) == ?:, do: stop - 1, else: stop
     start < stop and filled?(text, start, stop, fill)
   end
 
+  @spec filled?(binary(), non_neg_integer(), non_neg_integer(), byte()) :: boolean()
   defp filled?(_text, pos, stop, _fill) when pos >= stop, do: true
 
   defp filled?(text, pos, stop, fill) do
@@ -59,8 +101,10 @@ defmodule MDExPure.Parser.GridTable.Layout do
   @doc """
   `text` without the spaces and tabs at its end.
   """
+  @spec trim_end(binary()) :: binary()
   def trim_end(text), do: trim_end(text, byte_size(text))
 
+  @spec trim_end(binary(), non_neg_integer()) :: binary()
   defp trim_end(_text, 0), do: <<>>
 
   defp trim_end(text, size) do
@@ -72,6 +116,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   ## Grid
 
+  @spec grid([line()]) :: grid() | nil
   defp grid([]), do: nil
 
   defp grid([{top, _column} | _] = lines) do
@@ -79,6 +124,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
     if rule?(top, ?-), do: rows(lines, byte_size(top), 0, [], [], [])
   end
 
+  @spec rows([line()], non_neg_integer(), non_neg_integer(), [[glyph()]], [[non_neg_integer()]], [pos_integer()]) :: grid() | nil
   defp rows([], width, height, glyphs, bytes, part_separators) do
     %{
       width: width,
@@ -105,8 +151,11 @@ defmodule MDExPure.Parser.GridTable.Layout do
     end
   end
 
+  @spec table([[glyph()]] | [[non_neg_integer()]]) :: table()
   defp table(rows), do: rows |> Enum.map(&List.to_tuple/1) |> List.to_tuple()
 
+  @spec slots(binary(), non_neg_integer(), non_neg_integer(), boolean(), non_neg_integer(), [glyph()], [non_neg_integer()]) ::
+          {glyphs :: [glyph()], bytes :: [non_neg_integer()]} | nil
   defp slots(<<>>, _byte, _column, _rule, 0, glyphs, bytes), do: {Enum.reverse(glyphs), Enum.reverse(bytes)}
   defp slots(<<>>, _byte, _column, _rule, _room, _glyphs, _bytes), do: nil
 
@@ -126,20 +175,25 @@ defmodule MDExPure.Parser.GridTable.Layout do
     if room == 0, do: nil, else: slots(rest, byte + 1, column + 1, rule, room - 1, [:other | glyphs], [byte | bytes])
   end
 
+  @spec glyph(char(), boolean()) :: glyph()
   defp glyph(?+, _rule), do: :plus
   defp glyph(_char, true), do: :dash
   defp glyph(?-, _rule), do: :dash
   defp glyph(?|, _rule), do: :pipe
   defp glyph(_char, _rule), do: :other
 
+  @spec repeat([item], item, non_neg_integer()) :: [item] when item: glyph() | non_neg_integer()
   defp repeat(list, _item, 0), do: list
   defp repeat(list, item, count), do: repeat([item | list], item, count - 1)
 
+  @spec vertical?(glyph()) :: boolean()
   defp vertical?(glyph), do: glyph == :plus or glyph == :pipe
+  @spec horizontal?(glyph()) :: boolean()
   defp horizontal?(glyph), do: glyph == :plus or glyph == :dash
 
   # For every slot, the last row its run of `+` and `|` reaches. The rows come
   # last row first.
+  @spec down([[glyph()]], integer(), [glyph()] | nil, [non_neg_integer()] | nil, [[non_neg_integer()]]) :: [[non_neg_integer()]]
   defp down([], _r, _below, _below_down, rows), do: rows
 
   defp down([row | above], r, below, below_down, rows) do
@@ -147,6 +201,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
     down(above, r - 1, row, down_row, [down_row | rows])
   end
 
+  @spec down_row([glyph()], [glyph()], [non_neg_integer()], non_neg_integer()) :: [non_neg_integer()]
   defp down_row([], [], [], _r), do: []
 
   defp down_row([glyph | row], [below | below_row], [reach | below_down], r) do
@@ -155,6 +210,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   # For every slot, the last column its run of `+` and `-` reaches. The row
   # comes last slot first.
+  @spec right([glyph()], integer(), glyph() | nil, non_neg_integer() | nil, [non_neg_integer()]) :: [non_neg_integer()]
   defp right([], _c, _next, _next_right, row), do: row
 
   defp right([glyph | before], c, next, next_right, row) do
@@ -162,12 +218,15 @@ defmodule MDExPure.Parser.GridTable.Layout do
     right(before, c - 1, glyph, reach, [reach | row])
   end
 
+  @spec at(table(), non_neg_integer(), non_neg_integer()) :: glyph() | non_neg_integer()
   defp at(table, r, c), do: table |> elem(r) |> elem(c)
 
   ## Trace
 
+  @spec trace(grid()) :: [rect(), ...] | nil
   defp trace(grid), do: trace(grid, :gb_sets.singleton({0, 0}), %{}, [])
 
+  @spec trace(grid(), :gb_sets.set({row :: non_neg_integer(), slot :: non_neg_integer()}), reaches(), [rect()]) :: [rect(), ...] | nil
   defp trace(%{width: width, height: height} = grid, corners, done, rects) do
     if :gb_sets.is_empty(corners) do
       if rects != [] and Enum.all?(0..(width - 2)//1, &(Map.get(done, &1, 0) == height - 1)), do: Enum.reverse(rects)
@@ -189,11 +248,13 @@ defmodule MDExPure.Parser.GridTable.Layout do
     end
   end
 
+  @spec find_rect(grid(), non_neg_integer(), non_neg_integer()) :: rect() | nil
   defp find_rect(grid, top, left) do
     state = %{corners: %{}, reach: %{}, count: 0, explored: left}
     find_rect(grid, top, left, top + 1, at(grid.down, top, left), at(grid.right, top, left), state)
   end
 
+  @spec find_rect(grid(), non_neg_integer(), non_neg_integer(), pos_integer(), non_neg_integer(), non_neg_integer(), search()) :: rect() | nil
   defp find_rect(_grid, _top, _left, r, last, _top_end, _state) when r > last, do: nil
 
   defp find_rect(grid, top, left, r, last, top_end, state) do
@@ -212,6 +273,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   # Walks the top border to the right while no corner seen so far has a
   # vertical border that reaches row `r`.
+  @spec explore(grid(), non_neg_integer(), pos_integer(), non_neg_integer(), non_neg_integer(), search()) :: {non_neg_integer(), search()}
   defp explore(grid, top, r, bottom_end, i, %{count: count, explored: explored} = state) when i == count and explored < bottom_end do
     explored = explored + 1
 
@@ -237,6 +299,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
   defp explore(_grid, _top, _r, _bottom_end, i, state), do: {i, state}
 
   # The first index whose reach is at least `r`. The reaches do not decrease.
+  @spec partition_point(reaches(), pos_integer(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   defp partition_point(_reach, _r, low, high) when low >= high, do: low
 
   defp partition_point(reach, r, low, high) do
@@ -246,6 +309,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   ## Layout
 
+  @spec build(grid(), [line(), ...], [rect(), ...]) :: t()
   defp build(grid, lines, rects) do
     col_bounds = bounds(Enum.flat_map(rects, &[&1.left, &1.right]))
     row_bounds = bounds(Enum.flat_map(rects, &[&1.top, &1.bottom]))
@@ -285,6 +349,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
     %{columns: columns, rows: rows}
   end
 
+  @spec cell(grid(), rect(), index(), index()) :: cell()
   defp cell(grid, %{top: top, left: left, bottom: bottom, right: right}, col_index, row_index) do
     column = Map.fetch!(col_index, left)
     row = Map.fetch!(row_index, top)
@@ -294,6 +359,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   # A `+` to `+` segment of the alignment line gives its alignment to the
   # column that starts at its first `+`, when one does.
+  @spec alignments(binary(), index()) :: %{optional(non_neg_integer()) => MDExPure.Parser.Table.alignment()}
   defp alignments(rule, col_index) do
     pluses = for {plus, 1} <- :binary.matches(rule, "+"), do: plus
 
@@ -310,7 +376,9 @@ defmodule MDExPure.Parser.GridTable.Layout do
     end
   end
 
+  @spec bounds([non_neg_integer()]) :: [non_neg_integer()]
   defp bounds(positions), do: positions |> Enum.sort() |> Enum.dedup()
 
+  @spec index([non_neg_integer()]) :: index()
   defp index(bounds), do: bounds |> Enum.with_index() |> Map.new()
 end

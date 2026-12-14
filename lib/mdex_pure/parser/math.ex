@@ -3,13 +3,21 @@ defmodule MDExPure.Parser.Math do
 
   import MDExPure.Strings, only: [isspace: 1, isdigit: 1]
 
+  @typedoc "A byte offset into the input of an inline parse."
+  @type offset :: non_neg_integer()
+
+  @typedoc "How many `$` open a math span: one or two."
+  @type dollars :: 1 | 2
+
   @doc """
   comrak's `is_math_block_fence`: whether `line` is `$$` and then only spaces,
   tabs and a line ending.
   """
+  @spec block_fence?(binary()) :: boolean()
   def block_fence?(<<?$, ?$, rest::binary>>), do: blank?(rest)
   def block_fence?(_line), do: false
 
+  @spec blank?(binary()) :: boolean()
   defp blank?(<<byte, rest::binary>>) when isspace(byte), do: blank?(rest)
   defp blank?(rest), do: rest == <<>>
 
@@ -20,6 +28,7 @@ defmodule MDExPure.Parser.Math do
   A `$` opener is not followed by a space, its closer is not after a space and
   not before a digit, and a `$` after an odd run of backslashes closes nothing.
   """
+  @spec closing_dollar(binary(), offset(), pos_integer()) :: offset() | nil
   def closing_dollar(input, pos, open) when open == 1 or open == 2 do
     case input do
       <<_::binary-size(pos), byte, _::binary>> when open == 1 and isspace(byte) -> nil
@@ -29,6 +38,7 @@ defmodule MDExPure.Parser.Math do
 
   def closing_dollar(_input, _pos, _open), do: nil
 
+  @spec closing_dollar(binary(), offset(), offset(), dollars()) :: offset() | nil
   defp closing_dollar(input, content_start, pos, open) do
     case :binary.match(input, "$", scope: {pos, byte_size(input) - pos}) do
       :nomatch -> nil
@@ -36,6 +46,7 @@ defmodule MDExPure.Parser.Math do
     end
   end
 
+  @spec closing_dollar_at(binary(), offset(), offset(), dollars(), byte()) :: offset() | nil
   defp closing_dollar_at(_input, _content_start, _found, 1, before) when isspace(before), do: nil
 
   defp closing_dollar_at(input, content_start, found, open, _before) do
@@ -51,6 +62,7 @@ defmodule MDExPure.Parser.Math do
     end
   end
 
+  @spec odd_backslashes?(binary(), offset(), offset(), boolean()) :: boolean()
   defp odd_backslashes?(_input, start, pos, odd) when pos <= start, do: odd
 
   defp odd_backslashes?(input, start, pos, odd) do
@@ -65,6 +77,7 @@ defmodule MDExPure.Parser.Math do
   backslash at or after `pos` that is not escaped by the one before it and is
   followed by `closing`, or `nil`.
   """
+  @spec closing_latex(binary(), offset(), byte()) :: offset() | nil
   def closing_latex(input, pos, _closing) when pos >= byte_size(input), do: nil
 
   def closing_latex(input, pos, closing) do

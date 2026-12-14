@@ -81,6 +81,7 @@ defmodule MDExPure.Parser.Cjk do
   @spec ambiguous_punctuation_candidate?(char()) :: boolean()
   def ambiguous_punctuation_candidate?(char), do: char in [0x2018, 0x2019, 0x201C, 0x201D]
 
+  @spec in_ranges?(char(), non_neg_integer(), integer()) :: boolean()
   defp in_ranges?(_char, low, high) when low > high, do: false
 
   defp in_ranges?(char, low, high) do

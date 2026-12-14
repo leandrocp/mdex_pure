@@ -13,10 +13,23 @@ defmodule MDExPure.Parser.Autolink do
   defguardp www_delim(byte) when byte in ~c"*_~(["
   defguardp email_ok(byte) when isalnum(byte) or byte in ~c".+-_"
 
+  @typedoc "What `url_match/4` and `www_match/4` keep for one inline parse: where the dead zone ends and the last extent found."
+  @type state ::
+          {dead_zone_end :: MDExPure.Parser.Inlines.offset(), extent_start :: MDExPure.Parser.Inlines.offset(),
+           extent_end :: MDExPure.Parser.Inlines.offset()}
+
+  @typedoc "A link around an offset: the bytes it takes before the offset and the bytes it takes from it."
+  @type match :: {rewind :: non_neg_integer(), link_end :: non_neg_integer()}
+
+  @typep offset :: MDExPure.Parser.Inlines.offset()
+  @typep counts :: {open :: non_neg_integer(), close :: non_neg_integer()}
+  @typep email :: {before :: non_neg_integer(), size :: pos_integer(), url :: binary()}
+
   @doc """
   The state `url_match/4` and `www_match/4` keep for one inline parse, as
   `{relaxed_autolink_dead_zone_end, autolink_extent_start, autolink_extent_end}`.
   """
+  @spec new() :: state()
   def new, do: {0, 0, 0}
 
   @doc """
@@ -24,6 +37,7 @@ defmodule MDExPure.Parser.Autolink do
   `match` is `nil` or `{rewind, link_end}`: the link is the `rewind` bytes
   before `pos` and the `link_end` bytes from it.
   """
+  @spec url_match(binary(), offset(), boolean(), state()) :: {match() | nil, state()}
   def url_match(_input, pos, _relaxed, {dead_zone_end, _, _} = state) when pos < dead_zone_end, do: {nil, state}
 
   def url_match(input, pos, relaxed, state) do
@@ -42,6 +56,7 @@ defmodule MDExPure.Parser.Autolink do
   @doc """
   comrak's `www_match`, for the "w" at `pos`. Returns what `url_match/4` does, with no bytes before `pos`.
   """
+  @spec www_match(binary(), offset(), boolean(), state()) :: {match() | nil, state()}
   def www_match(_input, pos, _relaxed, {dead_zone_end, _, _} = state) when pos < dead_zone_end, do: {nil, state}
 
   def www_match(input, pos, relaxed, state) do
@@ -56,16 +71,20 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec www_before?(byte()) :: boolean()
   defp www_before?(byte), do: isspace(byte) or www_delim(byte)
 
+  @spec alpha_before(binary(), offset(), non_neg_integer()) :: non_neg_integer()
   defp alpha_before(input, pos, rewind) when rewind < pos do
     if isalpha(:binary.at(input, pos - rewind - 1)), do: alpha_before(input, pos, rewind + 1), else: rewind
   end
 
   defp alpha_before(_input, _pos, rewind), do: rewind
 
+  @spec scheme?(binary()) :: boolean()
   defp scheme?(scheme), do: String.downcase(scheme, :ascii) in @schemes
 
+  @spec hostchar_at?(binary(), offset()) :: boolean()
   defp hostchar_at?(input, pos) do
     case input do
       <<_::binary-size(pos), char::utf8, _::binary>> -> valid_hostchar?(char)
@@ -73,14 +92,17 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec valid_hostchar?(char()) :: boolean()
   defp valid_hostchar?(char) when char < 0x80, do: not (is_whitespace(char) or ispunct(char))
   defp valid_hostchar?(char), do: not (is_whitespace(char) or Unicode.punctuation?(char))
 
+  @spec host_size(binary(), offset()) :: non_neg_integer()
   defp host_size(input, start) do
     <<_::binary-size(start), data::binary>> = input
     byte_size(data) - byte_size(after_host(data))
   end
 
+  @spec after_host(binary()) :: binary()
   defp after_host(<<?\\, rest::binary>>) when rest != <<>>, do: after_host(rest)
   defp after_host(<<byte, rest::binary>>) when byte == ?_ or byte == ?. or byte == ?-, do: after_host(rest)
 
@@ -90,16 +112,20 @@ defmodule MDExPure.Parser.Autolink do
 
   defp after_host(data), do: data
 
+  @spec valid_domain?(binary(), offset(), non_neg_integer(), boolean()) :: boolean()
   defp valid_domain?(input, start, size, allow_short) do
     {dots, uscores, prev_uscores} = domain_counts(binary_part(input, start, size), 0, 0, 0)
     dots > @max_domain_dots or (uscores == 0 and prev_uscores == 0 and (allow_short or dots > 0))
   end
 
+  @spec domain_counts(binary(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ::
+          {dots :: non_neg_integer(), underscores :: non_neg_integer(), previous_underscores :: non_neg_integer()}
   defp domain_counts(<<?_, rest::binary>>, dots, uscores, prev_uscores), do: domain_counts(rest, dots, uscores + 1, prev_uscores)
   defp domain_counts(<<?., rest::binary>>, dots, uscores, _prev_uscores), do: domain_counts(rest, dots + 1, 0, uscores)
   defp domain_counts(<<_, rest::binary>>, dots, uscores, prev_uscores), do: domain_counts(rest, dots, uscores, prev_uscores)
   defp domain_counts(<<>>, dots, uscores, prev_uscores), do: {dots, uscores, prev_uscores}
 
+  @spec domain_delim_ok(binary(), offset(), boolean(), boolean()) :: boolean()
   defp domain_delim_ok(input, start, allow_short, relaxed) do
     size = host_size(input, start)
     valid = valid_domain?(input, start, size, allow_short)
@@ -113,6 +139,7 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec stripped_size(binary(), offset(), non_neg_integer()) :: non_neg_integer()
   defp stripped_size(input, start, size) when size > 0 do
     case :binary.at(input, start + size - 1) do
       byte when byte == ?. or byte == ?_ -> stripped_size(input, start, size - 1)
@@ -122,6 +149,7 @@ defmodule MDExPure.Parser.Autolink do
 
   defp stripped_size(_input, _start, 0), do: 0
 
+  @spec delim_reaches?(binary(), offset(), boolean()) :: boolean()
   defp delim_reaches?(input, pos, relaxed) do
     case input do
       <<_::binary-size(pos), byte, _::binary>> when byte == ?< or isspace(byte) ->
@@ -149,9 +177,11 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec alpha_run(binary(), non_neg_integer()) :: non_neg_integer()
   defp alpha_run(<<byte, rest::binary>>, count) when isalpha(byte), do: alpha_run(rest, count + 1)
   defp alpha_run(_rest, count), do: count
 
+  @spec autolink_extent(binary(), offset(), 3 | 4, boolean(), state()) :: {offset() | nil, state()}
   defp autolink_extent(_input, pos, _skip, _relaxed, {_, extent_start, extent_end} = state) when pos >= extent_start and pos < extent_end,
     do: {extent_end, state}
 
@@ -164,16 +194,20 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec extent_end(binary(), offset(), byte() | false) :: offset() | {:dead_zone, offset()}
   defp extent_end(<<byte, _::binary>>, stop, _previous) when isspace(byte), do: stop
   defp extent_end(<<?(, _::binary>>, stop, ?]), do: {:dead_zone, stop}
   defp extent_end(<<byte, rest::binary>>, stop, previous), do: extent_end(rest, stop + 1, previous && byte)
   defp extent_end(<<>>, stop, _previous), do: stop
 
+  @spec autolink_delim(binary(), offset(), non_neg_integer(), boolean()) :: non_neg_integer()
   defp autolink_delim(input, start, link_end, relaxed) do
     {link_end, parentheses, brackets, braces} = delim_counts(binary_part(input, start, link_end), 0, {0, 0}, {0, 0}, {0, 0})
     trim_delim(input, start, link_end, relaxed, parentheses, brackets, braces)
   end
 
+  @spec delim_counts(binary(), non_neg_integer(), counts(), counts(), counts()) ::
+          {link_end :: non_neg_integer(), parentheses :: counts(), brackets :: counts(), braces :: counts()}
   defp delim_counts(<<?<, _::binary>>, index, parentheses, brackets, braces), do: {index, parentheses, brackets, braces}
 
   defp delim_counts(<<?(, rest::binary>>, index, {open, close}, brackets, braces),
@@ -197,6 +231,7 @@ defmodule MDExPure.Parser.Autolink do
   defp delim_counts(<<_, rest::binary>>, index, parentheses, brackets, braces), do: delim_counts(rest, index + 1, parentheses, brackets, braces)
   defp delim_counts(<<>>, index, parentheses, brackets, braces), do: {index, parentheses, brackets, braces}
 
+  @spec trim_delim(binary(), offset(), non_neg_integer(), boolean(), counts(), counts(), counts()) :: non_neg_integer()
   defp trim_delim(_input, _start, 0, _relaxed, _parentheses, _brackets, _braces), do: 0
 
   defp trim_delim(input, start, link_end, relaxed, parentheses, brackets, braces) do
@@ -237,6 +272,7 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec entity_start(binary(), offset(), integer()) :: integer()
   defp entity_start(input, start, new_end) when new_end > 0 do
     if isalpha(:binary.at(input, start + new_end)), do: entity_start(input, start, new_end - 1), else: new_end
   end
@@ -248,12 +284,14 @@ defmodule MDExPure.Parser.Autolink do
   joined from `items`, a `{sourcepos, bytes}` per text it joined, and what
   `postprocess_text_nodes` then does with the texts that makes. Returns the nodes that replace the text.
   """
+  @spec emails(binary(), [Spx.item(), ...], boolean()) :: [Text.t() | Link.t()]
   def emails(literal, items, relaxed) do
     {%Sourcepos{start: start}, _} = hd(items)
     {%Sourcepos{end: stop}, _} = List.last(items)
     emails(literal, %Sourcepos{start: start, end: stop}, items, relaxed)
   end
 
+  @spec emails(binary(), Sourcepos.t(), [Spx.item()], boolean()) :: [Text.t() | Link.t()]
   defp emails(<<>>, _sourcepos, _items, _relaxed), do: []
 
   defp emails(literal, sourcepos, items, relaxed) do
@@ -263,6 +301,8 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec email_nodes(binary(), offset(), email(), Sourcepos.t(), [Spx.item(), ...], boolean(), boolean(), [Text.t() | Link.t()]) ::
+          [Text.t() | Link.t(), ...]
   defp email_nodes(original, offset, {before_len, skip, url}, %Sourcepos{start: start, end: {line, initial_end_column}}, items, relaxed, first, nodes) do
     {end_column, items} = Spx.consume(items, before_len)
     [{%Sourcepos{start: {_, link_start}}, _} | _] = items
@@ -301,6 +341,7 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec find_email(binary(), offset(), boolean(), [Spx.item()]) :: email() | nil
   defp find_email(original, offset, relaxed, items) do
     contents = binary_part(original, offset, byte_size(original) - offset)
 
@@ -310,6 +351,7 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec find_email(binary(), offset(), :binary.cp(), boolean(), integer(), [Spx.item()], offset()) :: email() | nil
   defp find_email(contents, from, pattern, relaxed, bracket_opening, items, items_pos) do
     case :binary.match(contents, pattern, scope: {from, byte_size(contents) - from}) do
       :nomatch ->
@@ -325,6 +367,7 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec find_email_at(binary(), offset(), :binary.cp(), boolean(), integer(), [Spx.item()], offset()) :: email() | nil
   defp find_email_at(contents, index, pattern, relaxed, bracket_opening, items, items_pos) do
     case email_match(contents, index, relaxed) do
       nil ->
@@ -339,6 +382,7 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec email_match(binary(), offset(), boolean()) :: {rewind :: pos_integer(), link_end :: pos_integer(), url :: binary()} | nil
   defp email_match(contents, index, relaxed) do
     size = byte_size(contents)
 
@@ -354,6 +398,8 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
+  @spec email_rewind(binary(), offset(), non_neg_integer(), boolean(), boolean()) ::
+          {rewind :: non_neg_integer(), auto_mailto :: boolean(), xmpp :: boolean()}
   defp email_rewind(contents, index, rewind, auto_mailto, xmpp) when rewind < index do
     cursor = index - rewind - 1
 
@@ -377,6 +423,8 @@ defmodule MDExPure.Parser.Autolink do
 
   defp email_rewind(_contents, _index, rewind, auto_mailto, xmpp), do: {rewind, auto_mailto, xmpp}
 
+  @spec email_end(binary(), offset(), non_neg_integer(), pos_integer(), non_neg_integer(), boolean()) ::
+          {link_end :: pos_integer(), dots :: non_neg_integer()} | nil
   defp email_end(contents, index, remaining, link_end, np, xmpp) when link_end < remaining do
     case :binary.at(contents, index + link_end) do
       byte when isalnum(byte) -> email_end(contents, index, remaining, link_end + 1, np, xmpp)
@@ -390,6 +438,8 @@ defmodule MDExPure.Parser.Autolink do
 
   defp email_end(_contents, _index, _remaining, link_end, np, _xmpp), do: {link_end, np}
 
+  @spec email_dot(binary(), offset(), non_neg_integer(), pos_integer(), non_neg_integer(), boolean()) ::
+          {link_end :: pos_integer(), dots :: non_neg_integer()} | nil
   defp email_dot(contents, index, remaining, link_end, np, xmpp) do
     if isalnum(:binary.at(contents, index + link_end + 1)),
       do: email_end(contents, index, remaining, link_end + 1, np + 1, xmpp),

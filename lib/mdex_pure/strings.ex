@@ -30,6 +30,7 @@ defmodule MDExPure.Strings do
     end
   end
 
+  @spec unescape(binary(), binary()) :: binary()
   defp unescape(<<?\\, byte, rest::binary>>, acc) when ispunct(byte), do: unescape(rest, <<acc::binary, byte>>)
   defp unescape(<<byte, rest::binary>>, acc), do: unescape(rest, <<acc::binary, byte>>)
   defp unescape(<<>>, acc), do: acc
@@ -55,15 +56,18 @@ defmodule MDExPure.Strings do
     end
   end
 
+  @spec spaced([binary()]) :: [binary() | byte()]
   defp spaced([line | lines]), do: [?\s, line | spaced(lines)]
   defp spaced([]), do: []
 
+  @spec strip_code(binary()) :: binary()
   defp strip_code(<<?\s, _rest::binary>> = v) when byte_size(v) >= 2 do
     if :binary.last(v) == ?\s and not only_spaces?(v), do: binary_part(v, 1, byte_size(v) - 2), else: v
   end
 
   defp strip_code(v), do: v
 
+  @spec only_spaces?(binary()) :: boolean()
   defp only_spaces?(<<?\s, rest::binary>>), do: only_spaces?(rest)
   defp only_spaces?(rest), do: rest == <<>>
 
@@ -79,6 +83,7 @@ defmodule MDExPure.Strings do
   @spec rtrim_slice(binary()) :: binary()
   def rtrim_slice(s), do: rtrim_slice(s, byte_size(s))
 
+  @spec rtrim_slice(binary(), non_neg_integer()) :: binary()
   defp rtrim_slice(_s, 0), do: <<>>
 
   defp rtrim_slice(s, size) do
@@ -129,6 +134,7 @@ defmodule MDExPure.Strings do
     end
   end
 
+  @spec collapse_whitespace(binary(), binary(), boolean()) :: binary()
   defp collapse_whitespace(<<char::utf8, rest::binary>>, acc, last_was_whitespace) when is_whitespace(char) do
     if last_was_whitespace, do: collapse_whitespace(rest, acc, true), else: collapse_whitespace(rest, <<acc::binary, ?\s>>, true)
   end

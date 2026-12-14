@@ -18,11 +18,13 @@ defmodule MDExPure.Anchorizer do
     {chosen, {MapSet.put(ids, chosen), Map.put(next_suffix, id, uniq + 1)}}
   end
 
+  @spec choose(binary(), non_neg_integer(), MapSet.t(binary())) :: {binary(), non_neg_integer()}
   defp choose(id, uniq, ids) do
     anchor = if uniq == 0, do: id, else: <<id::binary, ?-, Integer.to_string(uniq)::binary>>
     if MapSet.member?(ids, anchor), do: choose(id, uniq + 1, ids), else: {anchor, uniq}
   end
 
+  @spec keep_permitted(binary(), binary()) :: binary()
   defp keep_permitted(<<?\s, rest::binary>>, acc), do: keep_permitted(rest, <<acc::binary, ?->>)
   defp keep_permitted(<<?-, rest::binary>>, acc), do: keep_permitted(rest, <<acc::binary, ?->>)
 

@@ -8,7 +8,19 @@ defmodule MDExPure.Parser.PhoenixHeex do
   @no_ends {nil, nil, nil, nil, nil}
   @marks ["{", "}", "\"", "'", ">", "%", "-"]
 
-  @type marks :: {positions :: tuple(), ends :: %{non_neg_integer() => tuple()}}
+  @typedoc "The offsets of the bytes of an input that can start or end a HEEx construct, in order, one element per byte."
+  @type positions :: tuple()
+
+  @typedoc "Where the construct of each kind that is open at a mark ends: the offset after its closer, or `nil` without one."
+  @type ends ::
+          {expression :: pos_integer() | nil, tag :: pos_integer() | nil, directive :: pos_integer() | nil, comment :: pos_integer() | nil,
+           multiline_comment :: pos_integer() | nil}
+
+  @typedoc "The marks of an input and, by the index of each mark, the ends from it."
+  @type marks :: {positions :: positions(), ends :: %{optional(non_neg_integer()) => ends()}}
+
+  @typep quote_byte :: ?" | ?'
+  @typep string_ends :: {single_quoted :: pos_integer() | nil, double_quoted :: pos_integer() | nil}
 
   @spec opens_tag_block(binary()) :: pos_integer() | nil
   def opens_tag_block(line) do
@@ -21,9 +33,11 @@ defmodule MDExPure.Parser.PhoenixHeex do
     end
   end
 
+  @spec blank_from?(binary(), non_neg_integer() | nil) :: boolean()
   defp blank_from?(_line, nil), do: true
   defp blank_from?(line, pos), do: whitespace?(binary_part(line, pos, byte_size(line) - pos))
 
+  @spec whitespace?(binary()) :: boolean()
   defp whitespace?(<<char::utf8, rest::binary>>) when is_whitespace(char), do: whitespace?(rest)
   defp whitespace?(rest), do: rest == <<>>
 
@@ -57,6 +71,7 @@ defmodule MDExPure.Parser.PhoenixHeex do
   @spec expression_end?(binary()) :: boolean()
   def expression_end?(line), do: scan_end(line, 0, "}")
 
+  @spec scan_end(binary(), non_neg_integer(), closer :: binary()) :: boolean()
   defp scan_end(s, i, _closer) when i >= byte_size(s), do: false
 
   defp scan_end(s, i, closer) do
@@ -67,6 +82,7 @@ defmodule MDExPure.Parser.PhoenixHeex do
     end
   end
 
+  @spec skip_quoted_string(binary(), non_neg_integer(), quote_byte()) :: non_neg_integer()
   defp skip_quoted_string(s, cursor, _quote) when cursor >= byte_size(s), do: byte_size(s)
 
   defp skip_quoted_string(s, cursor, quote) do
@@ -77,23 +93,30 @@ defmodule MDExPure.Parser.PhoenixHeex do
     end
   end
 
+  @spec opens_same_name_tag?(binary(), binary()) :: boolean()
   defp opens_same_name_tag?(line, name), do: opens_tag_named?(line, name) and not self_closing_line?(line)
+  @spec opens_self_closing_tag?(binary(), binary()) :: boolean()
   defp opens_self_closing_tag?(line, name), do: opens_tag_named?(line, name) and self_closing_line?(line)
 
+  @spec opens_tag_named?(binary(), binary()) :: boolean()
   defp opens_tag_named?(line, name) do
     name_len = Scanners.phoenix_opening_tag(line)
     name_len == byte_size(name) and binary_part(line, 1, name_len) == name
   end
 
+  @spec self_closing_line?(binary()) :: boolean()
   defp self_closing_line?(line), do: line |> trim_line_ends() |> String.ends_with?("/>")
 
+  @spec trim_line_ends(binary()) :: binary()
   defp trim_line_ends(line) do
     size = byte_size(line)
     if size > 0 and :binary.last(line) in [?\r, ?\n], do: trim_line_ends(binary_part(line, 0, size - 1)), else: line
   end
 
+  @spec closing_tag_end(binary(), binary()) :: pos_integer() | nil
   defp closing_tag_end(s, name), do: closing_tag_end(s, name, 0)
 
+  @spec closing_tag_end(binary(), binary(), non_neg_integer()) :: pos_integer() | nil
   defp closing_tag_end(s, name, from) do
     len = byte_size(s)
 
@@ -110,9 +133,11 @@ defmodule MDExPure.Parser.PhoenixHeex do
     end
   end
 
+  @spec self_closing_tag_end(binary()) :: pos_integer() | nil
   defp self_closing_tag_end(<<?<, _::binary>> = s) when byte_size(s) >= 4, do: self_closing_tag_end(s, 1)
   defp self_closing_tag_end(_s), do: nil
 
+  @spec self_closing_tag_end(binary(), non_neg_integer()) :: pos_integer() | nil
   defp self_closing_tag_end(s, i) when i + 1 >= byte_size(s), do: nil
 
   defp self_closing_tag_end(s, i) do
@@ -153,11 +178,14 @@ defmodule MDExPure.Parser.PhoenixHeex do
     end
   end
 
+  @spec from(binary(), marks() | nil, non_neg_integer(), kind :: 0..4) :: {pos_integer() | nil, marks()}
   defp from(input, nil, pos, kind), do: from(input, marks(input), pos, kind)
   defp from(_input, {positions, ends} = marks, pos, kind), do: {positions |> ends_from(ends, pos) |> elem(kind), marks}
 
+  @spec ends_from(positions(), %{optional(non_neg_integer()) => ends()}, non_neg_integer()) :: ends()
   defp ends_from(positions, ends, pos), do: Map.get(ends, first_mark(positions, pos, 0, tuple_size(positions)), @no_ends)
 
+  @spec first_mark(positions(), non_neg_integer(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   defp first_mark(_positions, _pos, low, high) when low >= high, do: low
 
   defp first_mark(positions, pos, low, high) do
@@ -165,6 +193,7 @@ defmodule MDExPure.Parser.PhoenixHeex do
     if elem(positions, middle) < pos, do: first_mark(positions, pos, middle + 1, high), else: first_mark(positions, pos, low, middle)
   end
 
+  @spec marks(binary()) :: marks()
   defp marks(input) do
     found = :binary.matches(input, @marks)
     positions = found |> Enum.map(&elem(&1, 0)) |> List.to_tuple()
@@ -181,6 +210,8 @@ defmodule MDExPure.Parser.PhoenixHeex do
     {positions, ends}
   end
 
+  @spec ends_at(binary(), non_neg_integer(), positions(), %{optional(non_neg_integer()) => ends()}, ends(), string_ends()) ::
+          {ends(), string_ends()}
   defp ends_at(input, pos, positions, ends, {expression, tag, directive, comment, multiline_comment} = next, string_ends) do
     case binary_part(input, pos, min(4, byte_size(input) - pos)) do
       <<?{, _::binary>> ->
@@ -225,9 +256,11 @@ defmodule MDExPure.Parser.PhoenixHeex do
     end
   end
 
+  @spec ends_after(positions(), %{optional(non_neg_integer()) => ends()}, pos_integer() | nil) :: ends()
   defp ends_after(_positions, _ends, nil), do: @no_ends
   defp ends_after(positions, ends, stop), do: ends_from(positions, ends, stop)
 
+  @spec escaped?(binary(), integer(), boolean()) :: boolean()
   defp escaped?(input, pos, odd) when pos >= 0 do
     if :binary.at(input, pos) == ?\\, do: escaped?(input, pos - 1, not odd), else: odd
   end

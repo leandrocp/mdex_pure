@@ -199,7 +199,8 @@ defmodule MDExPure.PropertyTest do
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table]
+                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
+                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -631,6 +632,151 @@ defmodule MDExPure.PropertyTest do
 
       options = Keyword.update!(options, :extension, &Keyword.put(&1, :grid_table, enabled))
       assert_same_as_reference(IO.iodata_to_binary([before, Enum.intersperse(tables, between), following]), options)
+    end
+  end
+
+  @wikilink_pieces [
+                     "[[",
+                     "[[",
+                     "[[",
+                     "[[",
+                     "]]",
+                     "]]",
+                     "]]",
+                     "]]",
+                     "|",
+                     "|",
+                     "|",
+                     "![[",
+                     "![[",
+                     "[",
+                     "]",
+                     "![",
+                     "!",
+                     "\\",
+                     "\\\\",
+                     "\\|",
+                     "\\[",
+                     "\\]",
+                     "\\*"
+                   ] ++
+                     [
+                       "a",
+                       "b",
+                       "c",
+                       "Home",
+                       " ",
+                       " ",
+                       " ",
+                       "\n",
+                       "\n",
+                       "\t",
+                       "é",
+                       "日",
+                       "*",
+                       "_",
+                       "**",
+                       "`",
+                       "(/u)",
+                       "[r]",
+                       "[^f]",
+                       "<b>",
+                       "&amp;",
+                       "&#35;",
+                       "&"
+                     ] ++
+                     [
+                       ";",
+                       "~",
+                       "\"",
+                       "'",
+                       "--",
+                       "www.a.b",
+                       "a@b.cc",
+                       "http://a.b",
+                       "javascript:x",
+                       "\n> ",
+                       "\n- ",
+                       "\n  ",
+                       "\n\n",
+                       "\r\n",
+                       "{.c}",
+                       ":smile:"
+                     ] ++
+                     ["||", "^", "$", "[ ]", "[x]", "  \n", "\\\n"]
+  @wikilink_parts [
+                    "a",
+                    "b c",
+                    " ",
+                    " ",
+                    "\n",
+                    "\\|",
+                    "\\]",
+                    "\\[",
+                    "\\*",
+                    "\\\\",
+                    "&amp;",
+                    "&#x41;",
+                    "é",
+                    "*e*",
+                    "`c`",
+                    "\t",
+                    "http://a.b/c d",
+                    "x@y.zz",
+                    "\\"
+                  ] ++
+                    ["\"q\"", "<i>", "", "", "\n  ", "日本"]
+  @wikilink_texts ["x ", " y", "\n", "\nz ", "*", "**", "[", "]", "](/u)", "[r]", "!", "\\", "`", " ", " ", "", "", "|", "  \n", "é"]
+  @wikilink_starts [
+    "",
+    "",
+    "",
+    "> ",
+    "- ",
+    "# ",
+    "- [ ] ",
+    "- [x] ",
+    "1. ",
+    "| a |\n|---|\n| ",
+    "[r]: /r\n\n",
+    "[^f]: n\n\n",
+    "T\n: ",
+    "   ",
+    "x\ny "
+  ]
+
+  property "wikilinks" do
+    part = map(list_of(member_of(@wikilink_parts), min_length: 1, max_length: 4), &Enum.join/1)
+
+    link =
+      gen all(
+            bang <- member_of(["", "", "", "!"]),
+            parts <- list_of(part, min_length: 1, max_length: 3)
+          ) do
+        bang <> "[[" <> Enum.join(parts, "|") <> "]]"
+      end
+
+    body =
+      one_of([
+        list_of(member_of(@wikilink_pieces), min_length: 1, max_length: 22),
+        list_of(fixed_list([member_of(@wikilink_texts), link, member_of(@wikilink_texts)]), min_length: 1, max_length: 5)
+      ])
+
+    check all(
+            start <- member_of(@wikilink_starts),
+            body <- body,
+            ending <- member_of(["", "\n", "\n", " |\n"]),
+            line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
+            enabled <-
+              fixed_list(
+                for key <- [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe],
+                    do: tuple({constant(key), frequency([{2, constant(false)}, {3, constant(true)}])})
+              ),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &Keyword.merge(&1, enabled))
+      assert_same_as_reference([start, body, ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending), options)
     end
   end
 

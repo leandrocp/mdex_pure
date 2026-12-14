@@ -51,11 +51,12 @@ defmodule MDExPure.Parser.Inlines do
     Strong,
     Subscript,
     Superscript,
-    Underline
+    Underline,
+    WikiLink
   }
 
   alias MDExPure.{Math, ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Attributes, Autolink, Cjk, PhoenixHeex, Shortcodes, Spx, Table}
+  alias MDExPure.Parser.{Attributes, Autolink, Cjk, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
 
   @maxbackticks 80
@@ -95,6 +96,8 @@ defmodule MDExPure.Parser.Inlines do
     math_dollars: false,
     math_code: false,
     math_latex: false,
+    wikilinks: nil,
+    wikilink_embeds: false,
     skip: [],
     before_char_walk: {0, 0},
     two_before_char_walk: {0, 0},
@@ -122,6 +125,92 @@ defmodule MDExPure.Parser.Inlines do
     unclosed_latex_inline: nil,
     unclosed_latex_display: nil
   ]
+
+  @typedoc "A byte offset into the input of an inline parse."
+  @type offset :: non_neg_integer()
+
+  @typedoc "A line and a column of the document, both counted from 1."
+  @type position :: {line :: pos_integer(), column :: integer()}
+
+  @typedoc "The link reference definitions of a document by normalized label, and the bytes of them expanded so far."
+  @type refmap :: %{
+          map: %{optional(binary()) => %{url: binary(), title: binary(), size: non_neg_integer()}},
+          max_ref_size: non_neg_integer(),
+          ref_size: non_neg_integer()
+        }
+
+  @typedoc "An inline node, or a block the inline phase makes in place of a text (a task item marker)."
+  @type inline :: MDExPure.ast_node()
+
+  @typep token ::
+           {:text, Sourcepos.t(), binary()}
+           | {:escaped, Sourcepos.t(), binary()}
+           | {:delim, start :: offset(), stop :: offset(), byte(), can_open :: boolean(), can_close :: boolean(), line :: pos_integer(),
+              base :: integer()}
+           | {:quote, offset(), Sourcepos.t(), byte(), can_close :: boolean()}
+           | {:node, inline()}
+           | {:splice, [token()]}
+
+  @typep bracket :: {image :: boolean(), position :: offset(), bracket_after :: boolean(), opener :: token(), outer :: [token()]}
+
+  @typep walk :: {offset(), offset()}
+
+  @typep t :: %__MODULE__{
+           input: binary(),
+           len: non_neg_integer(),
+           refmap: refmap(),
+           line: pos_integer(),
+           block_line: pos_integer(),
+           line_offsets: tuple(),
+           crlf_lines: %{optional(pos_integer()) => true},
+           special: :binary.cp(),
+           column_offset: integer(),
+           line_offset: non_neg_integer(),
+           smart: boolean(),
+           keeps_escaped: boolean(),
+           ignore_empty_links: boolean(),
+           strikethrough: boolean(),
+           subscript: boolean(),
+           superscript: boolean(),
+           highlight: boolean(),
+           insert: boolean(),
+           spoiler: boolean(),
+           underline: boolean(),
+           cjk_friendly_emphasis: boolean(),
+           math_dollars: boolean(),
+           math_code: boolean(),
+           math_latex: boolean(),
+           wikilinks: Wikilink.mode() | nil,
+           wikilink_embeds: boolean(),
+           skip: [byte()],
+           before_char_walk: walk(),
+           two_before_char_walk: walk(),
+           after_char_walk: walk() | nil,
+           autolink: boolean(),
+           shortcodes: boolean(),
+           phoenix_heex: boolean(),
+           heex_marks: PhoenixHeex.marks() | nil,
+           inline_code_attributes: boolean(),
+           link_attributes: boolean(),
+           rejected_attribute_openers: Attributes.rejected(),
+           relaxed_autolinks: boolean(),
+           autolink_state: {offset(), offset(), offset()} | nil,
+           post: boolean(),
+           footnotes: MapSet.t(binary()) | nil,
+           brackets: [bracket()],
+           depth: non_neg_integer(),
+           dead_link_openers: non_neg_integer(),
+           backticks: %{optional(pos_integer()) => offset()},
+           scanned_for_backticks: boolean(),
+           unclosed_cdata: offset() | nil,
+           unclosed_declaration: offset() | nil,
+           unclosed_pi: offset() | nil,
+           unclosed_comment: offset() | nil,
+           unclosed_latex_inline: offset() | nil,
+           unclosed_latex_display: offset() | nil
+         }
+
+  @typep step :: {t(), offset(), [token()]}
 
   ## Reference map
 
@@ -168,6 +257,13 @@ defmodule MDExPure.Parser.Inlines do
     math_dollars = Map.get(extension, :math_dollars, false)
     math_code = Map.get(extension, :math_code, false)
 
+    wikilinks =
+      case {Map.get(extension, :wikilinks_title_before_pipe, false), Map.get(extension, :wikilinks_title_after_pipe, false)} do
+        {false, false} -> nil
+        {true, false} -> :title_first
+        {_before, true} -> :url_first
+      end
+
     skip =
       if(strikethrough or subscript, do: ~c"~", else: []) ++
         if(highlight, do: ~c"=", else: []) ++
@@ -201,6 +297,8 @@ defmodule MDExPure.Parser.Inlines do
       math_dollars: math_dollars,
       math_code: math_code,
       math_latex: Map.get(extension, :math_latex, false),
+      wikilinks: wikilinks,
+      wikilink_embeds: wikilinks != nil and not Map.get(extension, :wikilinks_ignore_embeds, false),
       skip: skip,
       autolink: autolink,
       relaxed_autolinks: Map.get(parse, :relaxed_autolinks, false),
@@ -246,6 +344,8 @@ defmodule MDExPure.Parser.Inlines do
       math_dollars: options.math_dollars,
       math_code: options.math_code,
       math_latex: options.math_latex,
+      wikilinks: options.wikilinks,
+      wikilink_embeds: options.wikilink_embeds,
       skip: options.skip,
       autolink: options.autolink,
       shortcodes: options.shortcodes,
@@ -303,7 +403,7 @@ defmodule MDExPure.Parser.Inlines do
         ?- when smart -> handle_hyphen(subject, pos, tokens)
         ?. when smart -> handle_period(subject, pos, tokens)
         ?> when smart -> handle_guillemet_close(subject, pos, tokens)
-        ?[ -> push_bracket(subject, false, {:text, sourcepos(subject, pos, pos), "["}, pos + 1, tokens)
+        ?[ -> handle_open_bracket(subject, pos, tokens)
         ?] -> handle_close_bracket(subject, pos, tokens)
         ?! -> handle_bang(subject, pos, tokens)
         _ -> handle_text(subject, pos, tokens)
@@ -312,12 +412,125 @@ defmodule MDExPure.Parser.Inlines do
     parse_inline(subject, pos, tokens)
   end
 
+  @spec handle_open_bracket(t(), offset(), [token()]) :: step()
+  defp handle_open_bracket(%{input: input, wikilinks: mode} = subject, pos, tokens) do
+    wikilink =
+      case input do
+        <<_::binary-size(pos), "[[", _::binary>> when mode != nil -> handle_wikilink(subject, pos, false)
+        _ -> nil
+      end
+
+    case wikilink do
+      nil -> push_bracket(subject, false, {:text, sourcepos(subject, pos, pos), "["}, pos + 1, tokens)
+      {subject, pos, node} -> {subject, pos, [{:node, node} | tokens]}
+    end
+  end
+
+  @spec handle_bang(t(), offset(), [token()]) :: step()
+  defp handle_bang(%{input: input, wikilink_embeds: embeds} = subject, pos, tokens) do
+    wikilink =
+      case input do
+        <<_::binary-size(pos), "![[", _::binary>> when embeds -> handle_wikilink(subject, pos, true)
+        _ -> nil
+      end
+
+    case wikilink do
+      nil -> handle_image_opener(subject, pos, tokens)
+      {subject, pos, node} -> {subject, pos, [{:node, node} | tokens]}
+    end
+  end
+
   # comrak asks about "^" with or without the footnotes extension.
-  defp handle_bang(%{input: input} = subject, pos, tokens) do
+  @spec handle_image_opener(t(), offset(), [token()]) :: step()
+  defp handle_image_opener(%{input: input} = subject, pos, tokens) do
     case input do
       <<_::binary-size(pos), "![^", _::binary>> -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
       <<_::binary-size(pos), "![", _::binary>> -> push_bracket(subject, true, {:text, sourcepos(subject, pos, pos + 1), "!["}, pos + 2, tokens)
       _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
+    end
+  end
+
+  # comrak's `handle_wikilink`, for the `[[` at `pos` or the `![[` of an embed.
+  # The destination and the title are text: only backslash escapes and
+  # entities are read in them.
+  @spec handle_wikilink(t(), offset(), boolean()) :: {t(), offset(), WikiLink.t()} | nil
+  defp handle_wikilink(%{input: input} = subject, pos, embed) do
+    range_start = pos + 1
+
+    case Wikilink.url_link_label(input, if(embed, do: range_start + 1, else: range_start), subject.wikilinks) do
+      nil ->
+        nil
+
+      {{url_start, url_stop}, label, stop} ->
+        url = input |> binary_part(url_start, url_stop - url_start) |> :binary.replace("\n", " ", [:global]) |> Strings.clean_url()
+        nodes = wikilink_label(subject, label, range_start)
+        node = %WikiLink{url: url, embed: embed, nodes: nodes, sourcepos: sourcepos(subject, pos, stop - 1)}
+        {subject, node} = adjust_node_newlines(subject, node, stop, stop - range_start, 0)
+        {%{subject | dead_link_openers: subject.depth}, stop, node}
+    end
+  end
+
+  # comrak's `append_wikilink_label`, and what `postprocess_text_nodes` makes
+  # of it: the texts next to each other are one text. An escaped character is
+  # a text at its backslash and itself, not at itself as in `handle_escape`.
+  @spec wikilink_label(t(), Wikilink.range(), offset()) :: [Text.t() | Escaped.t()]
+  defp wikilink_label(subject, {start, stop}, origin), do: wikilink_label(subject, start, start, stop, origin, [])
+
+  @spec wikilink_label(t(), offset(), offset(), offset(), offset(), [Text.t() | Escaped.t()]) :: [Text.t() | Escaped.t()]
+  defp wikilink_label(subject, text_start, offset, stop, origin, nodes) when offset >= stop,
+    do: Enum.reverse(wikilink_text(subject, text_start, offset, origin, nodes))
+
+  defp wikilink_label(%{input: input} = subject, text_start, offset, stop, origin, nodes) do
+    case input do
+      <<_::binary-size(offset), ?\\, byte, _::binary>> when offset + 1 < stop and ispunct(byte) ->
+        nodes = wikilink_text(subject, text_start, offset, origin, nodes)
+        span = wikilink_span(subject, origin, offset, offset + 2)
+
+        nodes =
+          if subject.keeps_escaped do
+            character = %Text{literal: <<byte>>, sourcepos: wikilink_span(subject, origin, offset + 1, offset + 2)}
+            [%Escaped{nodes: [character], sourcepos: span} | nodes]
+          else
+            wikilink_join(%Text{literal: <<byte>>, sourcepos: span}, nodes)
+          end
+
+        wikilink_label(subject, offset + 2, offset + 2, stop, origin, nodes)
+
+      _ ->
+        wikilink_label(subject, text_start, offset + 1, stop, origin, nodes)
+    end
+  end
+
+  @spec wikilink_text(t(), offset(), offset(), offset(), [Text.t() | Escaped.t()]) :: [Text.t() | Escaped.t()]
+  defp wikilink_text(_subject, start, stop, _origin, nodes) when start >= stop, do: nodes
+
+  defp wikilink_text(%{input: input} = subject, start, stop, origin, nodes) do
+    literal = Entity.unescape_html(binary_part(input, start, stop - start))
+    wikilink_join(%Text{literal: literal, sourcepos: wikilink_span(subject, origin, start, stop)}, nodes)
+  end
+
+  @spec wikilink_join(Text.t(), [Text.t() | Escaped.t()]) :: [Text.t() | Escaped.t()]
+  defp wikilink_join(%Text{literal: literal, sourcepos: %Sourcepos{end: stop}}, [%Text{literal: before, sourcepos: sourcepos} | nodes]),
+    do: [%Text{literal: before <> literal, sourcepos: %{sourcepos | end: stop}} | nodes]
+
+  defp wikilink_join(text, nodes), do: [text | nodes]
+
+  # comrak's `source_span`: the position of the bytes `start` to `stop` of the
+  # input, with the lines counted from `origin`.
+  @spec wikilink_span(t(), offset(), offset(), offset()) :: Sourcepos.t()
+  defp wikilink_span(subject, origin, start, stop),
+    do: %Sourcepos{start: wikilink_position(subject, origin, start), end: wikilink_position(subject, origin, stop - 1)}
+
+  @spec wikilink_position(t(), offset(), offset()) :: position()
+  defp wikilink_position(%{input: input} = subject, origin, pos) do
+    case :binary.matches(input, "\n", scope: {origin, pos - origin}) do
+      [] ->
+        {subject.line, pos + 1 + subject.column_offset + subject.line_offset}
+
+      newlines ->
+        {last, 1} = List.last(newlines)
+        line = subject.line + length(newlines)
+        {line, elem(subject.line_offsets, line - subject.block_line) + pos - last}
     end
   end
 

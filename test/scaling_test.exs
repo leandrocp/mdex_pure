@@ -114,6 +114,16 @@ defmodule MDExPure.ScalingTest do
     :grid_table_without_bottom,
     :grid_tables_without_bottom,
     :grid_table_wide_characters,
+    :wikilinks,
+    :wikilink_embeds,
+    :wikilink_openers,
+    :wikilink_open_bracket_run,
+    :wikilink_pipes,
+    :wikilink_escapes,
+    :wikilink_multiline_labels,
+    :wikilink_parts_over_the_limit,
+    :wikilink_unclosed_long_parts,
+    :wikilinks_in_table_cells,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -242,6 +252,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @grid_table_inputs,
     do: [extension: [grid_table: true], render: [sourcepos: true, grid_table_widths: true]]
 
+  @wikilink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "wikilink"))
+  defp options(input) when input in @wikilink_inputs,
+    do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
+
   defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
@@ -345,6 +359,16 @@ defmodule MDExPure.ScalingTest do
   defp input(:grid_table_without_bottom, n), do: "+---+\n" <> String.duplicate("| a |\n", n)
   defp input(:grid_tables_without_bottom, n), do: String.duplicate("+---+\n| a |\n\n", n)
   defp input(:grid_table_wide_characters, n), do: "+----+\n" <> String.duplicate("| 日 |\n| é  |\n", n) <> "+----+\n"
+  defp input(:wikilinks, n), do: String.duplicate("[[a|b]] ", n) <> "\n"
+  defp input(:wikilink_embeds, n), do: String.duplicate("![[a|b]] ", n) <> "\n"
+  defp input(:wikilink_openers, n), do: String.duplicate("[[a ", n) <> "\n"
+  defp input(:wikilink_open_bracket_run, n), do: String.duplicate("[", n) <> "\n"
+  defp input(:wikilink_pipes, n), do: "[[" <> String.duplicate("a|", n) <> "]]\n"
+  defp input(:wikilink_escapes, n), do: String.duplicate("[[\\*\\*\\*\\*|\\]\\[\\|\\\\]] ", n) <> "\n"
+  defp input(:wikilink_multiline_labels, n), do: String.duplicate("[[a\nb|c\nd]]\n", n)
+  defp input(:wikilink_parts_over_the_limit, n), do: String.duplicate("[[" <> String.duplicate("a", 1_001) <> "]] ", div(n, 10)) <> "\n"
+  defp input(:wikilink_unclosed_long_parts, n), do: String.duplicate("[[" <> String.duplicate("a", 1_000), div(n, 10)) <> "\n"
+  defp input(:wikilinks_in_table_cells, n), do: "| a |\n|---|\n" <> String.duplicate("| [[a\\|b]] | ![[c]] |\n", n)
   defp input(:heex_open_braces, n), do: String.duplicate("{", n) <> "\n"
   defp input(:heex_unclosed_expressions, n), do: String.duplicate("a {b \"c ", n) <> "\n"
   defp input(:heex_unclosed_directives, n), do: String.duplicate("a <% b ", n) <> "\n"

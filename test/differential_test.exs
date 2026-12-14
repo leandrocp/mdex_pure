@@ -414,6 +414,75 @@ defmodule MDExPure.DifferentialTest do
     {Enum.map_join(0..110, "\n", &(String.duplicate("  ", &1) <> ": a")) <> "\n", extension: [description_lists: true]}
   ]
 
+  @wikilink_options [
+    [extension: [wikilinks_title_after_pipe: true], render: [sourcepos: true]],
+    [extension: [wikilinks_title_before_pipe: true], render: [sourcepos: true]],
+    [extension: [wikilinks_title_after_pipe: true, wikilinks_title_before_pipe: true]],
+    [extension: [wikilinks_title_before_pipe: true, wikilinks_ignore_embeds: true, footnotes: true], render: [sourcepos: true]],
+    [extension: [wikilinks_ignore_embeds: true], render: [sourcepos: true]],
+    [
+      extension: [wikilinks_title_after_pipe: true, table: true, autolink: true, tasklist: true, link_attributes: true],
+      parse: [smart: true, sourcepos_chars: true, escaped_char_spans: true],
+      render: [sourcepos: true, escaped_char_spans: true, attributes: true]
+    ]
+  ]
+
+  @wikilink_documents [
+    "[[a]] [[a|b]] ![[a]] ![[a|b]] [[]] [[|]] [[ | ]] [[ \t ]] ![[]] [[a|]] [[|b]] [[a|b|c]] [[a|b|]] [[a||b]]\n",
+    "[[a\n",
+    "[[a]\n",
+    "[[a]]]\n",
+    "[[[a]]\n",
+    "[[[a]]]\n",
+    "[[[[a]]]]\n",
+    "[[a]b]]\n",
+    "[[a[b]]\n",
+    "[[a|[b]]]\n",
+    "[[a|b]c]]\n",
+    "[[a] ]\n",
+    "[ [a]]\n",
+    "[[",
+    "[[a|",
+    "[[a|b",
+    "![[",
+    "[[a\\",
+    "[[a|b\\",
+    "[[a\\]] [[a\\\\]] [[a\\]]] [[\\[a\\]]] [[a\\|b]] [[a\\|b|c\\|d]] [[a\\\\|b]] [[\\a\\b|\\c\\d]] [[a\\*b|c\\_d\\]]\n",
+    "[[\\*|\\*]] [[\\*a|\\*b\\*\\*c\\*]] [[a|\\&amp; &amp; \\&]] [[&amp;|&#35; &copy; &nope; & &;]] [[&lt;a&gt;|&quot;]]\n",
+    "[[a&#10;b|c&#10;d]] [[&#0;|&#0;]] [[%20 é|é 日本]] [[a\u0000b|c\u0000d]] [[\u00A0a\u00A0|\u3000b\u3000]]\n",
+    "[[ a b  c | d  e ]] [[\ta\t|\tb\t]]\n[[\na\n|\nb\n]] [[a\nb|c\nd]]\n",
+    "[[a|b\n\\*c\n&amp;\nd]] [[a|\\*\nb]] [[a  \nb|c  \nd]] [[a\\\nb|c\\\nd]]\n",
+    "x\ny [[a|b\nc]] z [[d]] [[e|f\ng\nh]] i\nj [[k]]\n",
+    "![[a|b\nc]] ![[d\ne]] f ![[\na]] ![[a\n]]\n",
+    "> [[a|b\n> c]] d\n> [[e\n> f]]\n",
+    "- x [[a|b\n  \\*c &amp;]] d\n\n  1. ![[e\n     f|g\n     h]]\n",
+    "[[a|b\r\nc]] [[d\r\ne]]\r\nf [[g]]\r\n",
+    "   [[a|b\n      c]]\n",
+    "[[a|é\né]] é [[é|日\n本é]] é[[é]]é ![[日本|é]]é\n",
+    "*[[a]]* **[[a|b]]** _[[a_b]]_ *[[a*b]]* [[*a*|**b**]] [[`a`|`b`]] [[<b>|<i>]] `[[a]]` [[`]] `[[a`]]\n",
+    "[x [[a]] y](/u) ![x [[a|b]] y](/u) [[a]](/u) [x ![[a]] y](/u) [![[a]]](/u) [[[a]]](/u)\n",
+    "[x [[a]] y] [[a]][b] [a][[b]] [x] [[a]] [x]\n\n[x [[a]] y]: /u\n[b]: /u\n[a]: /v\n[x]: /w\n",
+    "[x [y] [[a]] [z](/u) [w]\n\n[y]: /y\n[w]: /w\n",
+    "![x [[a]] [y](/u)](/v) [[a]] [x](/u) [[b]] [x](/u)[[a]][y](/v)\n",
+    "\\[[a]] [\\[a]] \\![[a]] !\\[[a]] ![\\[a]] ![[a]]![[b]][[c]]! !![[a]] ![![[a]]\n",
+    "![[^a]] [[^a]] [^a] ![^a] [[a]][^a]\n\n[^a]: [[b|c]]\n",
+    "[[javascript:alert(1)]] [[JAVASCRIPT:x|y]] [[data:image/png;base64,x]] ![[file:///x]] [[http://a.b/c?d=e&f=g#h|x]] [[a b\"c'd<e>|x]]\n",
+    "[[www.a.com|b@c.dd]] [[a]]www.a.com b@c.dd [[http://a.b]] [[a@b.cc]] http://x.y/[[a]] www.x.y[[a]]\n",
+    "| [[a\\|b]] | [[c]] |\n|---|---|\n| [[d|e]] | ![[f\\|g\\*]] |\n| x\\|[[h\\|i\\|j]] | [[k\\\\|l]] |\n| [ ] | [x] [[a]] |\n",
+    "- [[x]] a\n- [x] [[a]]\n- [ ] [[a|b\n  c]]\n- [[ ]] b\n- [[ ]\n- [ ]]\n",
+    "# [[a|b c]] ![[d]]\n\n# [[a|b c]] ![[d]]\n\n[[a]]\n===\n",
+    "[[a]]{.c} ![[a]]{#i} [[a|b]]{k=v} [[a|\"b\" -- 'c' ... d]] \"[[a]]\" --[[a]]--\n",
+    "[[" <> String.duplicate("a", 1000) <> "]] [[" <> String.duplicate("a", 1001) <> "]] [[a|" <> String.duplicate("a", 1000) <> "]]\n",
+    "[[a|" <> String.duplicate("a", 1001) <> "]] [[ " <> String.duplicate("a", 999) <> " ]]\n",
+    "[[" <> String.duplicate("\\*", 500) <> "]] [[" <> String.duplicate("\\*", 500) <> "a]] [[" <> String.duplicate("a", 999) <> "\\]]\n",
+    "[[" <> String.duplicate("a", 999) <> "\\*]] [[" <> String.duplicate("a", 999) <> "\\*|b]]\n",
+    "[[" <> String.duplicate("é", 500) <> "]] [[" <> String.duplicate("é", 501) <> "]]\n",
+    String.duplicate("[", 30) <> "a" <> String.duplicate("]", 30) <> "\n" <> String.duplicate("![", 15) <> "a" <> String.duplicate("]", 30) <> "\n",
+    "<div>[[a]]</div>\n\n<span>[[a]]</span>\n\n    [[a]]\n\n```\n[[a]]\n```\n"
+  ]
+
+  @documents @documents ++ for(markdown <- @wikilink_documents, options <- @wikilink_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
@@ -833,6 +902,31 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escape: true]], [extension: [tagfilter: true, phoenix_heex: true], render: [unsafe: true]]] do
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_html/2 writes a WikiLink around and inside any inline" do
+    nodes = fn namespace ->
+      text = &struct!(Module.concat(namespace, Text), literal: &1)
+      link = &struct!(Module.concat(namespace, Link), url: "/l", title: "", nodes: &1)
+      wikilink = &struct!(Module.concat(namespace, WikiLink), url: &1, embed: &2, nodes: &3)
+
+      [
+        struct!(Module.concat(namespace, Paragraph),
+          nodes: [
+            wikilink.("a b\"<&>'", false, [text.("t"), link.([text.("in a link")]), struct!(Module.concat(namespace, Emph), nodes: [text.("e")])]),
+            link.([wikilink.("javascript:x", true, [link.([text.("link in a wikilink in a link")])])]),
+            wikilink.("", false, []),
+            wikilink.("w", true, [wikilink.("x", false, [text.("nested")])])
+          ]
+        )
+      ]
+    end
+
+    for options <- [[], [parse: [relaxed_autolinks: true]], [parse: [relaxed_autolinks: true], render: [sourcepos: true, ignore_empty_links: true]]] do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}

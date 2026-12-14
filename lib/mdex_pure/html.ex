@@ -392,6 +392,11 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDExPure.Link) |> write("</a>")
   end
 
+  defp format_node(%MDExPure.WikiLink{} = node, out, context, _env) do
+    out = out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, context) |> write("\" data-wikilink=\"true\">")
+    node.nodes |> render_nodes(out, context, false, MDExPure.WikiLink) |> write("</a>")
+  end
+
   defp format_node(%MDExPure.Image{} = node, out, context, _env) do
     out = if context.figure_with_caption, do: write(out, "<figure>"), else: out
     out = out |> write("<img") |> render_sourcepos(node, context) |> write(" src=\"") |> url(node.url, context) |> write("\" alt=\"")

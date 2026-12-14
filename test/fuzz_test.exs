@@ -11,7 +11,8 @@ defmodule MDExPure.FuzzTest do
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table]
+                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
+                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -51,7 +52,9 @@ defmodule MDExPure.FuzzTest do
           nil, nil, nil},
          {"H~2~O x^2^ ==m== ++i++ ||s|| __u__ ~~d~~ |e| ^^f^^ ~~~g~~~ 好**「x」**好\n\n| a |\n|-|\n| ||b|c|| '|d |\n", @all, nil, nil, nil},
          {">a\n>> b\n> c\nlazy\n>\n\n-# s *e* #\n-#\n- -# t\n  -#\tu\nx\n-# v\n", @all, nil, nil, nil},
-         {">>>>\na\n>>>\n- b\n>>>\nc\n>>>>\n\n>>> [!NOTE] T\nd\n\n> e\n>>>\n   >>>\nf\n", @all, nil, nil, nil}
+         {">>>>\na\n>>>\n- b\n>>>\nc\n>>>>\n\n>>> [!NOTE] T\nd\n\n> e\n>>>\n   >>>\nf\n", @all, nil, nil, nil},
+         {"[[a]] ![[b|c\nd]] [[e\\|f|g\\*&amp;]] [x [[h]] y](/u) [[i]\n\n| [[j\\|k]] |\n|-|\n| ![[l]] [[ |\n", @all, nil, nil, nil},
+         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", List.replace_at(@all, -1, false), nil, nil, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

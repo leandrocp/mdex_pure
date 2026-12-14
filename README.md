@@ -55,6 +55,12 @@ Proven so far, in `laws/test/`:
 - `MDExPure.Parser.Cjk.cjk?/1` and `MDExPure.Unicode.punctuation?/1` return `true` or `false` for every integer.
 - `MDExPure.Strings.trim_slice/1` and `MDExPure.Strings.unescape/1` return, for every binary, a binary that is not longer than the input.
 - `MDExPure.Html.escape/1` returns, for every binary, iodata without a `<`, `>`, `"` or NUL byte.
+- `MDExPure.Strings.normalize_code/1` and `MDExPure.Strings.unquote_title/1`, the step of `clean_title/1` that removes the quotes or parentheses around a link title, return, for every binary, a binary of the same size or two bytes shorter.
+- `MDExPure.Parser.Table.unescape_pipes/1` returns, for every binary, a binary that is not longer than the input and a list.
+- `MDExPure.CodeBraces.escape/1` returns every binary without a `{` or `}` byte unchanged.
+- `MDExPure.Anchorizer.anchorize/2` gives an empty heading an id that is neither empty nor the id reserved before it, for every reserved binary.
+
+`laws/BLOCKED.md` lists the functions a law was attempted for and the error that stopped it.
 
 ## Data
 

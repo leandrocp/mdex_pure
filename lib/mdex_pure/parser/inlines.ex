@@ -34,21 +34,28 @@ defmodule MDExPure.Parser.Inlines do
     Emph,
     Entity,
     Escaped,
+    EscapedTag,
     HeexInline,
+    Highlight,
     HtmlInline,
     Image,
+    Insert,
     LineBreak,
     Link,
     Scanners,
     SoftBreak,
     Sourcepos,
+    SpoileredText,
     Strikethrough,
     Strings,
-    Strong
+    Strong,
+    Subscript,
+    Superscript,
+    Underline
   }
 
   alias MDExPure.{ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Attributes, Autolink, PhoenixHeex, Shortcodes, Spx, Table}
+  alias MDExPure.Parser.{Attributes, Autolink, Cjk, PhoenixHeex, Shortcodes, Spx, Table}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -77,6 +84,17 @@ defmodule MDExPure.Parser.Inlines do
     keeps_escaped: false,
     ignore_empty_links: false,
     strikethrough: false,
+    subscript: false,
+    superscript: false,
+    highlight: false,
+    insert: false,
+    spoiler: false,
+    underline: false,
+    cjk_friendly_emphasis: false,
+    skip: [],
+    before_char_walk: {0, 0},
+    two_before_char_walk: {0, 0},
+    after_char_walk: nil,
     autolink: false,
     shortcodes: false,
     phoenix_heex: false,
@@ -136,11 +154,23 @@ defmodule MDExPure.Parser.Inlines do
     autolink = Map.get(extension, :autolink, false)
     shortcodes = Map.get(extension, :shortcodes, false)
     phoenix_heex = Map.get(extension, :phoenix_heex, false)
+    subscript = Map.get(extension, :subscript, false)
+    superscript = Map.get(extension, :superscript, false)
+    highlight = Map.get(extension, :highlight, false)
+    insert = Map.get(extension, :insert, false)
+    spoiler = Map.get(extension, :spoiler, false)
+
+    skip =
+      if(strikethrough or subscript, do: ~c"~", else: []) ++
+        if(highlight, do: ~c"=", else: []) ++
+        if(insert, do: ~c"+", else: [])
 
     special =
       ~c"\n_*\"`\\&<[]!" ++
+        skip ++
         if(smart, do: ~c"'.->", else: []) ++
-        if(strikethrough, do: ~c"~", else: []) ++
+        if(superscript, do: ~c"^", else: []) ++
+        if(spoiler, do: ~c"|", else: []) ++
         if(shortcodes, do: ~c":", else: []) ++
         if(phoenix_heex, do: ~c"{", else: [])
 
@@ -152,6 +182,14 @@ defmodule MDExPure.Parser.Inlines do
       link_attributes: Map.get(extension, :link_attributes, false),
       smart: smart,
       strikethrough: strikethrough,
+      subscript: subscript,
+      superscript: superscript,
+      highlight: highlight,
+      insert: insert,
+      spoiler: spoiler,
+      underline: Map.get(extension, :underline, false),
+      cjk_friendly_emphasis: Map.get(extension, :cjk_friendly_emphasis, false),
+      skip: skip,
       autolink: autolink,
       relaxed_autolinks: Map.get(parse, :relaxed_autolinks, false),
       relaxed_tasklist_matching: Map.get(parse, :relaxed_tasklist_matching, false),
@@ -186,6 +224,14 @@ defmodule MDExPure.Parser.Inlines do
       crlf_lines: crlf_lines,
       special: options.special,
       strikethrough: options.strikethrough,
+      subscript: options.subscript,
+      superscript: options.superscript,
+      highlight: options.highlight,
+      insert: options.insert,
+      spoiler: options.spoiler,
+      underline: options.underline,
+      cjk_friendly_emphasis: options.cjk_friendly_emphasis,
+      skip: options.skip,
       autolink: options.autolink,
       shortcodes: options.shortcodes,
       phoenix_heex: options.phoenix_heex,
@@ -206,7 +252,7 @@ defmodule MDExPure.Parser.Inlines do
     tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
 
     post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), List.to_tuple(Map.get(block, :escaped_pipes, []))}
-    {process_emphasis(flatten(tokens, []), post, task), subject.refmap}
+    {process_emphasis(flatten(tokens, []), post, task, subject), subject.refmap}
   end
 
   defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
@@ -229,7 +275,11 @@ defmodule MDExPure.Parser.Inlines do
         ?< -> handle_pointy_brace(subject, pos, tokens)
         byte when byte == ?* or byte == ?_ -> handle_delim(subject, pos, tokens, byte)
         byte when smart and (byte == ?" or byte == ?') -> handle_quote(subject, pos, tokens, byte)
-        ?~ when subject.strikethrough -> handle_delim(subject, pos, tokens, ?~)
+        ?~ when subject.strikethrough or subject.subscript -> handle_delim(subject, pos, tokens, ?~)
+        ?= when subject.highlight -> handle_delim(subject, pos, tokens, ?=)
+        ?+ when subject.insert -> handle_delim(subject, pos, tokens, ?+)
+        ?^ when subject.superscript -> handle_delim(subject, pos, tokens, ?^)
+        ?| when subject.spoiler -> handle_delim(subject, pos, tokens, ?|)
         ?{ when subject.phoenix_heex -> handle_heex_inline(subject, pos, tokens, &handle_byte/3)
         ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "", &handle_shortcodes_colon/3)
         ?: when subject.shortcodes -> handle_shortcodes_colon(subject, pos, tokens)
@@ -512,11 +562,17 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   defp handle_delim(%{input: input} = subject, startpos, tokens, byte) do
-    {pos, can_open, can_close} = scan_delims(subject, startpos, byte)
+    {subject, pos, can_open, can_close} = scan_delims(subject, startpos, byte)
 
-    # A run of more than two "~" is text.
+    valid_length =
+      cond do
+        byte == ?~ and subject.strikethrough -> pos - startpos <= 2
+        byte == ?= or byte == ?+ -> pos - startpos == 2
+        true -> true
+      end
+
     token =
-      if (can_open or can_close) and (byte != ?~ or pos - startpos <= 2),
+      if (can_open or can_close) and valid_length,
         do: {:delim, startpos, pos, byte, can_open, can_close, subject.line, subject.column_offset + subject.line_offset},
         else: {:text, sourcepos(subject, startpos, pos - 1), binary_part(input, startpos, pos - startpos)}
 
@@ -528,7 +584,7 @@ defmodule MDExPure.Parser.Inlines do
   # A `"` or `'` with `parse: [smart: true]`: a delimiter run of one, which
   # `process_emphasis/1` pairs with another, or text.
   defp handle_quote(subject, startpos, tokens, byte) do
-    {pos, can_open, can_close} = scan_delims(subject, startpos, byte)
+    {subject, pos, can_open, can_close} = scan_delims(subject, startpos, byte)
 
     token =
       if can_open or can_close,
@@ -601,7 +657,10 @@ defmodule MDExPure.Parser.Inlines do
   # the quotes that can still open, innermost first, and in `:left` the ones
   # that a closing quote was paired with. A quote that can open is a
   # `{:quote, position, sourcepos, byte, can_close}` token until `to_nodes/2`.
-  defp process_emphasis(tokens, post, task), do: process_emphasis(tokens, [], [], %{}, %{?" => [], ?' => [], left: %{}, post: post, task: task})
+  defp process_emphasis(tokens, post, task, %{strikethrough: strikethrough, subscript: subscript, underline: underline}) do
+    quotes = %{?" => [], ?' => [], left: %{}, post: post, task: task, strikethrough: strikethrough, subscript: subscript, underline: underline}
+    process_emphasis(tokens, [], [], %{}, quotes)
+  end
 
   defp process_emphasis([{:delim, start, stop, byte, can_open, can_close, line, base} | rest], stack, bottom, openers_bottom, quotes)
        when byte == ?" or byte == ?' do
@@ -668,7 +727,7 @@ defmodule MDExPure.Parser.Inlines do
        between, stack} ->
         # `insert_emph`: the delimiters between the two are text inside the new node.
         tokens = Enum.reduce(between, tokens, fn {delimiter, tokens}, inside -> tokens ++ [delimiter_text(delimiter) | inside] end)
-        use_delims = if count >= 2 and opener_count >= 2, do: 2, else: 1
+        use_delims = if byte != ?^ and count >= 2 and opener_count >= 2, do: 2, else: 1
         # A quote opened after the opener cannot be closed after the closer.
         opener_position = elem(opener, 1)
         quotes = %{quotes | ?" => drop_after(Map.fetch!(quotes, ?"), opener_position), ?' => drop_after(Map.fetch!(quotes, ?'), opener_position)}
@@ -699,10 +758,20 @@ defmodule MDExPure.Parser.Inlines do
 
     emph =
       cond do
-        byte == ?~ -> {:node, %Strikethrough{nodes: nodes, sourcepos: sourcepos}}
-        use_delims == 1 -> {:node, %Emph{nodes: nodes, sourcepos: sourcepos}}
-        true -> {:node, %Strong{nodes: nodes, sourcepos: sourcepos}}
+        byte == ?~ and quotes.subscript and use_delims == 1 -> %Subscript{nodes: nodes, sourcepos: sourcepos}
+        byte == ?~ and quotes.strikethrough -> %Strikethrough{nodes: nodes, sourcepos: sourcepos}
+        byte == ?~ -> %EscapedTag{literal: :binary.copy("~", use_delims), nodes: nodes, sourcepos: sourcepos}
+        byte == ?^ -> %Superscript{nodes: nodes, sourcepos: sourcepos}
+        byte == ?= -> %Highlight{nodes: nodes, sourcepos: sourcepos}
+        byte == ?+ -> %Insert{nodes: nodes, sourcepos: sourcepos}
+        byte == ?| and use_delims == 2 -> %SpoileredText{nodes: nodes, sourcepos: sourcepos}
+        byte == ?| -> %EscapedTag{literal: "|", nodes: nodes, sourcepos: sourcepos}
+        byte == ?_ and quotes.underline and use_delims == 2 -> %Underline{nodes: nodes, sourcepos: sourcepos}
+        use_delims == 1 -> %Emph{nodes: nodes, sourcepos: sourcepos}
+        true -> %Strong{nodes: nodes, sourcepos: sourcepos}
       end
+
+    emph = {:node, emph}
 
     {stack, bottom} =
       if opener_count == 0 do
@@ -734,7 +803,9 @@ defmodule MDExPure.Parser.Inlines do
     # Every entry can open. When one of the two runs can both open and close,
     # their lengths must not add up to a multiple of 3 unless both are one
     # (rules 9 and 10 of https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis).
-    odd_match = (can_open or opener_can_close) and rem(opener_length + length, 3) == 0 and not (rem(opener_length, 3) == 0 and rem(length, 3) == 0)
+    odd_match =
+      byte != ?| and (can_open or opener_can_close) and rem(opener_length + length, 3) == 0 and
+        not (rem(opener_length, 3) == 0 and rem(length, 3) == 0)
 
     if opener_byte == byte and not odd_match,
       do: {entry, between, stack},
@@ -1011,7 +1082,7 @@ defmodule MDExPure.Parser.Inlines do
          pos
        ) do
     {:text, %{start: start}, _literal} = opener
-    nodes = process_emphasis(flatten(tokens, []), nil, nil)
+    nodes = process_emphasis(flatten(tokens, []), nil, nil, subject)
     # From the opening bracket to the last byte of the destination or label.
     sourcepos = %Sourcepos{start: start, end: {subject.line, pos + subject.column_offset + subject.line_offset}}
 
@@ -1130,15 +1201,22 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak's `get_before_char`. Without the extensions that skip their own
-  # delimiters, it is the character that ends at `pos`.
-  defp get_before_char(_input, 0), do: ?\n
+  defp get_before_char(_input, 0, _skip, walk), do: {?\n, nil, walk}
 
-  defp get_before_char(input, pos) do
+  defp get_before_char(input, pos, [], walk) do
     case :binary.at(input, pos - 1) do
-      byte when byte < 0x80 -> read_char(byte)
-      _ -> char_at(input, char_start(input, pos - 1))
+      byte when byte < 0x80 ->
+        {read_char(byte), pos - 1, walk}
+
+      _ ->
+        start = char_start(input, pos - 1)
+        {char_at(input, start), start, walk}
     end
+  end
+
+  defp get_before_char(input, pos, skip, walk) do
+    start = skip_back(input, pos - 1, skip, walk)
+    if :binary.at(input, start) in skip, do: {?\n, nil, {pos, start}}, else: {char_at(input, start), start, {pos, start}}
   end
 
   defp char_start(input, pos) when pos > 0 do
@@ -1147,46 +1225,32 @@ defmodule MDExPure.Parser.Inlines do
 
   defp char_start(_input, 0), do: 0
 
-  defp get_after_char(_input, len, pos) when pos >= len, do: ?\n
-  defp get_after_char(input, _len, pos), do: char_at(input, pos)
+  defp skip_back(_input, pos, _skip, {walked_pos, start}) when pos + 1 == walked_pos, do: start
+  defp skip_back(_input, 0, _skip, _walk), do: 0
 
-  # With the strikethrough extension, comrak's `ByteTables.skip` holds "~":
-  # the characters around a delimiter run are the ones around the "~" next to
-  # it, and a line ending when there is nothing but "~" up to the end.
-  #
-  # comrak remembers the last walk in `before_char_walk` and `after_char_walk`.
-  # With one byte to skip, a walk is over a single run of it and needs no memory.
-  defp get_before_char_skipping(_input, 0), do: ?\n
-
-  defp get_before_char_skipping(input, pos) do
-    start = skip_back(input, pos - 1)
-
-    case input do
-      <<_::binary-size(start), ?~, _::binary>> -> ?\n
-      _ -> char_at(input, start)
-    end
+  defp skip_back(input, pos, skip, walk) do
+    byte = :binary.at(input, pos)
+    if byte >>> 6 == 2 or byte in skip, do: skip_back(input, pos - 1, skip, walk), else: pos
   end
 
-  # Back over "~" and over the bytes of a character that are not its first.
-  defp skip_back(_input, 0), do: 0
+  defp get_after_char(_input, len, pos, _skip, walk) when pos >= len, do: {?\n, walk}
+  defp get_after_char(input, _len, pos, [], walk), do: {char_at(input, pos), walk}
 
-  defp skip_back(input, pos) do
-    case :binary.at(input, pos) do
-      byte when byte >>> 6 == 2 or byte == ?~ -> skip_back(input, pos - 1)
-      _ -> pos
-    end
+  defp get_after_char(input, len, pos, skip, walk) do
+    {stop, walk} =
+      case walk do
+        {walked_pos, stop} when pos >= walked_pos and pos <= stop -> {stop, walk}
+        _ -> with stop <- skip_forward(input, pos, len - 1, skip), do: {stop, {pos, stop}}
+      end
+
+    if :binary.at(input, stop) in skip, do: {?\n, walk}, else: {char_at(input, stop), walk}
   end
 
-  defp get_after_char_skipping(_input, len, pos) when pos >= len, do: ?\n
-
-  defp get_after_char_skipping(input, len, pos) do
-    pos = min(take_while(input, pos, ?~), len - 1)
-
-    case input do
-      <<_::binary-size(pos), ?~, _::binary>> -> ?\n
-      _ -> char_at(input, pos)
-    end
+  defp skip_forward(input, pos, last, skip) when pos < last do
+    if :binary.at(input, pos) in skip, do: skip_forward(input, pos + 1, last, skip), else: pos
   end
+
+  defp skip_forward(_input, pos, _last, _skip), do: pos
 
   defp char_at(input, pos) do
     case input do
@@ -1200,30 +1264,57 @@ defmodule MDExPure.Parser.Inlines do
   defp read_char(char), do: char
 
   # The offset after the run of `byte` that starts at `pos`, and whether the run can open and close emphasis.
-  defp scan_delims(%{input: input, len: len, strikethrough: skip_tildes}, pos, byte) do
-    before_char = if skip_tildes, do: get_before_char_skipping(input, pos), else: get_before_char(input, pos)
-    # Quotes are read one at a time.
-    pos = if byte == ?" or byte == ?', do: pos + 1, else: take_while(input, pos, byte)
-    after_char = if skip_tildes, do: get_after_char_skipping(input, len, pos), else: get_after_char(input, len, pos)
+  defp scan_delims(%{input: input, len: len, skip: skip} = subject, startpos, byte) do
+    {before_char, before_pos, before_char_walk} = get_before_char(input, startpos, skip, subject.before_char_walk)
+    pos = if byte == ?" or byte == ?', do: startpos + 1, else: take_while(input, startpos, byte)
+    {after_char, after_char_walk} = get_after_char(input, len, pos, skip, subject.after_char_walk)
+    subject = if skip == [], do: subject, else: %{subject | before_char_walk: before_char_walk, after_char_walk: after_char_walk}
 
     before_whitespace = is_whitespace(before_char)
     after_whitespace = is_whitespace(after_char)
     before_punctuation = cmark_punctuation?(before_char)
     after_punctuation = cmark_punctuation?(after_char)
+    ignore_punctuation = byte == ?^ or (byte == ?~ and subject.subscript and pos - startpos == 1)
 
-    left_flanking = not after_whitespace and (not after_punctuation or before_whitespace or before_punctuation)
-    right_flanking = not before_whitespace and (not before_punctuation or after_whitespace or after_punctuation)
+    {subject, left_before, right_before, opens_inside_word} =
+      if subject.cjk_friendly_emphasis,
+        do: cjk_flanking(subject, before_char, before_pos, before_punctuation, after_char),
+        else: {subject, before_punctuation, before_punctuation, before_punctuation}
+
+    left_flanking = not after_whitespace and (ignore_punctuation or not after_punctuation or before_whitespace or left_before)
+    right_flanking = not before_whitespace and (ignore_punctuation or not right_before or after_whitespace or after_punctuation)
 
     cond do
+      byte == ?| and pos - startpos >= 2 ->
+        {subject, pos, true, true}
+
       byte == ?_ ->
-        {pos, left_flanking and (not right_flanking or before_punctuation), right_flanking and (not left_flanking or after_punctuation)}
+        {subject, pos, left_flanking and (not right_flanking or opens_inside_word), right_flanking and (not left_flanking or after_punctuation)}
 
       byte == ?" or byte == ?' ->
         can_open = left_flanking and (not right_flanking or before_char == ?( or before_char == ?[) and before_char != ?] and before_char != ?)
-        {pos, can_open, right_flanking}
+        {subject, pos, can_open, right_flanking}
 
       true ->
-        {pos, left_flanking, right_flanking}
+        {subject, pos, left_flanking, right_flanking}
+    end
+  end
+
+  defp cjk_flanking(subject, before_char, before_pos, before_punctuation, after_char) do
+    after_cjk = Cjk.cjk?(after_char)
+
+    if Cjk.non_emoji_general_purpose_vs?(before_char) do
+      {two_before_char, _pos, walk} = get_before_char(subject.input, before_pos, subject.skip, subject.two_before_char_walk)
+      subject = if subject.skip == [], do: subject, else: %{subject | two_before_char_walk: walk}
+      two_before_cjk = Cjk.cjk?(two_before_char)
+      two_before_punctuation = cmark_punctuation?(two_before_char)
+      ambiguous = Cjk.ambiguous_punctuation_candidate?(two_before_char) and before_char == 0xFE01
+
+      {subject, after_cjk or two_before_cjk or two_before_punctuation or ambiguous,
+       not after_cjk and not two_before_cjk and two_before_punctuation and not ambiguous, two_before_punctuation}
+    else
+      {subject, after_cjk or Cjk.cjk_or_ideographic_vs?(before_char) or before_punctuation,
+       not after_cjk and not Cjk.cjk?(before_char) and before_punctuation, before_punctuation}
     end
   end
 

@@ -11,9 +11,6 @@ defmodule MDExPure.Parser.Table do
   # The inline phase then computes source positions on content that is shorter
   # than the source. `escaped_pipe_positions/4` records where the pipes are in
   # that content and `restore/2` moves the positions back once the inlines exist.
-  #
-  # `extension: [spoiler: true]` reads cells with another rule
-  # (`table_cell_spoiler`), which is not ported.
 
   alias MDExPure.Scanners
   alias MDExPure.Sourcepos
@@ -34,13 +31,15 @@ defmodule MDExPure.Parser.Table do
   `start_offset` and its content), `content` (without the backslash of `\\|`
   and without trailing spaces) and `escaped_pipes` (the offsets in `content`
   of the pipes that had a backslash).
+
+  With `spoiler`, which is `extension: [spoiler: true]`, a `||` does not end a cell.
   """
-  def row(string) do
-    row(string, byte_size(string), Scanners.table_cell_end(string) || 0, 0, 0, [], 0)
+  def row(string, spoiler) do
+    row(string, byte_size(string), Scanners.table_cell_end(string) || 0, 0, 0, [], {0, spoiler})
   end
 
-  defp row(string, len, offset, paragraph_offset, row_start, cells, count) when offset < len do
-    cell_matched = Scanners.table_cell(rest(string, offset)) || 0
+  defp row(string, len, offset, paragraph_offset, row_start, cells, {count, spoiler}) when offset < len do
+    cell_matched = Scanners.table_cell(rest(string, offset), spoiler) || 0
     pipe_matched = Scanners.table_cell_end(rest(string, offset + cell_matched)) || 0
 
     cond do
@@ -49,10 +48,10 @@ defmodule MDExPure.Parser.Table do
 
       cell_matched > 0 or pipe_matched > 0 ->
         cell = cell(string, offset, cell_matched, row_start)
-        after_cell(string, len, offset + cell_matched + pipe_matched, pipe_matched, paragraph_offset, row_start, [cell | cells], count + 1)
+        after_cell(string, len, offset + cell_matched + pipe_matched, pipe_matched, paragraph_offset, row_start, [cell | cells], {count + 1, spoiler})
 
       true ->
-        after_cell(string, len, offset, pipe_matched, paragraph_offset, row_start, cells, count)
+        after_cell(string, len, offset, pipe_matched, paragraph_offset, row_start, cells, {count, spoiler})
     end
   end
 
@@ -77,7 +76,7 @@ defmodule MDExPure.Parser.Table do
 
       true ->
         row_start = skip_spaces_and_tabs(string, offset)
-        row(string, len, row_start + (Scanners.table_cell_end(rest(string, row_start)) || 0), offset, row_start, [], 0)
+        row(string, len, row_start + (Scanners.table_cell_end(rest(string, row_start)) || 0), offset, row_start, [], {0, elem(count, 1)})
     end
   end
 

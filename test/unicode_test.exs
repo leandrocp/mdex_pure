@@ -24,6 +24,20 @@ defmodule MDExPure.UnicodeTest do
     assert differing_next_to_delimiter_run(codepoints()) == []
   end
 
+  test "CJK characters next to a delimiter run, around every range comrak's `is_cjk` has" do
+    spans =
+      [0x10F0..0x33FF, 0xA480..0xA4D0, 0xA950..0xA990, 0xABF0..0xAC10, 0xD790..0xD7FF, 0xF8F0..0xFFFD, 0x16FD0..0x1B310] ++
+        [0x1D2F0..0x1D380, 0x1F1A0..0x1F270, 0x1F7D0..0x1F7E0, 0x1FFF0..0x20010, 0x3FFF0..0x40010, 0xE00F0..0xE0200]
+
+    assert differing_next_to_cjk_delimiter_run(Enum.concat(spans)) == []
+  end
+
+  @tag :exhaustive
+  @tag timeout: 300_000
+  test "CJK characters next to a delimiter run, for every code point from U+0080" do
+    assert differing_next_to_cjk_delimiter_run(codepoints()) == []
+  end
+
   test "case folding of link labels, for every folding of priv/unicode/case_folding.txt" do
     assert map_size(case_folding()) > 1_000
     assert differing_labels(Map.keys(case_folding())) == []
@@ -105,12 +119,27 @@ defmodule MDExPure.UnicodeTest do
     |> Enum.flat_map(fn {:ok, codepoints} -> codepoints end)
   end
 
+  # With `cjk_friendly_emphasis`, in "**a.**X" the last "**" closes strong when X is a CJK character,
+  # and in "X**.a**" the first "**" opens it when X is one or an ideographic variation selector.
+  # "é", "." and "\u2018" before a variation selector X are the character two before the run.
+  defp differing_next_to_cjk_delimiter_run(codepoints) do
+    markdown = fn codepoint ->
+      character = <<codepoint::utf8>>
+      "**a.**#{character}\n\n#{character}**.a**\n\né#{character}**.a**\n\n.#{character}**.a**\n\n**a.#{character}**b\n\n**a\u2018#{character}**b\n\n"
+    end
+
+    codepoints
+    |> Enum.chunk_every(8_192)
+    |> Task.async_stream(&differing(&1, markdown, extension: [cjk_friendly_emphasis: true]), timeout: 120_000)
+    |> Enum.flat_map(fn {:ok, codepoints} -> codepoints end)
+  end
+
   # The items whose Markdown mdex_pure and mdex_native render differently.
-  defp differing(items, markdown) do
+  defp differing(items, markdown, options \\ []) do
     document = Enum.map_join(items, markdown)
 
-    if MDExPure.markdown_to_html(document, []) == MDExNative.Comrak.markdown_to_html(document, []),
+    if MDExPure.markdown_to_html(document, options) == MDExNative.Comrak.markdown_to_html(document, options),
       do: [],
-      else: Enum.filter(items, &(MDExPure.markdown_to_html(markdown.(&1), []) != MDExNative.Comrak.markdown_to_html(markdown.(&1), [])))
+      else: Enum.filter(items, &(MDExPure.markdown_to_html(markdown.(&1), options) != MDExNative.Comrak.markdown_to_html(markdown.(&1), options)))
   end
 end

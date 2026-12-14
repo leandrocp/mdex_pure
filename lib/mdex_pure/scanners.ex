@@ -498,7 +498,32 @@ defmodule MDExPure.Scanners do
   @doc """
   The length of a table cell that is not empty, up to the `|` or the line ending after it.
   """
-  def table_cell(s), do: matched(scan_table_cell(s))
+  @spec table_cell(binary(), boolean()) :: pos_integer() | nil
+  def table_cell(s, false), do: matched(scan_table_cell(s))
+
+  def table_cell(s, true) do
+    case spoiler_cell(s, 0, true, false, 0) do
+      0 -> if match?(<<?\\, _::binary>>, s), do: 1
+      matched -> if match?(<<_::binary-size(matched), ?\\, _::binary>>, s), do: matched + 1, else: matched
+    end
+  end
+
+  defp spoiler_cell(_s, _pos, false, false, matched), do: matched
+
+  defp spoiler_cell(<<byte, rest::binary>>, pos, here, next, matched) do
+    pair =
+      here and
+        case {byte, rest} do
+          {?\\, <<following, _::binary>>} -> following != ?\r and following != ?\n
+          {first, <<second, _::binary>>} -> (first == ?| or first == ?') and (second == ?| or second == ?')
+          _ -> false
+        end
+
+    single = here and byte != ?| and byte != ?\r and byte != ?\n and byte != ?\\
+    spoiler_cell(rest, pos + 1, next or single, pair, if(here, do: pos, else: matched))
+  end
+
+  defp spoiler_cell(<<>>, pos, here, _next, matched), do: if(here, do: pos, else: matched)
 
   # [|] table_spacechar*
   defparsecp(:scan_table_cell_end, ignore(ascii_char([?|]) |> repeat(table_spacechar)))

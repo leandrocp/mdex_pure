@@ -292,6 +292,19 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDExPure.Strikethrough) |> write("</del>")
   end
 
+  defp format_node(%MDExPure.Highlight{} = node, out, context, _env), do: format_span(node, out, context, "<mark", ">", "</mark>")
+  defp format_node(%MDExPure.Insert{} = node, out, context, _env), do: format_span(node, out, context, "<ins", ">", "</ins>")
+  defp format_node(%MDExPure.Subscript{} = node, out, context, _env), do: format_span(node, out, context, "<sub", ">", "</sub>")
+  defp format_node(%MDExPure.Superscript{} = node, out, context, _env), do: format_span(node, out, context, "<sup", ">", "</sup>")
+  defp format_node(%MDExPure.Underline{} = node, out, context, _env), do: format_span(node, out, context, "<u", ">", "</u>")
+
+  defp format_node(%MDExPure.SpoileredText{} = node, out, context, _env),
+    do: format_span(node, out, context, "<span", " class=\"spoiler\">", "</span>")
+
+  defp format_node(%MDExPure.EscapedTag{literal: literal} = node, out, context, _env) do
+    node.nodes |> render_nodes(write(out, literal), context, false, MDExPure.EscapedTag) |> write(literal)
+  end
+
   # With `gfm_quirks`, a strong directly inside a strong writes no tags.
   defp format_node(%MDExPure.Strong{} = node, out, %{gfm_quirks: true} = context, %{parent: MDExPure.Strong}) do
     render_nodes(node.nodes, out, context, false, MDExPure.Strong)
@@ -374,9 +387,15 @@ defmodule MDExPure.Html do
   defp render_alignment(:center), do: " align=\"center\""
   defp render_alignment(:none), do: []
 
+  defp format_span(%module{} = node, out, context, open, open_end, close) do
+    out = out |> write(open) |> render_sourcepos(node, context) |> write(open_end)
+    node.nodes |> render_nodes(out, context, false, module) |> write(close)
+  end
+
   # The text of an image's description, which becomes its `alt`.
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
+      %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out -> nodes |> plain(escape(out, literal)) |> escape(literal)
       %module{literal: literal}, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline] -> escape(out, literal)
       %module{}, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] -> write(out, " ")
       %MDExPure.ShortCode{emoji: emoji}, out -> escape(out, emoji)
@@ -544,6 +563,7 @@ defmodule MDExPure.Html do
   defp collect_text(%MDExPure.Text{literal: literal}, text), do: [text | literal]
   defp collect_text(%MDExPure.Code{literal: literal}, text), do: [text | literal]
   defp collect_text(%module{}, text) when module in [MDExPure.SoftBreak, MDExPure.LineBreak], do: [text | " "]
+  defp collect_text(%MDExPure.EscapedTag{literal: literal, nodes: nodes}, text), do: [collect_text(nodes, [text | literal]) | literal]
   defp collect_text(%{nodes: nodes}, text), do: collect_text(nodes, text)
   defp collect_text(_node, text), do: text
 

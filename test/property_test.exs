@@ -189,7 +189,8 @@ defmodule MDExPure.PropertyTest do
 
   # The extensions that are ported, each on in one document out of two.
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
-                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex]
+                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
+                [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -334,6 +335,31 @@ defmodule MDExPure.PropertyTest do
                       "> quote\n"
                     ] ++
                       ["===\n", "---\n", "<div>\n", "[r]: /u\n"]
+
+  @delimiter_runs ["~", "~", "~~", "~~", "~~~", "^", "^", "^^", "^^^", "=", "==", "==", "===", "====", "+", "++", "++", "+++", "|", "||", "||"] ++
+                    ["|||", "||||", "_", "__", "__", "___", "____", "*", "**", "***"]
+  @delimiter_texts ["a", "b", "c d", "é", "1", " ", " ", " ", "\n", ".", ",", "!", "(", ")", "\"", "'", "[", "]", "](/u)", "![", "`", "`x`", "\\"] ++
+                     ["\\~", "\\^", "\\|", "\\=", "\\+", "<b>", "&amp;", "好", "日本", "。", "「", "」", "\u2018", "\u201C", "\u201D", "\uFE00", "\uFE01"] ++
+                     ["\uFE0E", "\uFE0F", "\u{E0100}", "\u3000", "\u00A0", "한", "ｱ", "www.a.b", "a@b.cc", ":x:", "--", "..."]
+  @delimiter_starts ["", "", "", "> ", "- ", "# ", "| a | b |\n| - | - |\n| ", "x | y\n- | -\n", "a | b\n-|-\n| c ", "![", "["]
+  @delimiter_extensions [:strikethrough, :subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis]
+
+  property "delimiter runs of the inline extensions" do
+    text = list_of(frequency([{2, member_of(@delimiter_runs)}, {3, member_of(@delimiter_texts)}]), min_length: 1, max_length: 24)
+
+    check all(
+            start <- member_of(@delimiter_starts),
+            first <- text,
+            ending <- one_of([member_of(["", "\n", "](/u)\n"]), map(text, &[" |\n| ", &1, " |\n"])]),
+            enabled <-
+              fixed_list(for key <- @delimiter_extensions, do: tuple({constant(key), frequency([{1, constant(false)}, {3, constant(true)}])})),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &Keyword.merge(&1, enabled))
+      assert_same_as_reference(IO.iodata_to_binary([start, first, ending]), options)
+    end
+  end
 
   property "HEEx templates" do
     opening =

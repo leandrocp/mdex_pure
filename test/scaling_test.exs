@@ -63,6 +63,15 @@ defmodule MDExPure.ScalingTest do
     :attribute_unclosed_quotes,
     :attribute_code_spans,
     :attribute_fence_lines,
+    :delimiter_spoiler_openers,
+    :delimiter_spoiler_runs,
+    :delimiter_superscript_openers,
+    :delimiter_subscript_mismatches,
+    :delimiter_highlight_and_insert_openers,
+    :delimiter_mixed_closers_without_openers,
+    :delimiter_skipped_run,
+    :delimiter_spoiler_table_cells,
+    :delimiter_cjk_variation_selectors,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -119,6 +128,7 @@ defmodule MDExPure.ScalingTest do
   @heading_id_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heading_ids_"))
   @attribute_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "attribute_"))
   @heex_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heex_"))
+  @delimiter_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "delimiter_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -167,6 +177,11 @@ defmodule MDExPure.ScalingTest do
     ]
   end
 
+  defp options(input) when input in @delimiter_inputs do
+    extension = [:strikethrough, :subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :table]
+    [extension: for(key <- extension, do: {key, true}), render: [sourcepos: true]]
+  end
+
   defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
@@ -186,6 +201,15 @@ defmodule MDExPure.ScalingTest do
   defp input(:attribute_unclosed_quotes, n), do: String.duplicate("`c`{a=\" ", n) <> "\n"
   defp input(:attribute_code_spans, n), do: String.duplicate("`c`{#i .k a=b} [l](/u){.m} ", n) <> "\n"
   defp input(:attribute_fence_lines, n), do: String.duplicate("``` rs {#c .d}\nx\n```\n", n)
+  defp input(:delimiter_spoiler_openers, n), do: String.duplicate("||a ", n) <> "\n"
+  defp input(:delimiter_spoiler_runs, n), do: String.duplicate("a|||", n) <> "\n"
+  defp input(:delimiter_superscript_openers, n), do: String.duplicate("^a ^^b ", n) <> "\n"
+  defp input(:delimiter_subscript_mismatches, n), do: String.duplicate("~a~~ ~~b~ ", n) <> "\n"
+  defp input(:delimiter_highlight_and_insert_openers, n), do: String.duplicate("==a ++b ", n) <> "\n"
+  defp input(:delimiter_mixed_closers_without_openers, n), do: String.duplicate("a== b++ c|| d^ e~ f__ ", n) <> "\n"
+  defp input(:delimiter_skipped_run, n), do: "a" <> String.duplicate("~=+", n) <> "*b*" <> String.duplicate("+=~", n) <> "\n"
+  defp input(:delimiter_spoiler_table_cells, n), do: "| a |\n| - |\n" <> String.duplicate("| ||b|c|| '|d' |\n", n)
+  defp input(:delimiter_cjk_variation_selectors, n), do: String.duplicate("好\uFE00**.a** \u2018\uFE01__.b__ ", n) <> "\n"
   defp input(:heex_open_braces, n), do: String.duplicate("{", n) <> "\n"
   defp input(:heex_unclosed_expressions, n), do: String.duplicate("a {b \"c ", n) <> "\n"
   defp input(:heex_unclosed_directives, n), do: String.duplicate("a <% b ", n) <> "\n"

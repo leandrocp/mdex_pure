@@ -236,7 +236,32 @@ defmodule MDExPure.DifferentialTest do
     {"&amp;rbrace;\n", []},
     {"[r]: /u\n---\n| a | b |\n| - | - |\n\n> x\n>\n> [s]: /v\n> [t]: /w\n> ===\n> c|d\n> -|-\n\n- [u]: /x\n  ---\n  e\n  f|g\n  -|-\n",
      extension: [table: true], parse: [leave_link_reference_definitions: true], render: [sourcepos: true]},
-    {"&amp;lbrace;\n", []}
+    {"&amp;lbrace;\n", []},
+    {"**a\u2018\uFE00**b **a\u2018\uFE01**b **a\u201D\uFE0E**b __a\u201C\uFE00__b\n", extension: [cjk_friendly_emphasis: true]},
+    {"**a\u2019\uFE01**b **a\u201C\uFE01**b **a\u201D\uFE01**b **a\u201A\uFE01**b\n", extension: [cjk_friendly_emphasis: true]},
+    {"**a.*~~", extension: [strikethrough: true]},
+    {"**a.*==\n\n**b.*++\n\n~~**c.*", extension: [highlight: true, insert: true, strikethrough: true]},
+    {"|a| ||b|| |||c||| ||||d|||| ||e| |f|| x||y||z ||g\nh||\n", extension: [spoiler: true], render: [sourcepos: true]},
+    {"![|a| ||b|| ~c~ ~~d~~](/u)\n", extension: [spoiler: true, subscript: true]},
+    {"~a~ ~~b~~ ~~~c~~~ ~~d~ ~e~~ H~2~O a~b c~ ~.x~\n", extension: [subscript: true], render: [sourcepos: true]},
+    {"~a~ ~~b~~ ~~~c~~~ ~~d~ ~e~~ H~2~O ~.x~\n", extension: [subscript: true, strikethrough: true], render: [sourcepos: true]},
+    {"~a~ ~~b~~ ~~~c~~~\n", extension: [strikethrough: true]},
+    {"x^2^ ^^a^^ ^^^b^^^ ^c ^d^^ ^.e^ f^(g)^\n", extension: [superscript: true], render: [sourcepos: true]},
+    {"=a= ==b== ===c=== ====d==== ==e=f== x==y==z == g ==\n", extension: [highlight: true], render: [sourcepos: true]},
+    {"+a+ ++b++ +++c+++ ++++d++++ ++e+f++ x++y++z\n- ++i++\n", extension: [insert: true], render: [sourcepos: true]},
+    {"_a_ __b__ ___c___ ____d____ **e** __f_g__\n", extension: [underline: true], render: [sourcepos: true]},
+    {"==a~~b==c~~ ++d==e++f== ~~g++h~~i++ *==j*==\n", extension: [highlight: true, insert: true, strikethrough: true]},
+    {"a~~==b==~~c d==~x~==e ++~~f~~++\n", extension: [highlight: true, insert: true, strikethrough: true, subscript: true]},
+    {"| a | b |\n| - | - |\n| ||c|d|| | e'|f | g||\n| '' | |' | '|h |\n| x\\||y|| |\n",
+     extension: [table: true, spoiler: true], render: [sourcepos: true]},
+    {"| a | b |\n| - | - |\n| ||c|d|| | e'|f | g||\n| '' | |' | '|h |\n", extension: [table: true]},
+    {"a||\n-|-\nb|||c\n", extension: [table: true, spoiler: true]},
+    {"これは**「強調」**です。**[製品](/u)**と*日本語*の__下線__\n\n**a.**好 好**.a** a**.b** **「x」**y\n", extension: [cjk_friendly_emphasis: true]},
+    {"これは**「強調」**です。**[製品](/u)**と\n\n**a.**好 好**.a** **「x」**y\n", []},
+    {"\u2018\uFE01**.a** \u201C\uFE01__.b__ \u2018\uFE00**.c** 好\uFE00**.d** .\uFE01**.e** \uFE01**.f** a\uFE0E_.g_ .\uFE0E_h_ \uFE0F**.i**\n",
+     extension: [cjk_friendly_emphasis: true]},
+    {"**a.\u2018\uFE01**b **c.\uFE01**d **e.好\uFE00**f **g\u{E0100}**h 好\u{E0100}**.i** __j.\u201D\uFE01__k\n",
+     extension: [cjk_friendly_emphasis: true]}
   ]
 
   test "documents and HTML of hand-written documents" do

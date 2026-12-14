@@ -54,6 +54,7 @@ defmodule MDExPure.Parser.Blocks do
       curline_end_col: 0,
       marker_run: nil,
       phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
+      spoiler: Map.get(options.extension, :spoiler, false),
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
@@ -222,7 +223,7 @@ defmodule MDExPure.Parser.Blocks do
   # comrak splits the line into cells here (`table::matches`) and again in
   # `try_opening_row`. Nothing moves the offset in between, so the cells are kept.
   defp continues(p, %{type: :table}, _rest) do
-    row = Table.row(rest(p.line, p.first_nonspace))
+    row = Table.row(rest(p.line, p.first_nonspace), p.spoiler)
     {row != nil, %{p | table_row: row}}
   end
 
@@ -649,8 +650,8 @@ defmodule MDExPure.Parser.Blocks do
     if not Map.get(paragraph, :table_visited, false) and Scanners.table_start(line) do
       content = content(paragraph)
 
-      with %{cells: delimiter_cells} <- Table.row(line),
-           %{cells: header_cells} = header_row when length(header_cells) == length(delimiter_cells) <- Table.row(content) do
+      with %{cells: delimiter_cells} <- Table.row(line, p.spoiler),
+           %{cells: header_cells} = header_row when length(header_cells) == length(delimiter_cells) <- Table.row(content, p.spoiler) do
         {parent, paragraph} =
           if header_row.paragraph_offset > 0,
             do: try_inserting_table_header_paragraph(parent, paragraph, content, header_row),

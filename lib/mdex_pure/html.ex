@@ -12,7 +12,7 @@ defmodule MDExPure.Html do
 
   @href_safe ~c"-_.+!*(),#@?=;:/,+$~abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
   @filtered_tags ~w(title textarea style xmp iframe noembed noframes script plaintext)
-  @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails]
+  @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails, MDExPure.GridTableCell]
 
   @doc """
   Renders an `MDExPure.Document` to HTML.
@@ -31,6 +31,8 @@ defmodule MDExPure.Html do
       compact: Map.get(render, :compact_html, false),
       escaped_char_spans: Map.get(render, :escaped_char_spans, false),
       figure_with_caption: Map.get(render, :figure_with_caption, false),
+      grid_table_widths: Map.get(render, :grid_table_widths, false),
+      grid_table_width_unit: Map.get(render, :grid_table_width_unit, :percent),
       math_code: Map.get(options.extension, :math_code, false),
       relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false),
       tasklist_classes: Map.get(options.render, :tasklist_classes, false),
@@ -287,6 +289,15 @@ defmodule MDExPure.Html do
     out |> cr(context) |> write("</table>") |> lf(context)
   end
 
+  # comrak's src/html/grid_table.rs. A paragraph that is the only child of a
+  # cell is written without its tags.
+  defp format_node(%MDExPure.GridTable{nodes: rows, columns: columns} = node, out, context, _env) do
+    out = out |> cr(context) |> write("<table") |> render_sourcepos(node, context) |> write(">")
+    out = if context.grid_table_widths, do: render_colgroup(out, columns, context), else: out
+    alignments = columns |> Enum.map(& &1.alignment) |> List.to_tuple()
+    rows |> render_grid_table_rows(out, context, alignments, nil) |> cr(context) |> write("</table>") |> lf(context)
+  end
+
   # HTML renders nothing for a link reference definition.
   defp format_node(%MDExPure.LinkReferenceDefinition{}, out, _context, _env), do: out
   defp format_node(%MDExPure.FrontMatter{}, out, _context, _env), do: out
@@ -431,6 +442,61 @@ defmodule MDExPure.Html do
 
     out = out |> cr(context) |> write("</tr>")
     if header, do: out |> cr(context) |> write("</thead>"), else: out
+  end
+
+  defp render_colgroup(out, columns, context) do
+    total = columns |> Enum.map(& &1.width) |> Enum.sum()
+
+    columns
+    |> Enum.reduce(out |> lf(context) |> write("<colgroup>"), fn %{width: width}, out ->
+      width = if context.grid_table_width_unit == :ch, do: [Integer.to_string(width), "ch"], else: [percent(width, total), "%"]
+      out |> lf(context) |> write(["<col style=\"width:", width, "\" />"])
+    end)
+    |> lf(context)
+    |> write("</colgroup>")
+  end
+
+  # The share of `width` in `total` with two decimals, written as Rust writes an `f64`.
+  defp percent(_width, 0), do: "NaN"
+
+  defp percent(width, total) do
+    percent = round(width * 10000.0 / total) / 100.0
+    if percent == trunc(percent), do: Integer.to_string(trunc(percent)), else: Float.to_string(percent)
+  end
+
+  defp render_grid_table_rows([], out, _context, _alignments, _previous), do: out
+
+  defp render_grid_table_rows([%MDExPure.GridTableRow{section: section, nodes: cells} = row | rows], out, context, alignments, previous) do
+    {section_tag, tag} =
+      case section do
+        :head -> {"thead", "th"}
+        :body -> {"tbody", "td"}
+        :foot -> {"tfoot", "td"}
+      end
+
+    out = cr(out, context)
+    out = if previous == section, do: out, else: out |> write(["<", section_tag, ">"]) |> lf(context)
+    out = out |> write("<tr") |> render_sourcepos(row, context) |> write(">")
+
+    out =
+      Enum.reduce(cells, out, fn %MDExPure.GridTableCell{} = cell, out ->
+        alignment = if cell.column < tuple_size(alignments), do: elem(alignments, cell.column), else: :none
+        out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context)
+        out = if cell.colspan > 1, do: write(out, [" colspan=\"", Integer.to_string(cell.colspan), "\""]), else: out
+        out = if cell.rowspan > 1, do: write(out, [" rowspan=\"", Integer.to_string(cell.rowspan), "\""]), else: out
+        out = write(out, [render_alignment(alignment), ">"])
+        cell.nodes |> render_nodes(out, context, match?([_only], cell.nodes), MDExPure.GridTableCell) |> write(["</", tag, ">"])
+      end)
+
+    out = out |> cr(context) |> write("</tr>")
+
+    out =
+      case rows do
+        [%MDExPure.GridTableRow{section: ^section} | _] -> out
+        _ -> out |> cr(context) |> write(["</", section_tag, ">"])
+      end
+
+    render_grid_table_rows(rows, out, context, alignments, section)
   end
 
   defp render_alignment(:left), do: " align=\"left\""

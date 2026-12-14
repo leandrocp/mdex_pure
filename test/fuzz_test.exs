@@ -7,11 +7,11 @@ defmodule MDExPure.FuzzTest do
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
-                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes]
+                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths]
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code]
+                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -24,6 +24,8 @@ defmodule MDExPure.FuzzTest do
        front_matter_delimiter <- member_of([nil, "---"]),
        header_id_prefix <- member_of([nil, "", "fn-"]),
        seeds: [
+         {"+-----+-----+\n| a\\  | - b |\n| c   | - d |\n+:===:+=====+\n| +-+ | e   |\n| |f| +-----+\n| +-+ | g   |\n+-----+-----+\n\n> +---+\n> | h\ni\n",
+          @all, nil, nil, nil},
          {"$a$ $$b\nc$$ \\(d\\) \\[e\\] $`f`$ $1 $ g$2\n\n$$\nh\n\n i\n$$\n\n```math\nj\n```\n> $$\nk\n", @all, nil, nil, nil},
          {"T\n: a\n: b\n\n  c\n\nU\n\n~ d\n\n[r]: /u\n\nV\n: [r]\n- W\n  :\te\n", @all, nil, nil, nil},
          {"# h\n\n> - a *b* [l](/u 't')\n", @none, nil, nil, nil},

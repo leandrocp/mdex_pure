@@ -15,6 +15,7 @@ defmodule MDExPure.Parser.Blocks do
   alias MDExPure.Entity
   alias MDExPure.Parser.Attributes
   alias MDExPure.Parser.Footnotes
+  alias MDExPure.Parser.GridTable.Layout
   alias MDExPure.Parser.Inlines
   alias MDExPure.Parser.Math
   alias MDExPure.Parser.PhoenixHeex
@@ -28,6 +29,7 @@ defmodule MDExPure.Parser.Blocks do
   @max_ref_size_floor 100_000
   # comrak's `table::MAX_AUTOCOMPLETED_CELLS`.
   @max_autocompleted_cells_floor 500_000
+  @max_grid_table_depth 5
 
   @doc """
   Parses Markdown into an `MDExPure.Document`.
@@ -36,8 +38,17 @@ defmodule MDExPure.Parser.Blocks do
     {front_matter, start} = split_off_front_matter(md, options.extension[:front_matter_delimiter]) || {nil, 0}
     size = byte_size(md) - start
 
-    parser = %{
-      stack: [block(:document, {1, 1}, {1, 1})],
+    refmap = Inlines.new_refmap(max(size, @max_ref_size_floor))
+    parser = new_parser(options, block(:document, {1, 1}, {1, 1}), refmap, max(size, @max_autocompleted_cells_floor))
+
+    parser = if front_matter, do: handle_front_matter(parser, front_matter), else: parser
+    document = parser |> feed(md, start, byte_size(md)) |> finalize_document()
+    if option(parser, :parse, :sourcepos_chars), do: convert_sourcepos_columns_to_chars(document, md), else: document
+  end
+
+  defp new_parser(options, root, refmap, max_autocompleted_cells) do
+    %{
+      stack: [root],
       unmatched: 0,
       line: "",
       # Whether the line has a tab. Without one, every byte is one column.
@@ -54,30 +65,35 @@ defmodule MDExPure.Parser.Blocks do
       curline_len: 0,
       curline_end_col: 0,
       marker_run: nil,
-      phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
-      spoiler: Map.get(options.extension, :spoiler, false),
-      greentext: Map.get(options.extension, :greentext, false),
-      alerts: Map.get(options.extension, :alerts, false),
-      multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
-      description_lists: Map.get(options.extension, :description_lists, false),
-      math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
+      # One key for every extension: with more than 32 keys this map is a hash
+      # map, which made `parse_document` 15% slower on every document.
+      enabled: %{
+        phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
+        spoiler: Map.get(options.extension, :spoiler, false),
+        greentext: Map.get(options.extension, :greentext, false),
+        alerts: Map.get(options.extension, :alerts, false),
+        multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
+        description_lists: Map.get(options.extension, :description_lists, false),
+        math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
+        grid_table: Map.get(options.extension, :grid_table, false)
+      },
+      grid_table_suppressed: false,
+      grid_table_depth: 0,
+      # `{line, start, eol}` for every content line of a grid table cell.
+      cell_line_ends: [],
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
-      refmap: Inlines.new_refmap(max(size, @max_ref_size_floor)),
+      refmap: refmap,
       # The cells added to rows that are shorter than their header row.
       autocompleted_cells: 0,
-      max_autocompleted_cells: max(size, @max_autocompleted_cells_floor),
+      max_autocompleted_cells: max_autocompleted_cells,
       # The cells of the line, when an open table was asked whether the line continues it.
       table_row: nil,
       # The lines that end in "\r\n", as keys.
       crlf_lines: %{},
       options: options
     }
-
-    parser = if front_matter, do: handle_front_matter(parser, front_matter), else: parser
-    document = parser |> feed(md, start, byte_size(md)) |> finalize_document()
-    if option(parser, :parse, :sourcepos_chars), do: convert_sourcepos_columns_to_chars(document, md), else: document
   end
 
   defp block(type, start, end_, data \\ %{}) do
@@ -162,35 +178,19 @@ defmodule MDExPure.Parser.Blocks do
     p |> process_line(binary_part(md, ix, eol - ix)) |> feed(md, eol, size)
   end
 
-  defp process_line(p, line) do
+  # `column` is the column the line starts at, which is not 0 for a line of a
+  # grid table cell.
+  defp process_line(p, line, column \\ 0) do
     size = byte_size(line)
     end_col = if size > 0 and :binary.last(line) == ?\n, do: size - 1, else: size
     end_col = if end_col > 0 and :binary.at(line, end_col - 1) == ?\r, do: end_col - 1, else: end_col
 
-    p = %{
-      p
-      | line: line,
-        line_has_tab: :binary.match(line, "\t") != :nomatch,
-        curline_len: size,
-        curline_end_col: end_col,
-        marker_run: nil,
-        offset: 0,
-        column: 0,
-        first_nonspace: 0,
-        first_nonspace_column: 0,
-        indent: 0,
-        thematic_break_kill_pos: 0,
-        blank: false,
-        partially_consumed_tab: false,
-        table_row: nil,
-        unmatched: 0
-    }
-
+    p = start_line(%{p | line: line, line_has_tab: :binary.match(line, "\t") != :nomatch, curline_len: size, curline_end_col: end_col}, column)
     p = if p.line_number == 0 and match?(<<0xEF, 0xBB, 0xBF, _::binary>>, line), do: %{p | offset: 3}, else: p
     p = %{p | line_number: p.line_number + 1}
 
     p =
-      case check_open_blocks(p) do
+      case check_open_blocks_resolving(p, column) do
         {:done, p} -> p
         {p, all_matched} -> p |> open_new_blocks(all_matched) |> add_text_to_container()
       end
@@ -200,7 +200,40 @@ defmodule MDExPure.Parser.Blocks do
     %{p | curline_len: 0, curline_end_col: 0}
   end
 
+  defp start_line(p, column) do
+    %{
+      p
+      | marker_run: nil,
+        offset: 0,
+        column: column,
+        first_nonspace: 0,
+        first_nonspace_column: 0,
+        indent: 0,
+        thematic_break_kill_pos: 0,
+        blank: false,
+        partially_consumed_tab: false,
+        table_row: nil,
+        unmatched: 0
+    }
+  end
+
   ## Check open blocks
+
+  # A grid table that the line does not continue has ended. When its lines draw
+  # no grid, they are parsed again as other blocks, and the line is matched
+  # against the blocks that leaves open.
+  defp check_open_blocks_resolving(p, column) do
+    case check_open_blocks(p) do
+      {%{unmatched: unmatched, stack: [%{type: :grid_table} = table | below]} = p, all_matched} when unmatched > 0 ->
+        case grid_table_layout(table) do
+          nil -> p |> reject_ended_grid_table() |> start_line(column) |> check_open_blocks()
+          layout -> {%{p | stack: [%{table | layout: layout} | below]}, all_matched}
+        end
+
+      matched ->
+        matched
+    end
+  end
 
   defp check_open_blocks(p) do
     [_document | blocks] = Enum.reverse(p.stack)
@@ -228,12 +261,17 @@ defmodule MDExPure.Parser.Blocks do
   defp continues(p, %{type: :description_item} = item, rest), do: parse_description_item_prefix(p, item, rest)
   defp continues(p, %{type: :code_block} = code_block, _rest), do: parse_code_block_prefix(p, code_block)
   defp continues(p, %{type: :math_block} = math_block, _rest), do: parse_math_block_prefix(p, math_block)
+
+  defp continues(p, %{type: :grid_table, indent: indent}, _rest) do
+    {not p.blank and p.indent == indent and byte_at(p.line, p.first_nonspace) in [?+, ?|], p}
+  end
+
   defp continues(p, %{type: :html_block, block_type: type}, _rest), do: {type <= 5 or not p.blank, p}
   defp continues(p, %{type: :paragraph}, _rest), do: {not p.blank, p}
   # comrak splits the line into cells here (`table::matches`) and again in
   # `try_opening_row`. Nothing moves the offset in between, so the cells are kept.
   defp continues(p, %{type: :table}, _rest) do
-    row = Table.row(rest(p.line, p.first_nonspace), p.spoiler)
+    row = Table.row(rest(p.line, p.first_nonspace), p.enabled.spoiler)
     {row != nil, %{p | table_row: row}}
   end
 
@@ -354,7 +392,7 @@ defmodule MDExPure.Parser.Blocks do
   defp open_new_blocks(p, all_matched, maybe_lazy) do
     container = container(p)
 
-    if container.type in [:code_block, :html_block, :heex_block, :math_block] do
+    if container.type in [:code_block, :html_block, :heex_block, :math_block, :grid_table] do
       p
     else
       p = find_first_nonspace(p)
@@ -395,6 +433,7 @@ defmodule MDExPure.Parser.Blocks do
         opened =
             (not indented && (handle_footnote(p) || handle_description_list(p))) || handle_list(p, container, indented) ||
               handle_code_block(p, indented, maybe_lazy) ||
+              handle_grid_table(p, container, indented, maybe_lazy) ||
               handle_table(p, container, indented) ->
           {true, opened}
 
@@ -407,13 +446,13 @@ defmodule MDExPure.Parser.Blocks do
   defp marker_run(%{marker_run: {start, stop, _blank_after, _alert}, first_nonspace: pos} = p) when pos >= start and pos < stop, do: p
 
   defp marker_run(%{line: line, first_nonspace: start} = p) do
-    if (p.alerts or p.multiline_block_quotes) and byte_at(line, start) == ?> do
+    if (p.enabled.alerts or p.enabled.multiline_block_quotes) and byte_at(line, start) == ?> do
       stop = start + count_byte(line, start, ?>, 0)
       content_column = p.first_nonspace_column + stop - start
       {pos, column} = skip_spaces(line, stop, content_column, @tab_stop - rem(content_column, @tab_stop))
 
       alert =
-        with true <- p.alerts and column - content_column <= @code_indent,
+        with true <- p.enabled.alerts and column - content_column <= @code_indent,
              {alert_type, matched} <- Scanners.alert_type(rest(line, pos)) do
           {alert_type, pos + matched}
         else
@@ -430,7 +469,7 @@ defmodule MDExPure.Parser.Blocks do
        when first_nonspace >= start and first_nonspace < stop do
     fence_length = stop - first_nonspace
 
-    if fence_length == 1 or (fence_length >= 3 and p.multiline_block_quotes and nesting_fits?(p)) do
+    if fence_length == 1 or (fence_length >= 3 and p.enabled.multiline_block_quotes and nesting_fits?(p)) do
       title = p.line |> rest(title_start) |> Entity.unescape_html() |> Strings.trim_slice() |> Strings.unescape()
 
       data = %{
@@ -449,7 +488,9 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_alert(_p), do: nil
 
-  defp handle_multiline_blockquote(%{marker_run: {start, stop, true, _alert}, first_nonspace: first_nonspace, multiline_block_quotes: true} = p)
+  defp handle_multiline_blockquote(
+         %{marker_run: {start, stop, true, _alert}, first_nonspace: first_nonspace, enabled: %{multiline_block_quotes: true}} = p
+       )
        when first_nonspace >= start and stop - first_nonspace >= 3 do
     if nesting_fits?(p) do
       offset = p.offset
@@ -465,7 +506,7 @@ defmodule MDExPure.Parser.Blocks do
   defp nesting_fits?(p), do: length(p.stack) - p.unmatched <= @max_nesting_depth
 
   defp handle_blockquote(p) do
-    if byte_at(p.line, p.first_nonspace) == ?> and not (p.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))) do
+    if byte_at(p.line, p.first_nonspace) == ?> and not (p.enabled.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))) do
       startpos = p.first_nonspace
       p = advance_offset(p, p.first_nonspace + 1 - p.offset, false)
       p = if space_or_tab?(byte_at(p.line, p.offset)), do: advance_offset(p, 1, true), else: p
@@ -488,7 +529,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  defp handle_description_list(%{description_lists: true, line: line, first_nonspace: first_nonspace} = p) do
+  defp handle_description_list(%{enabled: %{description_lists: true}, line: line, first_nonspace: first_nonspace} = p) do
     next = byte_at(line, first_nonspace + 1)
 
     if byte_at(line, first_nonspace) in [?:, ?~] and (space_or_tab?(next) or line_end?(next)) and nesting_fits?(p) do
@@ -603,7 +644,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  defp handle_math_block(%{math_dollars_block: true, first_nonspace: first_nonspace, offset: offset} = p) do
+  defp handle_math_block(%{enabled: %{math_dollars_block: true}, first_nonspace: first_nonspace, offset: offset} = p) do
     if Math.block_fence?(rest(p.line, first_nonspace)) do
       p
       |> add_child(:math_block, first_nonspace + 1, %{fence_offset: p.indent, literal: "", closed: false})
@@ -613,7 +654,7 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_math_block(_p), do: nil
 
-  defp handle_heex(%{phoenix_heex: false}, _container), do: nil
+  defp handle_heex(%{enabled: %{phoenix_heex: false}}, _container), do: nil
 
   defp handle_heex(%{line: line, first_nonspace: first_nonspace} = p, container) do
     rest = rest(line, first_nonspace)
@@ -802,6 +843,289 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  ## Grid tables (comrak's src/parser/grid_table/mod.rs and src/parser/fragments.rs)
+
+  # A `+---+` line opens a grid table, which keeps every line it is given until
+  # it ends. Only then is it known whether the lines draw a grid: when they do,
+  # the lines of each cell are parsed as a document of their own, and when they
+  # do not, the lines are parsed again as if grid tables were off.
+  defp handle_grid_table(%{enabled: %{grid_table: true}, grid_table_suppressed: false} = p, container, false, false) do
+    if p.grid_table_depth < @max_grid_table_depth and not p.blank and container.type != :table and
+         Layout.rule?(Layout.trim_end(binary_part(p.line, p.first_nonspace, p.curline_end_col - p.first_nonspace)), ?-) do
+      add_child(p, :grid_table, p.first_nonspace + 1, %{indent: p.indent, lines: [], layout: nil})
+    end
+  end
+
+  defp handle_grid_table(_p, _container, _indented, _maybe_lazy), do: nil
+
+  # `text` is the line after the markers of the containers, which starts at
+  # byte `byte` and column `column`. The table starts at `table_byte`.
+  defp add_grid_table_line(%{stack: [table | below]} = p) do
+    line = %{
+      text: binary_part(p.line, p.offset, p.curline_end_col - p.offset),
+      eol: rest(p.line, p.curline_end_col),
+      line: p.line_number,
+      byte: p.offset,
+      column: p.column,
+      table_byte: p.first_nonspace,
+      table_column: p.first_nonspace_column
+    }
+
+    %{p | stack: [%{table | lines: [line | table.lines]} | below]}
+  end
+
+  defp grid_table_layout(%{layout: nil, lines: lines}) do
+    Layout.layout(for line <- Enum.reverse(lines), do: {table_text(line), line.table_column})
+  end
+
+  defp grid_table_layout(%{layout: layout}), do: layout
+
+  defp table_text(line), do: rest(line.text, line.table_byte - line.byte)
+
+  defp table_end(line), do: line.table_byte + byte_size(Layout.trim_end(table_text(line)))
+
+  defp replay_fragments(table), do: for(line <- Enum.reverse(table.lines), do: Map.take(line, [:text, :eol, :line, :byte, :column]))
+
+  defp replay_holder, do: block(:document, {1, 1}, {1, 1})
+
+  # The blocks the lines open stay open, as the blocks the next line is matched against.
+  defp reject_ended_grid_table(%{stack: [table, parent | below]} = p) do
+    fragments = replay_fragments(table)
+    child = fragment_parser(%{p | stack: [parent | below]}, replay_holder(), fragments, true)
+    p = reclaim(%{p | heex_block_depth: child.heex_block_depth}, child, fragments)
+    {open, [holder]} = Enum.split(child.stack, -1)
+    fragments = List.to_tuple(fragments)
+    children = Enum.map(holder.children, &remap(&1, fragments))
+    %{p | stack: Enum.map(open, &remap(&1, fragments)) ++ [%{parent | children: children ++ parent.children} | below]}
+  end
+
+  defp finalize_grid_table(p, table) do
+    case grid_table_layout(table) do
+      nil ->
+        {holder, p} = parse_fragments(p, replay_holder(), replay_fragments(table), true)
+        {{:blocks, holder.children}, p}
+
+      layout ->
+        lines = table.lines |> Enum.reverse() |> List.to_tuple()
+        last = elem(lines, tuple_size(lines) - 1)
+        {rows, p} = Enum.map_reduce(layout.rows, p, &grid_table_row(&2, &1, lines))
+
+        table = Map.drop(table, [:lines, :layout])
+        {Map.merge(table, %{end: {last.line, table_end(last)}, columns: layout.columns, children: Enum.reverse(rows)}), p}
+    end
+  end
+
+  defp grid_table_row(p, %{top: top, bottom: bottom} = row, lines) do
+    {start, stop} = if bottom > top + 1, do: {elem(lines, top + 1), elem(lines, bottom - 1)}, else: {nil, nil}
+    {cells, p} = Enum.map_reduce(row.cells, p, &grid_table_cell(&2, &1, top, lines))
+    data = %{section: row.section, children: Enum.reverse(cells)}
+
+    if start do
+      {block(:grid_table_row, {start.line, start.table_byte + 1}, {stop.line, table_end(stop)}, data), p}
+    else
+      {block(:grid_table_row, empty_start(elem(lines, top)), empty_end(elem(lines, top)), data), p}
+    end
+  end
+
+  defp grid_table_cell(p, cell, top, lines) do
+    content = for {range, i} <- Enum.with_index(cell.content, top + 1), do: {range, elem(lines, i)}
+    fragments = for {range, line} <- content, do: cell_fragment(line, range, cell.left)
+    data = Map.take(cell, [:column, :colspan, :rowspan])
+
+    container =
+      case content do
+        [] ->
+          block(:grid_table_cell, empty_start(elem(lines, top)), empty_end(elem(lines, top)), data)
+
+        [{{first_start, _stop}, first} | _] ->
+          {{_start, last_stop}, last} = List.last(content)
+          block(:grid_table_cell, {first.line, first.table_byte + first_start + 1}, {last.line, last.table_byte + last_stop}, data)
+      end
+
+    {cell, p} = parse_fragments(p, container, fragments, false)
+    ends = for {{start, stop}, line} <- content, do: {line.line, line.table_byte + start + 1, line.table_byte + stop + 1}
+    {cell, %{p | cell_line_ends: ends ++ p.cell_line_ends}}
+  end
+
+  # A row or a cell without a content line is at the border above it, with an end before its start.
+  defp empty_start(line), do: {line.line, line.table_byte + 1}
+  defp empty_end(line), do: {line.line, line.table_byte}
+
+  # The text of a cell on one line, without the space or the last column of a
+  # tab after the border.
+  defp cell_fragment(line, {start, stop}, left) do
+    text = Layout.trim_end(binary_part(table_text(line), start, stop - start))
+    byte = line.table_byte + start
+    column = line.table_column + left + 1
+
+    {text, byte, column} =
+      case text do
+        <<?\s, text::binary>> -> {text, byte + 1, column + 1}
+        <<?\t, text::binary>> when @tab_stop - rem(column, @tab_stop) == 1 -> {text, byte + 1, column + 1}
+        <<?\t, _::binary>> -> {text, byte, column + 1}
+        _ -> {text, byte, column}
+      end
+
+    %{text: text, eol: "\n", line: line.line, byte: byte, column: column}
+  end
+
+  # comrak's `parse_fragments`: the blocks of `fragments`, each `text`, `eol`
+  # and where the text starts in the document (`line`, `byte`, `column`), as
+  # the children of `container`.
+  defp parse_fragments(p, container, fragments, suppress_grid_tables) do
+    child = p |> fragment_parser(container, fragments, suppress_grid_tables) |> finalize_blocks()
+    [root] = child.stack
+    {root, child} = finalize(child, root)
+    fragments_by_line = List.to_tuple(fragments)
+    root = %{remap_link_ref_defs(root, fragments_by_line) | children: Enum.map(root.children, &remap(&1, fragments_by_line))}
+    {%{root | start: container.start, end: container.end}, reclaim(p, child, fragments)}
+  end
+
+  defp fragment_parser(p, container, fragments, suppress_grid_tables) do
+    child = %{
+      new_parser(p.options, container, p.refmap, p.max_autocompleted_cells)
+      | autocompleted_cells: p.autocompleted_cells,
+        grid_table_suppressed: suppress_grid_tables,
+        grid_table_depth: p.grid_table_depth + 1
+    }
+
+    Enum.reduce(fragments, child, &process_line(&2, &1.text <> &1.eol, &1.column))
+  end
+
+  defp reclaim(p, child, fragments) do
+    fragments = List.to_tuple(fragments)
+
+    ends =
+      for {line, start, eol} <- child.cell_line_ends do
+        fragment = elem(fragments, line - 1)
+        {fragment.line, fragment.byte + start, fragment.byte + eol}
+      end
+
+    %{p | refmap: child.refmap, autocompleted_cells: child.autocompleted_cells, cell_line_ends: ends ++ p.cell_line_ends}
+  end
+
+  # The child parser counts lines from 1 and columns from the start of each
+  # fragment. This moves a block and what it holds to the lines and bytes of
+  # the document.
+  defp remap(%{start: {line, _column} = start, end: stop} = block, fragments) do
+    {offsets, _line} =
+      block.offsets
+      |> Enum.reverse()
+      |> Enum.map_reduce(line - 1, fn offset, index ->
+        {if(index < tuple_size(fragments), do: offset + elem(fragments, index).byte, else: offset), index + 1}
+      end)
+
+    block = %{
+      block
+      | start: remap_position(start, fragments),
+        end: remap_position(stop, fragments),
+        offsets: Enum.reverse(offsets),
+        children: Enum.map(block.children, &remap(&1, fragments))
+    }
+
+    block =
+      case block do
+        %{escaped_pipes: escaped_pipes} -> %{block | escaped_pipes: Enum.map(escaped_pipes, &remap_position(&1, fragments))}
+        _ -> block
+      end
+
+    remap_link_ref_defs(block, fragments)
+  end
+
+  defp remap_link_ref_defs(block, fragments) do
+    Enum.reduce([:link_ref_defs, :link_ref_defs_after, :link_ref_defs_first], block, fn key, block ->
+      case block do
+        %{^key => defs} -> Map.put(block, key, Enum.map(defs, &remap(&1, fragments)))
+        _ -> block
+      end
+    end)
+  end
+
+  defp remap_position({line, column}, fragments) when line >= 1 and line <= tuple_size(fragments) do
+    fragment = elem(fragments, line - 1)
+    {fragment.line, fragment.byte + column}
+  end
+
+  # comrak's `place_cell_line_ends`: a line break at the end of a line of a
+  # grid table cell is at the border that ends the cell on that line, where
+  # the line of the cell ends, and not at the line ending of the document.
+  defp place_cell_line_ends(document, []), do: document
+
+  defp place_cell_line_ends(document, cell_line_ends) do
+    by_line =
+      cell_line_ends
+      |> Enum.group_by(&elem(&1, 0), fn {_line, start, eol} -> {start, eol} end)
+      |> Map.new(fn {line, ends} ->
+        ends = Enum.sort(ends)
+        {line, {List.to_tuple(ends), ends |> enclosing_cell_lines(0, [], []) |> List.to_tuple()}}
+      end)
+
+    {document, _moved} = place_cell_line_end(document, by_line)
+    document
+  end
+
+  # For every `{start, eol}`, the index of the nearest one before it that ends
+  # at or after its start, which is the cell line it is nested in.
+  defp enclosing_cell_lines([], _index, _open, parents), do: Enum.reverse(parents)
+
+  defp enclosing_cell_lines([{start, _eol} = line_end | ends], index, open, parents) do
+    open = Enum.drop_while(open, fn {_index, {_start, eol}} -> eol < start end)
+
+    parent =
+      case open do
+        [{parent, _line_end} | _] -> parent
+        [] -> nil
+      end
+
+    enclosing_cell_lines(ends, index + 1, [{index, line_end} | open], [parent | parents])
+  end
+
+  # Returns the node and, when it is a soft break that moved, where it was and
+  # the column it moved to: a node that starts with it starts there too.
+  defp place_cell_line_end(%module{sourcepos: %{start: {line, column} = start} = sourcepos} = node, by_line)
+       when module in [MDExPure.SoftBreak, MDExPure.LineBreak] do
+    with %{^line => {ends, parents}} <- by_line,
+         eol when eol != nil <- cell_line_eol(ends, parents, last_start_at_or_before(ends, column, 0, tuple_size(ends)) - 1, column) do
+      if module == MDExPure.SoftBreak,
+        do: {%{node | sourcepos: %{sourcepos | start: {line, eol}, end: {line, eol - 1}}}, {start, eol}},
+        else: {%{node | sourcepos: %{sourcepos | end: {line, eol - 1}}}, nil}
+    else
+      _ -> {node, nil}
+    end
+  end
+
+  defp place_cell_line_end(%{nodes: [first | rest]} = node, by_line) do
+    {first, moved} = place_cell_line_end(first, by_line)
+    node = %{node | nodes: [first | Enum.map(rest, &(&1 |> place_cell_line_end(by_line) |> elem(0)))]}
+
+    case {moved, node} do
+      {{{line, _column} = start, eol}, %{sourcepos: %{start: start} = sourcepos}} -> {%{node | sourcepos: %{sourcepos | start: {line, eol}}}, moved}
+      _ -> {node, nil}
+    end
+  end
+
+  defp place_cell_line_end(node, _by_line), do: {node, nil}
+
+  # The number of cell lines that start at or before `column`.
+  defp last_start_at_or_before(_ends, _column, low, high) when low >= high, do: low
+
+  defp last_start_at_or_before(ends, column, low, high) do
+    middle = div(low + high, 2)
+
+    if elem(elem(ends, middle), 0) <= column,
+      do: last_start_at_or_before(ends, column, middle + 1, high),
+      else: last_start_at_or_before(ends, column, low, middle)
+  end
+
+  defp cell_line_eol(_ends, _parents, index, _column) when index == nil or index < 0, do: nil
+
+  defp cell_line_eol(ends, parents, index, column) do
+    case elem(ends, index) do
+      {_start, eol} when eol < column -> cell_line_eol(ends, parents, elem(parents, index), column)
+      {_start, eol} -> eol
+    end
+  end
+
   ## Tables (comrak's src/parser/table.rs)
 
   # A paragraph becomes a table when a delimiter row follows a header row, and
@@ -825,8 +1149,8 @@ defmodule MDExPure.Parser.Blocks do
     if not Map.get(paragraph, :table_visited, false) and Scanners.table_start(line) do
       content = content(paragraph)
 
-      with %{cells: delimiter_cells} <- Table.row(line, p.spoiler),
-           %{cells: header_cells} = header_row when length(header_cells) == length(delimiter_cells) <- Table.row(content, p.spoiler) do
+      with %{cells: delimiter_cells} <- Table.row(line, p.enabled.spoiler),
+           %{cells: header_cells} = header_row when length(header_cells) == length(delimiter_cells) <- Table.row(content, p.enabled.spoiler) do
         {parent, paragraph} =
           if header_row.paragraph_offset > 0,
             do: try_inserting_table_header_paragraph(parent, paragraph, content, header_row),
@@ -999,7 +1323,7 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp can_contain?(parent, child)
-       when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition, :description_details],
+       when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition, :description_details, :grid_table_cell],
        do: child != :item
 
   defp can_contain?(:list, child), do: child == :item
@@ -1020,6 +1344,7 @@ defmodule MDExPure.Parser.Blocks do
       case block do
         nil -> parent
         {:link_ref_defs, defs} -> anchor_link_ref_defs(parent, defs)
+        {:blocks, blocks} -> %{parent | children: blocks ++ parent.children}
         %{type: :description_item, tight: true} = item -> %{parent | children: loosen_description_item(item, parent.children)}
         block -> %{parent | children: [block | parent.children]}
       end
@@ -1078,7 +1403,7 @@ defmodule MDExPure.Parser.Blocks do
     ancestors = Enum.map(ancestors, &%{&1 | last_line_blank: false})
     p = %{p | stack: unmatched ++ [container | ancestors]}
 
-    if p.unmatched > 0 and not p.blank and not p.greentext and hd(p.stack).type == :paragraph do
+    if p.unmatched > 0 and not p.blank and not p.enabled.greentext and hd(p.stack).type == :paragraph do
       # A lazy continuation line of the deepest paragraph.
       p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(p.line)
     else
@@ -1087,6 +1412,7 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:code_block, :math_block], do: add_line(p, p.line)
+  defp add_text(%{stack: [%{type: :grid_table} | _]} = p), do: add_grid_table_line(p)
 
   defp add_text(%{stack: [%{type: :html_block, block_type: type} | _]} = p) do
     p = add_line(p, p.line)
@@ -1142,7 +1468,9 @@ defmodule MDExPure.Parser.Blocks do
         else: block
 
     block =
-      if p.phoenix_heex and block.type == :paragraph, do: Map.put(block, :heex_unclosed, heex_unclosed?(block, rest(line, p.offset))), else: block
+      if p.enabled.phoenix_heex and block.type == :paragraph,
+        do: Map.put(block, :heex_unclosed, heex_unclosed?(block, rest(line, p.offset))),
+        else: block
 
     {block, p} =
       if p.partially_consumed_tab do
@@ -1218,7 +1546,8 @@ defmodule MDExPure.Parser.Blocks do
     }
 
     {node, _refmap} = to_node(document, p.refmap, context)
-    if footnotes, do: Footnotes.process(node, option(p, :parse, :leave_footnote_definitions)), else: node
+    node = if footnotes, do: Footnotes.process(node, option(p, :parse, :leave_footnote_definitions)), else: node
+    place_cell_line_ends(node, p.cell_line_ends)
   end
 
   # With `parse: [sourcepos_chars: true]`, the columns of every `sourcepos`
@@ -1371,6 +1700,8 @@ defmodule MDExPure.Parser.Blocks do
 
     {%{math_block | literal: literal, end: if(math_block.closed, do: math_block.end, else: last_content_end)}, p}
   end
+
+  defp finalize(p, %{type: :grid_table} = table, _last_content_end), do: finalize_grid_table(p, table)
 
   defp finalize(p, %{type: :heading} = heading, _last_content_end) do
     case option(p, :extension, :header_attributes) && Attributes.parse_off(content(heading)) do
@@ -1746,6 +2077,22 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :math_block} = block, refmap, _context) do
     {%MDExPure.MathBlock{fence_offset: block.fence_offset, literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :grid_table} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    columns = for column <- block.columns, do: struct!(MDExPure.GridTableColumn, column)
+    {%MDExPure.GridTable{nodes: nodes, columns: columns, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :grid_table_row} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.GridTableRow{nodes: nodes, section: block.section, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :grid_table_cell} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.GridTableCell{nodes: nodes, column: block.column, colspan: block.colspan, rowspan: block.rowspan, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :thematic_break} = block, refmap, _context) do

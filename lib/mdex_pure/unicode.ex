@@ -17,6 +17,7 @@ defmodule MDExPure.Unicode do
   {lowercase_path, lowercase} = data.("lowercase.txt")
   {cased_path, cased} = data.("cased.txt")
   {case_ignorable_path, case_ignorable} = data.("case_ignorable.txt")
+  {width_path, width} = data.("width.txt")
 
   @external_resource punctuation_path
   @external_resource anchor_path
@@ -24,11 +25,17 @@ defmodule MDExPure.Unicode do
   @external_resource lowercase_path
   @external_resource cased_path
   @external_resource case_ignorable_path
+  @external_resource width_path
 
   @punctuation ranges.(punctuation)
   @anchor ranges.(anchor)
   @cased ranges.(cased)
   @case_ignorable ranges.(case_ignorable)
+
+  @width (for line <- width, [range, columns] = String.split(line, "; "), [first, last] = String.split(range, "..") do
+            {String.to_integer(first, 16), String.to_integer(last, 16), String.to_integer(columns)}
+          end)
+         |> List.to_tuple()
 
   @doc """
   Whether the general category of `char` is P (punctuation) or S (symbol),
@@ -43,6 +50,26 @@ defmodule MDExPure.Unicode do
   """
   @spec anchor?(char()) :: boolean()
   def anchor?(char), do: in_ranges?(char, @anchor, 0, tuple_size(@anchor) - 1)
+
+  @doc """
+  The columns `char` takes in a terminal, as `UnicodeWidthChar::width` of the
+  unicode-width crate counts them, with 0 for a control character.
+  """
+  @spec width(char()) :: 0..3
+  def width(char) when char >= 0x20 and char < 0x7F, do: 1
+  def width(char), do: width(char, 0, tuple_size(@width) - 1)
+
+  defp width(_char, low, high) when low > high, do: 1
+
+  defp width(char, low, high) do
+    middle = div(low + high, 2)
+
+    case elem(@width, middle) do
+      {first, _last, _columns} when char < first -> width(char, low, middle - 1)
+      {_first, last, _columns} when char > last -> width(char, middle + 1, high)
+      {_first, _last, columns} -> columns
+    end
+  end
 
   defp in_ranges?(_char, _ranges, low, high) when low > high, do: false
 

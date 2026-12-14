@@ -100,6 +100,20 @@ defmodule MDExPure.ScalingTest do
     :math_blocks,
     :math_block_lines,
     :math_block_fences_in_items,
+    :grid_table_rows,
+    :grid_table_columns,
+    :grid_table_square,
+    :grid_table_cell_lines,
+    :grid_table_line_breaks,
+    :grid_table_row_span,
+    :grid_table_column_span,
+    :grid_table_top_corners_over_one_cell,
+    :grid_table_plus_lines_in_a_cell,
+    :grid_tables,
+    :grid_tables_nested,
+    :grid_table_without_bottom,
+    :grid_tables_without_bottom,
+    :grid_table_wide_characters,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -224,6 +238,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @math_inputs,
     do: [extension: [math_dollars: true, math_dollars_block: true, math_latex: true, math_code: true], render: [sourcepos: true]]
 
+  @grid_table_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "grid_table"))
+  defp options(input) when input in @grid_table_inputs,
+    do: [extension: [grid_table: true], render: [sourcepos: true, grid_table_widths: true]]
+
   defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
@@ -283,6 +301,50 @@ defmodule MDExPure.ScalingTest do
   defp input(:math_blocks, n), do: String.duplicate("$$\na\n$$\n", n)
   defp input(:math_block_lines, n), do: "$$\n" <> String.duplicate("a\n\n", n)
   defp input(:math_block_fences_in_items, n), do: String.duplicate("- $$\n  a\n", n)
+  defp input(:grid_table_rows, n), do: "+---+---+\n" <> String.duplicate("| a | b |\n+---+---+\n", n)
+
+  defp input(:grid_table_columns, n),
+    do: "+" <> String.duplicate("-+", n) <> "\n|" <> String.duplicate("a|", n) <> "\n+" <> String.duplicate("-+", n) <> "\n"
+
+  # comrak's `pathological_grid_table_cells`, with as many cells as the other inputs have lines.
+  defp input(:grid_table_square, n) do
+    side = n |> :math.sqrt() |> round()
+    separator = "+" <> String.duplicate("-+", side) <> "\n"
+    separator <> String.duplicate("|" <> String.duplicate("a|", side) <> "\n" <> separator, side)
+  end
+
+  defp input(:grid_table_cell_lines, n), do: "+---+\n" <> String.duplicate("| a |\n", n) <> "+---+\n"
+  defp input(:grid_table_line_breaks, n), do: "+-----+-----+\n" <> String.duplicate("| a\\  | *b  |\n| c   | d*  |\n", n) <> "+-----+-----+\n"
+  defp input(:grid_table_row_span, n), do: "+---+---+\n" <> String.duplicate("| a | b |\n+---+   +\n", n) <> "| a | b |\n+---+---+\n"
+
+  defp input(:grid_table_column_span, n) do
+    "+" <>
+      String.duplicate("-", 2 * n - 1) <>
+      "+\n|" <>
+      String.duplicate(" ", 2 * n - 1) <>
+      "|\n+" <>
+      String.duplicate("-+", n) <>
+      "\n|" <>
+      String.duplicate("a|", n) <> "\n+" <> String.duplicate("-+", n) <> "\n"
+  end
+
+  defp input(:grid_table_top_corners_over_one_cell, n) do
+    "+" <> String.duplicate("-+", n) <> "\n|" <> String.duplicate(" ", 2 * n - 1) <> "|\n+" <> String.duplicate("-", 2 * n - 1) <> "+\n"
+  end
+
+  defp input(:grid_table_plus_lines_in_a_cell, n), do: "+---+\n" <> String.duplicate("+ a |\n", n) <> "+---+\n"
+  defp input(:grid_tables, n), do: String.duplicate("+---+\n| a |\n+---+\n\n", n)
+
+  defp input(:grid_tables_nested, n) do
+    String.duplicate(
+      "+---------------+\n| +-----------+ |\n| | +-------+ | |\n| | | +---+ | | |\n| | | | a | | | |\n| | | +---+ | | |\n| | +-------+ | |\n| +-----------+ |\n+---------------+\n\n",
+      n
+    )
+  end
+
+  defp input(:grid_table_without_bottom, n), do: "+---+\n" <> String.duplicate("| a |\n", n)
+  defp input(:grid_tables_without_bottom, n), do: String.duplicate("+---+\n| a |\n\n", n)
+  defp input(:grid_table_wide_characters, n), do: "+----+\n" <> String.duplicate("| 日 |\n| é  |\n", n) <> "+----+\n"
   defp input(:heex_open_braces, n), do: String.duplicate("{", n) <> "\n"
   defp input(:heex_unclosed_expressions, n), do: String.duplicate("a {b \"c ", n) <> "\n"
   defp input(:heex_unclosed_directives, n), do: String.duplicate("a <% b ", n) <> "\n"

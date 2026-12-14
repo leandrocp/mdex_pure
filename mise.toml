@@ -172,6 +172,74 @@ File.write!("priv/emoji_shortcodes.tsv", for({shortcode, emoji} <- Enum.sort(row
 IO.puts("priv/emoji_shortcodes.tsv: #{length(rows)} shortcodes of emojis #{version}")
 '''
 
+[tasks.vendor-unicode-width]
+description = "Write priv/unicode/width.txt from the unicode-width crate"
+usage = '''
+arg "<version>" help="The version of the unicode-width crate in comrak's Cargo.lock, such as 0.2.3"
+'''
+run = '''
+#!/usr/bin/env elixir
+import Bitwise
+
+version = System.fetch_env!("usage_version")
+{crate, 0} = System.cmd("curl", ["--fail", "--silent", "--show-error", "--location", "https://crates.io/api/v1/crates/unicode-width/#{version}/download"])
+files = [~c"unicode-width-#{version}/src/gen/tables.rs", ~c"unicode-width-#{version}/src/gen/lookup.rs"]
+{:ok, sources} = :erl_tar.extract({:binary, crate}, [:compressed, :memory, files: files])
+[tables, lookup] = for file <- files, do: sources |> List.keyfind(file, 0) |> elem(1)
+
+table = fn name, row_size ->
+  [_static, body] = Regex.run(~r/static #{name}: [^=]+= Align\d+\((.*?)\);/s, tables)
+  bytes = for [_byte, hex] <- Regex.scan(~r/0x([0-9A-F]{2})/, body), do: String.to_integer(hex, 16)
+  bytes |> Enum.chunk_every(row_size) |> Enum.map(&List.to_tuple/1) |> List.to_tuple()
+end
+
+{root} = table.("WIDTH_ROOT", 256)
+middle = table.("WIDTH_MIDDLE", 64)
+leaves = table.("WIDTH_LEAVES", 32)
+
+[_function, arms] = Regex.run(~r/fn lookup_width\(c: char\).*?match c \{(.*?)\n        \}/s, lookup)
+
+special =
+  for [_arm, first, last, width] <- Regex.scan(~r/'\\u\{([0-9A-F]+)\}'(?:\.\.='\\u\{([0-9A-F]+)\}')? => \((\d),/, arms) do
+    first = String.to_integer(first, 16)
+    {first, if(last == "", do: first, else: String.to_integer(last, 16)), String.to_integer(width)}
+  end
+
+[_arm, otherwise] = Regex.run(~r/\n\s*_ => \((\d),/, arms)
+otherwise = String.to_integer(otherwise)
+
+width = fn
+  char when char < 0x20 or char in 0x7F..0x9F ->
+    0
+
+  char when char < 0x7F ->
+    1
+
+  char ->
+    packed = leaves |> elem(middle |> elem(elem(root, char >>> 13)) |> elem(char >>> 7 &&& 0x3F)) |> elem(char >>> 2 &&& 0x1F)
+
+    case packed >>> (2 * (char &&& 3)) &&& 3 do
+      3 -> Enum.find_value(special, otherwise, fn {first, last, width} -> char in first..last && width end)
+      width -> width
+    end
+end
+
+ranges =
+  0..0x10FFFF
+  |> Enum.reduce([], fn char, ranges ->
+    case {width.(char), ranges} do
+      {1, ranges} -> ranges
+      {width, [{first, last, width} | rest]} when last == char - 1 -> [{first, char, width} | rest]
+      {width, ranges} -> [{char, char, width} | ranges]
+    end
+  end)
+  |> Enum.reverse()
+
+hex = &(&1 |> Integer.to_string(16) |> String.pad_leading(4, "0"))
+File.write!("priv/unicode/width.txt", for({first, last, width} <- ranges, do: [hex.(first), "..", hex.(last), "; ", Integer.to_string(width), "\n"]))
+IO.puts("priv/unicode/width.txt: #{length(ranges)} ranges of unicode-width #{version}")
+'''
+
 [tasks.fuzz]
 description = "Fuzz test/fuzz_test.exs against mdex_native until an input fails"
 usage = '''

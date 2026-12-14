@@ -193,13 +193,13 @@ defmodule MDExPure.PropertyTest do
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
-                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes]
+                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths]
 
   # The extensions that are ported, each on in one document out of two.
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code]
+                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -240,12 +240,13 @@ defmodule MDExPure.PropertyTest do
           parse <- flags(@parse_flags),
           default_info_string <- member_of([nil, nil, "rs", " x y ", " "]),
           render <- flags(@render_flags),
-          alert_style <- member_of([:specific, :specific, :semantic])
+          alert_style <- member_of([:specific, :specific, :semantic]),
+          grid_table_width_unit <- member_of([:percent, :percent, :ch])
         ) do
       [
         extension: [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++ extension,
         parse: [default_info_string: default_info_string] ++ parse,
-        render: [alert_style: alert_style] ++ render
+        render: [alert_style: alert_style, grid_table_width_unit: grid_table_width_unit] ++ render
       ]
     end
   end
@@ -446,6 +447,206 @@ defmodule MDExPure.PropertyTest do
 
       assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, options)} == {html, reference}
     end
+  end
+
+  # For `extension: [grid_table: true]`: what a cell holds on one line, the
+  # lines of a cell that holds a block of two lines or more, and what is around a table.
+  @grid_cell_lines ["a", "b", "c", "", "", " ", "*e*", "**s**", "`c`", "- x", "- y", "1. z", "> q", "# h", "[r]", "[r]: /u", "x\\", "é", "日", "日本"] ++
+                     [
+                       "e\u0301",
+                       "---",
+                       "===",
+                       "+",
+                       "|",
+                       "+-+",
+                       "|x|",
+                       "<b>",
+                       "```",
+                       "~~~",
+                       "[^1]",
+                       "[^1]: n",
+                       ": d",
+                       "$$",
+                       "|a|b|",
+                       "|-|-|",
+                       "  i",
+                       "    c"
+                     ] ++
+                     ["- [x] t", ">", "-", "a  ", "&amp;", "<div>", "T", ">>>", "www.a.b"]
+  @grid_cell_blocks [["+-+", "|x|", "+-+"], ["+--+", "|a |", "+==+", "|b |", "+--+"], ["```", "x", "```"], ["- a", "  b"], ["- a", "", "- b"]] ++
+                      [["a", "b"], ["a\\", "b"], ["a  ", "b"], ["> a", "> b"], ["[r]: /u", "", "[r]"], ["1. a", "2. b"], ["a", "==="]] ++
+                      [["|a|b|", "|-|-|", "|c|d|"], ["T", ": d"], ["[^1]: n", "", "x[^1]"], ["<div>", "x", "</div>"], ["a", "", "b"], ["*a", "b*"]] ++
+                      [["`a", "b`"], ["- [x] t", "- [ ] u"], ["$$", "x", "$$"], ["**a", "b\\", "c**"], ["[a", "b](u)"], ["  a", "  b"], ["日", "本"]] ++
+                      [["- a", "- +-+", "  |b|", "  +-+"], ["+---+", "| a |", "+---+", "", "x"]]
+  @grid_containers [
+                     {"", ""},
+                     {"", ""},
+                     {"", ""},
+                     {"", ""},
+                     {"> ", "> "},
+                     {"- ", "  "},
+                     {"1. ", "   "},
+                     {"  ", "  "},
+                     {"   ", "   "},
+                     {"    ", "    "}
+                   ] ++
+                     [{"> - ", ">   "}, {">", ">"}, {"\t", "\t"}, {"- ", "- "}, {"> ", ""}, {"- ", ""}, {"", " "}]
+  @grid_before [
+    "",
+    "",
+    "",
+    "para\n",
+    "\n",
+    "| a | b |\n|---|---|\n",
+    "- item\n",
+    "[r]: /u\n",
+    "# h\n",
+    "```\n",
+    "> q\n",
+    "p\n\n",
+    "[^1]: n\n\n",
+    "T\n"
+  ]
+  @grid_after [
+                "",
+                "",
+                "",
+                "para\n",
+                "\npara\n",
+                "+---+\n",
+                "| x |\n",
+                "[r] [l] [^1]\n",
+                "  \n",
+                "> q\n",
+                "- i\n",
+                "===\n",
+                "---\n",
+                ": d\n",
+                "\n[l]: /v\n"
+              ] ++
+                ["+ x\n", "|---|\n"]
+
+  # A grid of one to four columns and rows, drawn as comrak expects it, with
+  # cells that span and, in one table out of six, one character that is
+  # changed, removed or added, which makes most of those tables invalid.
+  property "grid tables" do
+    cell = fn width, height ->
+      lines =
+        one_of([
+          list_of(member_of(@grid_cell_lines), length: height),
+          map(member_of(@grid_cell_blocks), &Enum.take(&1 ++ List.duplicate("", height), height))
+        ])
+
+      map(lines, fn lines -> Enum.map(lines, &grid_fit(&1, width)) end)
+    end
+
+    border = fn fill, widths ->
+      fixed_list(
+        for width <- widths do
+          frequency([
+            {12, constant(String.duplicate(fill, width))},
+            {1, constant(":" <> String.duplicate(fill, width - 1))},
+            {1, constant(String.duplicate(fill, width - 1) <> ":")},
+            {1, constant(grid_fit(":" <> String.duplicate(fill, max(width - 2, 0)) <> ":", width))},
+            {2, map(member_of(@grid_cell_lines), &grid_fit(&1, width))}
+          ])
+        end
+      )
+    end
+
+    table =
+      gen all(
+            widths <- list_of(member_of([1, 2, 3, 3, 4, 5, 5, 7, 9]), min_length: 1, max_length: 4),
+            heights <- list_of(member_of([0, 1, 1, 1, 2, 2, 3, 3, 4, 5]), min_length: 1, max_length: 4),
+            cells <- fixed_list(for height <- heights, do: fixed_list(for width <- widths, do: cell.(width, height))),
+            top <- border.("-", widths),
+            borders <- fixed_list(for _ <- heights, do: bind(frequency([{4, constant("-")}, {1, constant("=")}]), &border.(&1, widths))),
+            joints <- fixed_list(for _ <- heights, do: list_of(frequency([{9, constant("|")}, {1, constant(" ")}]), length: length(widths))),
+            edit <-
+              frequency([
+                {5, constant(nil)},
+                {1,
+                 tuple(
+                   {integer(0..40), integer(0..40), member_of([:replace, :delete, :insert]),
+                    member_of(["+", "-", "|", "=", ":", " ", "\t", "x", "日"])}
+                 )}
+              ]),
+            unfinished <- frequency([{11, constant(false)}, {1, constant(true)}]),
+            trailing <- member_of(["", "", "", "", "", " ", "\t"])
+          ) do
+        rule = fn segments -> "+" <> Enum.join(segments, "+") <> "+" end
+
+        rows =
+          for {row, below, row_joints} <- Enum.zip([cells, borders, joints]) do
+            content =
+              for line <- Enum.zip_with(row, & &1) do
+                [first | others] = Enum.zip_with(line, ["|" | row_joints], &(&2 <> &1))
+                IO.iodata_to_binary([first, others, "|"])
+              end
+
+            content ++ [rule.(below)]
+          end
+
+        lines = [rule.(top) | List.flatten(rows)]
+        lines = if unfinished, do: Enum.drop(lines, -1), else: lines
+
+        lines =
+          case edit do
+            nil ->
+              lines
+
+            {line, at, edit, char} ->
+              List.update_at(lines, rem(line, length(lines)), fn text ->
+                chars = String.graphemes(text)
+                at = rem(at, length(chars))
+
+                Enum.join(
+                  case edit do
+                    :replace -> List.replace_at(chars, at, char)
+                    :delete -> List.delete_at(chars, at)
+                    :insert -> List.insert_at(chars, at, char)
+                  end
+                )
+              end)
+          end
+
+        Enum.map(lines, &(&1 <> trailing))
+      end
+
+    check all(
+            tables <- list_of(table, min_length: 1, max_length: 2),
+            {first, others} <- member_of(@grid_containers),
+            before <- member_of(@grid_before),
+            between <- member_of(["", "\n", "x\n", "\n\n"]),
+            following <- member_of(@grid_after),
+            ending <- member_of(["\n", "\n", "\n", "\n", "\r\n", "\r"]),
+            enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      tables =
+        for [top | lines] <- tables do
+          IO.iodata_to_binary([first, top, ending, Enum.map(lines, &[others, &1, ending])])
+        end
+
+      options = Keyword.update!(options, :extension, &Keyword.put(&1, :grid_table, enabled))
+      assert_same_as_reference(IO.iodata_to_binary([before, Enum.intersperse(tables, between), following]), options)
+    end
+  end
+
+  # `text` padded to `width` columns, or spaces when it is wider.
+  defp grid_fit(text, width) do
+    columns =
+      text
+      |> String.to_charlist()
+      |> Enum.map(fn
+        char when char in [?日, ?本] -> 2
+        0x0301 -> 0
+        _ -> 1
+      end)
+      |> Enum.sum()
+
+    if columns <= width, do: text <> String.duplicate(" ", width - columns), else: String.duplicate(" ", width)
   end
 
   defp assert_same_as_reference(markdown, options) do

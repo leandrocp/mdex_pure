@@ -343,6 +343,73 @@ defmodule MDExPure.DifferentialTest do
      extension: [math_dollars: true, math_latex: true, math_code: true, table: true, header_id_prefix: "h-"], render: [sourcepos: true]},
     {"$\"a\"--$ \"b\" -- $c$ www.a.b$d$ $e@f.gg$ *$g*$ [$h](/u)$ $<i>$ $&amp;$ é$é$ $$好$$\n",
      extension: [math_dollars: true, autolink: true], parse: [smart: true, sourcepos_chars: true], render: [sourcepos: true]},
+    {"+---+---+---+\n| AAAAA | B |\n+---+---+ B +\n| D | E | B |\n+ D +---+---+\n| D | CCCCC |\n+---+---+---+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+:--+--:+:-:+---+\n| a | b | c | d |\n+===+:=:+===+==:+\n| e | f | g | h |\n+---+---+---+---+\n| i | j | k | l |\n+===+===+===+===+\n| m | n | o | p |\n+===+===+===+===+\n",
+     extension: [grid_table: true], render: [sourcepos: true, grid_table_widths: true]},
+    {"+---+-----+--+\n| a | b   | c|\n+---+-----+--+\n", extension: [grid_table: true], render: [grid_table_widths: true]},
+    {"+---+-----+--+\n| a | b   | c|\n+===+=====+==+\n",
+     extension: [grid_table: true], render: [grid_table_widths: true, grid_table_width_unit: :ch, compact_html: true]},
+    {"+-------+-------+\n| - a   | 1. x  |\n| - b   | 2. y  |\n+-------+-------+\n| > q   | # h   |\n| > r   |       |\n|       | p     |\n+-------+-------+\n|     c |       |\n+-------+-------+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+------+------+\n| a\\   | *c   |\n| b    | d*\\  |\n| e    | f    |\n+------+------+\n" <> "g\\\nh  \ni\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+-----------+\n| +------+  |\n| | a\\   |  |\n| | **b  |  |\n| | c**  |  |\n| +------+  |\n| x\\        |\n| y         |\n+-----------+\n",
+     extension: [grid_table: true], parse: [sourcepos_chars: true], render: [sourcepos: true, hardbreaks: true]},
+    {Enum.reduce(1..7, "x", fn _depth, inner ->
+       [first | _] = lines = String.split(inner, "\n")
+       border = "+" <> String.duplicate("-", String.length(first) + 2) <> "+"
+       Enum.join([border | Enum.map(lines, &("| " <> &1 <> " |"))] ++ [border], "\n")
+     end) <> "\n", extension: [grid_table: true], render: [sourcepos: true]},
+    {"+-----------+\n| [r]: /u   |\n|           |\n| [r] [s]   |\n+-----------+\n| x         |\n|           |\n| [t]: /w   |\n+-----------+\n" <>
+       "\n[s]: /v\n\n[r] [s] [t]\n", extension: [grid_table: true], parse: [leave_link_reference_definitions: true], render: [sourcepos: true]},
+    {"+-------------+\n| x[^1]       |\n|             |\n| [^1]: note  |\n+-------------+\n| - [x] a     |\n| - [ ] b     |\n+-------------+\n" <>
+       "\ny[^1] z[^2]\n\n[^2]: other\n", extension: [grid_table: true, footnotes: true, tasklist: true], render: [sourcepos: true]},
+    {"+---------------+\n| | a | b |     |\n| |---|---|     |\n| | c\\|d | e |  |\n+---------------+\n| T             |\n| : d           |\n+---------------+\n",
+     extension: [grid_table: true, table: true, description_lists: true], render: [sourcepos: true]},
+    {"+-----------+\n| <.b>      |\n| x         |\n| </.b>     |\n+-----------+\n" <> "\n+---+\n| <.c>\ny\n</.c>\nz\n",
+     extension: [grid_table: true, phoenix_heex: true], render: [sourcepos: true, unsafe: true]},
+    {"+----+----+\n| 日 | é  |\n+----+----+\n|本\\ | e\u0301x |\n| 好 | y  |\n+----+----+\n" <> "\n+---+\n| 日 |\n+---+\n",
+     extension: [grid_table: true], parse: [sourcepos_chars: true], render: [sourcepos: true]},
+    {"+-------+\n|\ta   |\n+-------+\n\n+-------+\n| \ta   |\n+-------+\n\n+--------+\n|a\tb    |\n+--------+\n\n  +-------+\n  |\ta     |\n  +-------+\n\n+---+\n|\ta\n+---+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+-----------+\n| \t\tfoo |\n+-----------+\n\n  +---------+\n  |\t\tfoo |\n  +---------+\n\n+-----------+\n|\t\tfoo |\n+-----------+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+--+\n| a | b|\n+===+==|\n| c | d|\n+---+--+\n\n+-----+\n| a\u0001b |\n+-----+\n\n+----+\n| a\u0001b |\n+----+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+---+\n| a | b |\n+---|---+\n| c | d |\n+---+---+\n\n+---+---+\n| a |b  |\n|\\  |\\  |\n| b |c  |\n+---+---+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+--------------+\n| +---+        |\n| | a          |\n| -\t\tfoo    |\n+--------------+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+\n+ <.b>\n  <.b>\n  x\n  </.b>\n  </.b>\n  y\n",
+     extension: [grid_table: true, phoenix_heex: true], render: [sourcepos: true, unsafe: true]},
+    {"+-+\n|a|\n+++\n|||\n+++\n", extension: [grid_table: true], render: [grid_table_widths: true]},
+    {"+---+\n+ <div>", extension: [grid_table: true], render: [sourcepos: true, unsafe: true]},
+    {"- x\n\n  +---+\n  | a |\n  +---+\n\n> +---+\n> | b |\n> +---+\n\n   +---+\n   | c |\n   +---+\n\n    +---+\n    | d |\n    +---+\n\ny\n+---+\n| e |\n+---+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+\n| a |\n+---+\n+---+\n| b |\n+---+\nx\n\n+---+\n| c |\n+---+\n# h\n\n+---+ \t\n| d |\t\n+---+  \n- i\n\n+---+\n| e |\n+---+",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+\n| a\n| b\nc\n\n+---+\n| a |\n+ b +\n\n+---+\n| a |\n+---+ x\n\n+---+\n| a\n===\n\n  +---+\n  | a |\n   +---+\n\n+---+\n | a |\n+---+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"> +---+\n| a |\n+---+\n\n> +---+\n> | a\nb\n\n- +---+\n  | a\n- b\n\n+---+\n| a |\n+ ```\nx\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+\n| [x]: /u\n\n[x]\n\n+-----+\n| a  |\n+-----+\n\n+---+\n| - a\n|   b\nc\n\n+---+\n|     code\nx\n",
+     extension: [grid_table: true], parse: [leave_link_reference_definitions: true], render: [sourcepos: true]},
+    {"+---+---+\n| a | b |\n|---|---|\n| c | d |\n\n| a |\n|---|\n+---+\n| b |\n+---+\n",
+     extension: [grid_table: true, table: true], render: [sourcepos: true]},
+    {">>>\n+---+\n| a |\n>>>\nb\n\n>>>\n+---+\n| c |\n+---+\n>>>\n\n> [!NOTE]\n> +---+\n> | d |\n> +---+\n\n[^1]: +---+\n      | e |\n      +---+\n\nT\n: +---+\n  | f |\n  +---+\n\ng[^1]\n",
+     extension: [grid_table: true, multiline_block_quotes: true, alerts: true, footnotes: true, description_lists: true], render: [sourcepos: true]},
+    {"+---+\r\n| a |\r\n+---+\r\n\r\n+-----+\r| a\\  |\r| b   |\r+-----+\rc\\\r\nd\r\n\r\n+-+\r\nb",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+-+\n|\r\n+\n\n+-+\r| a\rb\r", extension: [grid_table: true], render: [sourcepos: true]},
+    {"+-----+\n| a   |\n|     |\n| b   |\n+-----+\n|     |\n+-----+\n+-----+\n| === |\n+-----+\n" <> "\n+-+-+\n+-+-+\n\n+---+\n\n++\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+-------+\n| x     |\n+---+   |\n|   |   |\n+---+---+\n" <>
+       "\n" <>
+       "+---+---+\n| a | b |\n+---+   |\n| c |   |\n+---+   |\n" <>
+       "\n" <> "+:------:+\n| a      |\n+---+----+\n| b | c  |\n+---+----+\n" <> "\n+-:-+\n| a |\n+---+\n",
+     extension: [grid_table: true], render: [sourcepos: true]},
+    {"+---+\n| a |\n+---+\n", render: [grid_table_widths: true]},
     {"T\n: a\n", []},
     {Enum.map_join(0..110, "\n", &(String.duplicate("  ", &1) <> ": a")) <> "\n", extension: [description_lists: true]}
   ]
@@ -359,10 +426,19 @@ defmodule MDExPure.DifferentialTest do
   # comrak's limits on tables. A row holds at most 65,535 cells, and rows stop
   # being added once more than 500,000 cells were made up for rows that are
   # shorter than their header row: the lines after that are a paragraph.
-  # 4 seconds: run it with `mix test --include exhaustive` after a change to tables.
+  # The count goes into the cells of a grid table and comes back out of them.
+  # 8 seconds: run it with `mix test --include exhaustive` after a change to tables.
   @tag :exhaustive
   test "HTML of tables at comrak's limits" do
+    short_rows = fn rows -> String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", rows) end
+    border = "+" <> String.duplicate("-", 2_003) <> "+\n"
+
+    in_a_cell =
+      border <> (short_rows.(300) |> String.split("\n", trim: true) |> Enum.map_join(&("| " <> String.pad_trailing(&1, 2_001) <> " |\n"))) <> border
+
     documents = [
+      short_rows.(500) <> "\n" <> in_a_cell,
+      in_a_cell <> "\n" <> short_rows.(500),
       String.duplicate("|a", 65_535) <> "|\n" <> String.duplicate("|-", 65_535) <> "|\na\n",
       String.duplicate("|a", 65_536) <> "|\n" <> String.duplicate("|-", 65_536) <> "|\na\n",
       String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", 510),
@@ -372,12 +448,40 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for markdown <- documents do
-      options = [extension: [table: true, front_matter_delimiter: "---"], render: [sourcepos: true]]
+      options = [extension: [table: true, grid_table: true, front_matter_delimiter: "---"], render: [sourcepos: true]]
       {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
       {:ok, html} = MDExPure.markdown_to_html(markdown, options)
 
       assert html == reference_html
     end
+  end
+
+  # `MDExPure.Unicode.width/1` against the unicode-width crate inside
+  # mdex_native: a line of a grid table cell that is padded by the width
+  # mdex_pure gives its character draws a grid only when comrak counts the same
+  # width. 18 seconds: run it with `mix test --include exhaustive` after `mise run vendor-unicode-width`.
+  @tag :exhaustive
+  test "grid table width of every character" do
+    options = [extension: [grid_table: true], render: [sourcepos: true]]
+    chars = Enum.concat([1..8, [0x0B, 0x0C], 0x0E..0x1F, 0x7F..0xD7FF, 0xE000..0x10FFFF])
+
+    for chunk <- Enum.chunk_every(chars, 64) do
+      rows = for char <- chunk, do: ["|", <<char::utf8>>, String.duplicate(" ", 4 - MDExPure.Unicode.width(char)), "|\n"]
+      markdown = IO.iodata_to_binary(["+----+\n", rows, "+----+\n"])
+      {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+
+      assert String.starts_with?(reference_html, "<table"), "a character from #{hd(chunk)} to #{List.last(chunk)} has another width in comrak"
+      assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
+    end
+  end
+
+  # comrak's `pathological_grid_table_cells`: a grid of 200 columns and 200 rows.
+  test "HTML of a grid table of 40,000 cells" do
+    separator = "+" <> String.duplicate("-+", 200) <> "\n"
+    markdown = separator <> String.duplicate("|" <> String.duplicate("a|", 200) <> "\n" <> separator, 200)
+    options = [extension: [grid_table: true]]
+
+    assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, options)
   end
 
   test "reference expansion limit counts the bytes after the front matter" do

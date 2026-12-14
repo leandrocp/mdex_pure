@@ -10,7 +10,7 @@ defmodule MDExPure do
   the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`),
   the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
   the extensions `alerts`, `shortcodes`, `phoenix_heex`, `subscript`, `superscript`, `highlight`, `insert`, `spoiler`,
-  `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists` and the four math options,
+  `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table` and the four math options,
   and the four attribute options, as `parse_document/2`, `markdown_to_html/2` and `document_to_html/2`. The README lists the options
   that are read; the others, which includes the other extensions, are ignored.
   `anchorize/1` and `dangerous_url?/1` work; the remaining functions report

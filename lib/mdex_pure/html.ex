@@ -195,6 +195,11 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
+  defp format_node(%MDExPure.Subtext{} = node, out, context, _env) do
+    out = out |> cr(context) |> write("<p><sub") |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, false, MDExPure.Subtext) |> write("</sub></p>") |> lf(context)
+  end
+
   defp format_node(%MDExPure.CodeBlock{} = node, out, context, _env) do
     {pre_attributes, code_attributes} = code_block_attributes(node, context)
 

@@ -46,6 +46,11 @@ defmodule MDExPure.Scanners do
   """
   def atx_heading_start(s), do: matched(scan_atx_heading_start(s))
 
+  defparsecp(:scan_atx_subtext_start, ignore(string("-#") |> choice([times(ascii_char([?\s, ?\t]), min: 1), line_end])))
+
+  @spec atx_subtext_start(binary()) :: pos_integer() | nil
+  def atx_subtext_start(s), do: matched(scan_atx_subtext_start(s))
+
   # [`]{3,} / [^`\r\n\xff]*[\r\n\xff]
   # [~]{3,} / [^\r\n\xff]*[\r\n\xff]
   defparsecp(

@@ -55,6 +55,7 @@ defmodule MDExPure.Parser.Blocks do
       marker_run: nil,
       phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
       spoiler: Map.get(options.extension, :spoiler, false),
+      greentext: Map.get(options.extension, :greentext, false),
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
@@ -227,7 +228,7 @@ defmodule MDExPure.Parser.Blocks do
     {row != nil, %{p | table_row: row}}
   end
 
-  defp continues(p, %{type: type}, _rest) when type in [:heading, :table_row], do: {false, p}
+  defp continues(p, %{type: type}, _rest) when type in [:heading, :subtext, :table_row], do: {false, p}
   defp continues(p, _block, _rest), do: {true, p}
 
   defp find_first_nonspace(p) do
@@ -326,7 +327,7 @@ defmodule MDExPure.Parser.Blocks do
       else
         p = marker_run(p)
 
-        handle_alert(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_code_fence(p) || handle_heex(p, container) ||
+        handle_alert(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_atx_subtext(p) || handle_code_fence(p) || handle_heex(p, container) ||
           handle_html_block(p, container) ||
           handle_setext_heading(p, container)
       end
@@ -385,7 +386,7 @@ defmodule MDExPure.Parser.Blocks do
   defp handle_alert(_p), do: nil
 
   defp handle_blockquote(p) do
-    if byte_at(p.line, p.first_nonspace) == ?> do
+    if byte_at(p.line, p.first_nonspace) == ?> and not (p.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))) do
       startpos = p.first_nonspace
       p = advance_offset(p, p.first_nonspace + 1 - p.offset, false)
       p = if space_or_tab?(byte_at(p.line, p.offset)), do: advance_offset(p, 1, true), else: p
@@ -416,6 +417,13 @@ defmodule MDExPure.Parser.Blocks do
       p
       |> advance_offset(startpos + matched - p.offset, false)
       |> add_child(:heading, startpos + 1, %{level: level, setext: false, closed: false})
+    end
+  end
+
+  defp handle_atx_subtext(p) do
+    if matched = option(p, :extension, :subtext) && Scanners.atx_subtext_start(rest(p.line, p.first_nonspace)) do
+      startpos = p.first_nonspace
+      p |> advance_offset(startpos + matched - p.offset, false) |> add_child(:subtext, startpos + 1)
     end
   end
 
@@ -828,7 +836,7 @@ defmodule MDExPure.Parser.Blocks do
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
 
-  defp accepts_lines?(type), do: type in [:paragraph, :heading, :code_block, :heex_block]
+  defp accepts_lines?(type), do: type in [:paragraph, :heading, :subtext, :code_block, :heex_block]
 
   defp close_unmatched_blocks(%{unmatched: 0} = p), do: p
   defp close_unmatched_blocks(p), do: p |> close_top() |> close_unmatched_blocks()
@@ -887,7 +895,7 @@ defmodule MDExPure.Parser.Blocks do
     last_line_blank =
       p.blank and
         case container.type do
-          type when type in [:block_quote, :alert, :heading, :thematic_break] -> false
+          type when type in [:block_quote, :alert, :heading, :subtext, :thematic_break] -> false
           :code_block -> not container.fenced
           :item -> container.children != [] or unmatched != [] or elem(container.start, 0) != p.line_number
           _ -> true
@@ -897,7 +905,7 @@ defmodule MDExPure.Parser.Blocks do
     ancestors = Enum.map(ancestors, &%{&1 | last_line_blank: false})
     p = %{p | stack: unmatched ++ [container | ancestors]}
 
-    if p.unmatched > 0 and not p.blank and hd(p.stack).type == :paragraph do
+    if p.unmatched > 0 and not p.blank and not p.greentext and hd(p.stack).type == :paragraph do
       # A lazy continuation line of the deepest paragraph.
       p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(p.line)
     else
@@ -945,7 +953,7 @@ defmodule MDExPure.Parser.Blocks do
     add_line(p, p.line)
   end
 
-  defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:paragraph, :heading] do
+  defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:paragraph, :heading, :subtext] do
     p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(p.line)
   end
 
@@ -1435,6 +1443,11 @@ defmodule MDExPure.Parser.Blocks do
     {nodes, refmap} = parse_inlines(block, refmap, context, nil)
     node = %MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}
     {%{node | attrs: Map.get(block, :attrs)}, refmap}
+  end
+
+  defp to_node(%{type: :subtext} = block, refmap, context) do
+    {nodes, refmap} = parse_inlines(block, refmap, context, nil)
+    {%MDExPure.Subtext{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :code_block} = block, refmap, _context) do

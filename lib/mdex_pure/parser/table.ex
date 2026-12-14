@@ -130,7 +130,7 @@ defmodule MDExPure.Parser.Table do
   defp unescape_pipes(string, len, pos, offset, acc, size, pipes) when pos < len do
     case :binary.match(string, "\\", scope: {pos, len - pos}) do
       {index, 1} ->
-        if rest(string, index) |> String.starts_with?("\\|") do
+        if index + 1 < len and :binary.at(string, index + 1) == ?| do
           size = size + index - offset
           unescape_pipes(string, len, index + 2, index + 1, [acc | binary_part(string, offset, index - offset)], size, [size | pipes])
         else
@@ -143,7 +143,7 @@ defmodule MDExPure.Parser.Table do
   end
 
   defp unescape_pipes(string, _len, _pos, offset, acc, _size, pipes) do
-    {IO.iodata_to_binary([acc | rest(string, offset)]), Enum.reverse(pipes)}
+    {IO.iodata_to_binary([acc | rest(string, offset)]), :lists.reverse(pipes)}
   end
 
   @doc """

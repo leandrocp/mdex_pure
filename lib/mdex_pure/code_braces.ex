@@ -267,7 +267,12 @@ defmodule MDExPure.CodeBraces do
   defp pop(st, _name), do: st
 
   defp pop_to(%{stack: [top | stack], open: open} = st, name) do
-    open = if open[top] == 1, do: Map.delete(open, top), else: Map.update!(open, top, &(&1 - 1))
+    open =
+      case open do
+        %{^top => 1} -> Map.delete(open, top)
+        %{^top => count} -> %{open | top => count - 1}
+      end
+
     st = %{st | stack: stack, open: open, codes: if(top == "code", do: st.codes - 1, else: st.codes)}
     if top == name, do: st, else: pop_to(st, name)
   end
@@ -408,12 +413,17 @@ defmodule MDExPure.CodeBraces do
         st
 
       _ ->
-        escaped = bin |> binary_part(from, to - from) |> :binary.replace("{", "&lbrace;", [:global]) |> :binary.replace("}", "&rbrace;", [:global])
+        escaped = bin |> binary_part(from, to - from) |> escape_braces(<<>>)
         %{st | out: [st.out, binary_part(bin, st.copied, from - st.copied), escaped], copied: to}
     end
   end
 
   defp text(st, _from, _to), do: st
+
+  defp escape_braces(<<?{, rest::binary>>, acc), do: escape_braces(rest, <<acc::binary, "&lbrace;">>)
+  defp escape_braces(<<?}, rest::binary>>, acc), do: escape_braces(rest, <<acc::binary, "&rbrace;">>)
+  defp escape_braces(<<byte, rest::binary>>, acc), do: escape_braces(rest, <<acc::binary, byte>>)
+  defp escape_braces(<<>>, acc), do: acc
 
   defp finish(st, ls, text_end), do: st |> text(ls, text_end) |> done()
 

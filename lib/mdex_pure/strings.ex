@@ -49,13 +49,20 @@ defmodule MDExPure.Strings do
   """
   @spec normalize_code(binary()) :: binary()
   def normalize_code(v) do
-    v = :binary.replace(v, "\n", " ", [:global])
-    size = byte_size(v)
-
-    if size >= 2 and :binary.first(v) == ?\s and :binary.last(v) == ?\s and not only_spaces?(v),
-      do: binary_part(v, 1, size - 2),
-      else: v
+    case :binary.split(v, "\n", [:global]) do
+      [_line] -> strip_code(v)
+      [line | lines] -> [line | spaced(lines)] |> IO.iodata_to_binary() |> strip_code()
+    end
   end
+
+  defp spaced([line | lines]), do: [?\s, line | spaced(lines)]
+  defp spaced([]), do: []
+
+  defp strip_code(<<?\s, _rest::binary>> = v) when byte_size(v) >= 2 do
+    if :binary.last(v) == ?\s and not only_spaces?(v), do: binary_part(v, 1, byte_size(v) - 2), else: v
+  end
+
+  defp strip_code(v), do: v
 
   defp only_spaces?(<<?\s, rest::binary>>), do: only_spaces?(rest)
   defp only_spaces?(rest), do: rest == <<>>
@@ -94,18 +101,19 @@ defmodule MDExPure.Strings do
 
   @spec clean_title(binary()) :: binary()
   def clean_title(<<>>), do: <<>>
+  def clean_title(title), do: title |> unquote_title() |> Entity.unescape_html() |> unescape()
 
-  def clean_title(title) do
-    size = byte_size(title)
-
-    inner =
-      case {:binary.first(title), :binary.last(title)} do
-        {open, close} when size >= 2 and {open, close} in [{?', ?'}, {?(, ?)}, {?", ?"}] -> binary_part(title, 1, size - 2)
-        _ -> title
-      end
-
-    inner |> Entity.unescape_html() |> unescape()
+  @spec unquote_title(binary()) :: binary()
+  def unquote_title(<<open, _rest::binary>> = title) when byte_size(title) >= 2 do
+    case {open, :binary.last(title)} do
+      {?', ?'} -> binary_part(title, 1, byte_size(title) - 2)
+      {?(, ?)} -> binary_part(title, 1, byte_size(title) - 2)
+      {?", ?"} -> binary_part(title, 1, byte_size(title) - 2)
+      _ -> title
+    end
   end
+
+  def unquote_title(title), do: title
 
   @doc """
   The key of a link label in the reference map: trimmed, each run of whitespace

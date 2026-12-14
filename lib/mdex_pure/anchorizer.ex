@@ -19,7 +19,7 @@ defmodule MDExPure.Anchorizer do
   end
 
   defp choose(id, uniq, ids) do
-    anchor = if uniq == 0, do: id, else: "#{id}-#{uniq}"
+    anchor = if uniq == 0, do: id, else: <<id::binary, ?-, Integer.to_string(uniq)::binary>>
     if MapSet.member?(ids, anchor), do: choose(id, uniq + 1, ids), else: {anchor, uniq}
   end
 

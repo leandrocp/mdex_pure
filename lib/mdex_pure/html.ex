@@ -110,6 +110,21 @@ defmodule MDExPure.Html do
     out |> cr(context) |> write("<hr") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
+  # comrak's `render_table`, `render_table_row` and `render_table_cell`. The
+  # rows after the first one are in a `<tbody>`, which the first row after a
+  # header row opens.
+  defp format_node(%MDExPure.Table{nodes: rows, alignments: alignments} = node, out, context, _env) do
+    out = out |> cr(context) |> write("<table") |> render_sourcepos(node, context) |> write(">") |> lf(context)
+
+    {out, _previous_header} =
+      Enum.reduce(rows, {out, false}, fn %MDExPure.TableRow{header: header} = row, {out, previous_header} ->
+        {render_table_row(row, out, context, alignments, previous_header), header}
+      end)
+
+    out = if match?([_, _ | _], rows), do: out |> cr(context) |> write("</tbody>") |> lf(context), else: out
+    out |> cr(context) |> write("</table>") |> lf(context)
+  end
+
   # HTML renders nothing for a link reference definition.
   defp format_node(%MDExPure.LinkReferenceDefinition{}, out, _context, _env), do: out
 
@@ -188,6 +203,40 @@ defmodule MDExPure.Html do
   defp format_node(%module{}, _out, _context, _env) do
     raise ArgumentError, "MDExPure cannot render #{inspect(module)} to HTML yet"
   end
+
+  defp render_table_row(%MDExPure.TableRow{header: header, nodes: cells} = row, out, context, alignments, previous_header) do
+    out = cr(out, context)
+
+    out =
+      cond do
+        header -> out |> write("<thead>") |> lf(context)
+        previous_header -> out |> write("<tbody>") |> lf(context)
+        true -> out
+      end
+
+    out = out |> write("<tr") |> render_sourcepos(row, context) |> write(">")
+    tag = if header, do: "th", else: "td"
+
+    {out, _alignments} =
+      Enum.reduce(cells, {out, alignments}, fn %MDExPure.TableCell{} = cell, {out, alignments} ->
+        {alignment, alignments} =
+          case alignments do
+            [alignment | alignments] -> {alignment, alignments}
+            [] -> {:none, []}
+          end
+
+        out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context) |> write([render_alignment(alignment), ">"])
+        {cell.nodes |> render_nodes(out, context, false, MDExPure.TableCell) |> write(["</", tag, ">"]), alignments}
+      end)
+
+    out = out |> cr(context) |> write("</tr>")
+    if header, do: out |> cr(context) |> write("</thead>"), else: out
+  end
+
+  defp render_alignment(:left), do: " align=\"left\""
+  defp render_alignment(:right), do: " align=\"right\""
+  defp render_alignment(:center), do: " align=\"center\""
+  defp render_alignment(:none), do: []
 
   # The text of an image's description, which becomes its `alt`.
   defp plain(nodes, out) do

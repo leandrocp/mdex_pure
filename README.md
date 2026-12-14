@@ -13,7 +13,7 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `MDExPure.parse_document/2`, `MDExPure.markdown_to_html/2` and `MDExPure.document_to_html/2` work. All 652 examples of the CommonMark spec render the HTML the spec expects, and the documents equal the ones `mdex_native` builds, with the `sourcepos` of every node.
 - `parse:` reads `smart`, `default_info_string`, `ignore_setext`, `leave_link_reference_definitions`, `escaped_char_spans`, `sourcepos_chars` and `relaxed_autolinks` (only for how `[` and `]` are escaped in `href`).
 - `render:` reads `unsafe`, `escape`, `hardbreaks`, `sourcepos`, `github_pre_lang`, `full_info_string`, `gfm_quirks`, `compact_html`, `escaped_char_spans`, `ignore_empty_links` and `figure_with_caption`.
-- `extension:` reads `strikethrough`.
+- `extension:` reads `strikethrough` and `table`. A table cell is not read with the rule of `spoiler` (`||text||`) yet, so a `|` inside a spoiler ends the cell.
 - Every other option is ignored without an error, so a document that needs another extension renders without it. That covers the rest of `extension:` and the options that belong to an extension, such as `relaxed_tasklist_matching` and `tasklist_classes`.
 - `markdown_to_xml/2`, `document_to_xml/2`, `document_to_commonmark/2`, `anchorize/1`, `dangerous_url?/1` and `safe_html/2` report `MDExPure.NotImplementedError`.
 
@@ -27,7 +27,8 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 
 - `test/property_test.exs` builds random documents with StreamData, under random combinations of the options above, and compares the HTML and the document with `mdex_native`'s.
 - `test/unicode_test.exs` checks the two Unicode tables against `mdex_native`: which characters are punctuation next to `*` and `_`, and how link labels fold case. `mix test --include exhaustive` checks them for every code point, which takes 30 seconds.
-- `test/scaling_test.exs` renders 29 inputs that make a naive Markdown parser quadratic, at two sizes, and fails when doubling the input more than 2.6 times the BEAM reductions.
+- `test/differential_test.exs` has one more test behind `--include exhaustive`, which takes 4 seconds: tables at comrak's limits of 65,535 cells in a row and 500,000 cells made up for short rows.
+- `test/scaling_test.exs` renders 42 inputs that make a naive Markdown parser quadratic, at two sizes, and fails when doubling the input more than 2.6 times the BEAM reductions.
 - `test/fuzz_test.exs` is a coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that compares the HTML and the document with `mdex_native`'s. `mix test` runs its seeds and the failing inputs saved in `test/fixtures/fuzz/`. `mix fuzz "test/fuzz_test.exs:fuzz mdex_pure matches mdex_native"` fuzzes it until an input fails, and the Fuzz workflow does that for an hour every night. ex_fuzz needs Elixir 1.16, so on Elixir 1.15 this file is skipped.
 
 `test/fixtures/known_failures.exs` lists the examples mdex_pure does not pass yet. An example that starts passing fails its test until it is removed from the list. `MIX_ENV=test mix mdex_pure.known_failures` rewrites the list from the examples that fail now; the diff must only remove examples.

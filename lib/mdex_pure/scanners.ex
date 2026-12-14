@@ -1,8 +1,8 @@
 defmodule MDExPure.Scanners do
   @moduledoc false
 
-  # Port of the rules of comrak 1.4.0's src/scanners.re that CommonMark with
-  # default options uses, with comrak's function names.
+  # Port of the rules of comrak 1.4.0's src/scanners.re that CommonMark and the
+  # ported extensions use, with comrak's function names.
   #
   # Every function takes a binary that starts where the scan starts and returns
   # the number of bytes matched or `nil`, unless its comment says otherwise.
@@ -407,6 +407,72 @@ defmodule MDExPure.Scanners do
       {:error, _reason, _rest, _context, _line, _offset} -> nil
     end
   end
+
+  ## Tables
+
+  table_spacechar = ascii_char([?\s, ?\t])
+  table_newline = choice([string("\r\n"), ascii_char([?\r, ?\n])])
+  # table_spacechar*[:]?[-]+[:]?table_spacechar*
+  table_delimiter =
+    repeat(table_spacechar)
+    |> optional(ascii_char([?:]))
+    |> times(ascii_char([?-]), min: 1)
+    |> optional(ascii_char([?:]))
+    |> repeat(table_spacechar)
+
+  # [|]? table_delimiter ([|] table_delimiter)* [|]? table_spacechar* (table_newline|[\xff])
+  defparsecp(
+    :scan_table_start,
+    ignore(
+      optional(ascii_char([?|]))
+      |> concat(table_delimiter)
+      |> repeat(ascii_char([?|]) |> concat(table_delimiter))
+      |> optional(ascii_char([?|]))
+      |> repeat(table_spacechar)
+      |> choice([table_newline, eos()])
+    )
+  )
+
+  @doc """
+  The length of the delimiter row of a table, with its line ending.
+  """
+  def table_start(s), do: matched(scan_table_start(s))
+
+  # ([\\][^\xff\r\n]|[^\xff|\r\n\\])+ [\\]? | [\\]
+  #
+  # A backslash takes the byte after it, so `\|` does not end the cell. Only a
+  # backslash at the end of the line stands alone.
+  defparsecp(
+    :scan_table_cell,
+    ignore(
+      choice([
+        times(
+          choice([
+            ascii_char([?\\]) |> ascii_char(not: ?\r, not: ?\n),
+            ascii_char(not: ?|, not: ?\r, not: ?\n, not: ?\\)
+          ]),
+          min: 1
+        )
+        |> optional(ascii_char([?\\])),
+        ascii_char([?\\])
+      ])
+    )
+  )
+
+  @doc """
+  The length of a table cell that is not empty, up to the `|` or the line ending after it.
+  """
+  def table_cell(s), do: matched(scan_table_cell(s))
+
+  # [|] table_spacechar*
+  defparsecp(:scan_table_cell_end, ignore(ascii_char([?|]) |> repeat(table_spacechar)))
+
+  def table_cell_end(s), do: matched(scan_table_cell_end(s))
+
+  # table_spacechar* table_newline
+  defparsecp(:scan_table_row_end, ignore(repeat(table_spacechar) |> concat(table_newline)))
+
+  def table_row_end(s), do: matched(scan_table_row_end(s))
 
   defp matched({:ok, _acc, _rest, _context, _line, offset}), do: offset
   defp matched({:error, _reason, _rest, _context, _line, _offset}), do: nil

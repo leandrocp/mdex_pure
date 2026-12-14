@@ -21,7 +21,8 @@ defmodule MDExPure.PropertyTest do
                    ["\u00A0x", "é"] ++
                    ["`a", "b`", "``x", "y``", "[l](", "/u)", "[l](/u", "'t')", "<a", "b>", "href='x'", "*a", "b*", "**a", "b**", "_é", "é_"] ++
                    ["[r][", "r]", "![i", "](s)", "a  \t", "\tb", "é `c", "d` é", "\\", "<!--", "x -->", "x #", "*a  ", "[a *b", "c* d]"] ++
-                   ["é*é*é", "[é](é)"]
+                   ["é*é*é", "[é](é)"] ++
+                   ["| a | b |", "|a|b", "a | b", "-|-", "| - | - |", ":-|-:", "|-", "| c", "a\\|b", "| `x\\|y` |"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -46,7 +47,36 @@ defmodule MDExPure.PropertyTest do
                   [:ignore_empty_links, :figure_with_caption]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough]
+  @extensions [:strikethrough, :table]
+
+  # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
+  @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
+                 ["\t", "  ", "[r]", "é\\|é", "x\\|", "\\|\\|", "_e\\|_", "\\\\|", ":-", "---"]
+  @table_separators ["|", "|", " | ", " | ", "| ", " |", "||", "\t|", "|\t"]
+  @table_delimiters ["-", "-", "--", "---", ":-", "-:", ":-:", " - ", " :-: ", "-\t"]
+  @table_row_starts ["", "|", "| "]
+  @table_row_ends ["", "|", " |", "| ", " "]
+  @table_line_starts ["", "", "", "", "> ", "- ", "  ", "   ", "    ", "1. ", "\t", ">", "  - "]
+  @table_other_lines [
+    "",
+    "text",
+    "a\\|b",
+    "[r]: /u",
+    "# h",
+    "===",
+    "---",
+    "```",
+    "<div>",
+    "\\|",
+    "x | y",
+    "|",
+    "||",
+    "| |",
+    "a  ",
+    "c\\",
+    "-|-",
+    ":-"
+  ]
 
   defp options do
     gen all(
@@ -89,6 +119,46 @@ defmodule MDExPure.PropertyTest do
             max_runs: 1_000
           ) do
       assert_same_as_reference(IO.iodata_to_binary([start, pieces, ending]), options)
+    end
+  end
+
+  # A header row and a delimiter row with as many cells, under an optional
+  # line of paragraph, then rows with any number of cells and other lines.
+  property "tables" do
+    row = fn cells, count ->
+      gen all(
+            start <- member_of(@table_row_starts),
+            cells <- list_of(member_of(cells), length: count),
+            separators <- list_of(member_of(@table_separators), length: count),
+            stop <- member_of(@table_row_ends)
+          ) do
+        IO.iodata_to_binary([start, cells |> Enum.zip_with(separators, &[&1, &2]) |> List.flatten() |> Enum.drop(-1), stop])
+      end
+    end
+
+    check all(
+            columns <- integer(1..4),
+            {container, indent} <- member_of([{"", ""}, {"", ""}, {"> ", "> "}, {"- ", "  "}, {"1. ", "   "}, {"  ", "  "}]),
+            preface <- member_of(["", "", "", "text\n", "a\\|b\n", "[r]: /u\n", "x | y\n", "c\\\\\n"]),
+            header <- row.(@table_cells, columns),
+            delimiter <- row.(@table_delimiters, columns),
+            header_ending <- member_of(["\n", "\n", "\r\n", "\r"]),
+            lines <-
+              list_of(
+                gen all(
+                      start <- member_of(@table_line_starts),
+                      content <- one_of([bind(integer(1..5), &row.(@table_cells, &1)), member_of(@table_other_lines)]),
+                      ending <- member_of(@line_endings)
+                    ) do
+                  start <> content <> ending
+                end,
+                max_length: 6
+              ),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      preface = if preface == "", do: "", else: preface <> indent
+      assert_same_as_reference(IO.iodata_to_binary([container, preface, header, header_ending, indent, delimiter, "\n", lines]), options)
     end
   end
 

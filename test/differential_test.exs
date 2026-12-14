@@ -39,7 +39,19 @@ defmodule MDExPure.DifferentialTest do
     {"> 好 [a\n> 好](好 \"好\")好\n", parse: [sourcepos_chars: true]},
     # `compact_html` keeps the line ending between an HTML block and a paragraph of a tight list.
     {"- a\n  <!-- c -->\n- <!-- d -->\n  b\n- e\n\n> <p>\n\nx\n", render: [compact_html: true]},
-    {"- a\n\n  <div>\n  b\n\n- c\n- <b>\n- d\n  <i>\n  e\n", render: [compact_html: true, unsafe: true]}
+    {"- a\n\n  <div>\n  b\n\n- c\n- <b>\n- d\n  <i>\n  e\n", render: [compact_html: true, unsafe: true]},
+    # The source positions of comrak's `escaped_pipe_sourcepos` tests: no node covers the backslash of `\\|`.
+    {"| a\\|b *c* |\n| - |\n", extension: [table: true]},
+    {"| `x\\|y` |\n| - |\n", extension: [table: true]},
+    {"| \\|a |\n| - |\n", extension: [table: true]},
+    {"| a\\|b\\|c | d |\n| - | - |\n| é\\|f | g |\n", extension: [table: true]},
+    # The lines above the header row stay a paragraph, which keeps its link reference definition as text.
+    {"a\\|b\n  c\\|d\n| h |\n| - |\n", extension: [table: true]},
+    {"[r]: /u\nx | y\n-|-\n1\n\n[r]\n", extension: [table: true]},
+    # A row with fewer cells than the header row is filled, one with more is cut, and another block ends the table.
+    {"| a | b | c |\n|:-|-:|:-:|\n| 1\n| 1 | 2 | 3 | 4 |\n> q\n| not | a | row |\n", extension: [table: true], render: [sourcepos: true]},
+    {"- | a | b |\n  | - | - |\n  | c | d |\n | e |\nf\n", extension: [table: true], render: [sourcepos: true]},
+    {"| a |\r\n| - |\r\n| b |\r\n\r\n|x|\n|-|-|\n", extension: [table: true], parse: [sourcepos_chars: true]}
   ]
 
   test "documents and HTML of hand-written documents" do
@@ -48,6 +60,27 @@ defmodule MDExPure.DifferentialTest do
 
       assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, Fixtures.to_pure(reference_document)}}
       assert {markdown, MDExPure.markdown_to_html(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_html(markdown, options)}
+    end
+  end
+
+  # comrak's limits on tables. A row holds at most 65,535 cells, and rows stop
+  # being added once more than 500,000 cells were made up for rows that are
+  # shorter than their header row: the lines after that are a paragraph.
+  # 4 seconds: run it with `mix test --include exhaustive` after a change to tables.
+  @tag :exhaustive
+  test "HTML of tables at comrak's limits" do
+    documents = [
+      String.duplicate("|a", 65_535) <> "|\n" <> String.duplicate("|-", 65_535) <> "|\na\n",
+      String.duplicate("|a", 65_536) <> "|\n" <> String.duplicate("|-", 65_536) <> "|\na\n",
+      String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", 510)
+    ]
+
+    for markdown <- documents do
+      options = [extension: [table: true], render: [sourcepos: true]]
+      {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+      {:ok, html} = MDExPure.markdown_to_html(markdown, options)
+
+      assert html == reference_html
     end
   end
 

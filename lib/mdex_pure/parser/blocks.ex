@@ -12,6 +12,7 @@ defmodule MDExPure.Parser.Blocks do
 
   alias MDExPure.Entity
   alias MDExPure.Parser.Inlines
+  alias MDExPure.Parser.Table
   alias MDExPure.Scanners
   alias MDExPure.Strings
 
@@ -19,6 +20,8 @@ defmodule MDExPure.Parser.Blocks do
   @code_indent 4
   @max_nesting_depth 100
   @max_ref_size_floor 100_000
+  # comrak's `table::MAX_AUTOCOMPLETED_CELLS`.
+  @max_autocompleted_cells_floor 500_000
 
   @doc """
   Parses Markdown into an `MDExPure.Document`.
@@ -28,6 +31,8 @@ defmodule MDExPure.Parser.Blocks do
       stack: [block(:document, {1, 1}, {1, 1})],
       unmatched: 0,
       line: "",
+      # Whether the line has a tab. Without one, every byte is one column.
+      line_has_tab: false,
       offset: 0,
       column: 0,
       first_nonspace: 0,
@@ -42,6 +47,11 @@ defmodule MDExPure.Parser.Blocks do
       last_line_length: 0,
       last_content_line_end: {0, 0},
       refmap: Inlines.new_refmap(max(byte_size(md), @max_ref_size_floor)),
+      # The cells added to rows that are shorter than their header row.
+      autocompleted_cells: 0,
+      max_autocompleted_cells: max(byte_size(md), @max_autocompleted_cells_floor),
+      # The cells of the line, when an open table was asked whether the line continues it.
+      table_row: nil,
       # The lines that end in "\r\n", as keys.
       crlf_lines: %{},
       options: options
@@ -80,6 +90,7 @@ defmodule MDExPure.Parser.Blocks do
     p = %{
       p
       | line: line,
+        line_has_tab: :binary.match(line, "\t") != :nomatch,
         curline_len: size,
         curline_end_col: end_col,
         offset: 0,
@@ -90,6 +101,7 @@ defmodule MDExPure.Parser.Blocks do
         thematic_break_kill_pos: 0,
         blank: false,
         partially_consumed_tab: false,
+        table_row: nil,
         unmatched: 0
     }
 
@@ -131,7 +143,14 @@ defmodule MDExPure.Parser.Blocks do
   defp continues(p, %{type: :code_block} = code_block, _rest), do: parse_code_block_prefix(p, code_block)
   defp continues(p, %{type: :html_block, block_type: type}, _rest), do: {type <= 5 or not p.blank, p}
   defp continues(p, %{type: :paragraph}, _rest), do: {not p.blank, p}
-  defp continues(p, %{type: :heading}, _rest), do: {false, p}
+  # comrak splits the line into cells here (`table::matches`) and again in
+  # `try_opening_row`. Nothing moves the offset in between, so the cells are kept.
+  defp continues(p, %{type: :table}, _rest) do
+    row = Table.row(rest(p.line, p.first_nonspace))
+    {row != nil, %{p | table_row: row}}
+  end
+
+  defp continues(p, %{type: type}, _rest) when type in [:heading, :table_row], do: {false, p}
   defp continues(p, _block, _rest), do: {true, p}
 
   defp find_first_nonspace(p) do
@@ -239,9 +258,14 @@ defmodule MDExPure.Parser.Blocks do
       {found, p} = if indented, do: {false, p}, else: handle_thematic_break(p, container, all_matched)
 
       cond do
-        found -> {true, p}
-        opened = handle_list(p, container, indented) || handle_code_block(p, indented, maybe_lazy) -> {true, opened}
-        true -> {false, p}
+        found ->
+          {true, p}
+
+        opened = handle_list(p, container, indented) || handle_code_block(p, indented, maybe_lazy) || handle_table(p, container, indented) ->
+          {true, opened}
+
+        true ->
+          {false, p}
       end
     end
   end
@@ -437,7 +461,162 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  ## Tables (comrak's src/parser/table.rs)
+
+  # A paragraph becomes a table when a delimiter row follows a header row, and
+  # a table gets a row from each line that splits into cells. Both are tried
+  # last, so a line that starts another block ends the table.
+  defp handle_table(p, container, indented) do
+    if not indented and option(p, :extension, :table) do
+      case container.type do
+        :paragraph -> try_opening_header(p)
+        :table -> try_opening_row(p, container)
+        _ -> nil
+      end
+    end
+  end
+
+  # The paragraph was continued by this line, so it is the deepest open block.
+  # Its last line is the header row. The lines before it stay a paragraph.
+  defp try_opening_header(%{stack: [paragraph, parent | below]} = p) do
+    line = rest(p.line, p.first_nonspace)
+
+    if not Map.get(paragraph, :table_visited, false) and Scanners.table_start(line) do
+      content = content(paragraph)
+
+      with %{cells: delimiter_cells} <- Table.row(line),
+           %{cells: header_cells} = header_row when length(header_cells) == length(delimiter_cells) <- Table.row(content) do
+        {parent, paragraph} =
+          if header_row.paragraph_offset > 0,
+            do: try_inserting_table_header_paragraph(parent, paragraph, content, header_row),
+            else: {parent, paragraph}
+
+        {start_line, start_column} = start = paragraph.start
+        row_start = header_row.row_start
+
+        cells =
+          Enum.reduce(header_cells, [], fn cell, cells ->
+            cell_start = {start_line, start_column + cell.start_offset - row_start}
+            cell_end = {start_line, start_column + cell.end_offset - row_start}
+            offset = start_column + cell.start_offset - 1 + cell.internal_offset - row_start
+            [table_cell(cell, cell_start, cell_end, offset) | cells]
+          end)
+
+        header_end = {start_line, start_column + byte_size(content) - newlines_of(content) - 1 - row_start}
+        header = block(:table_row, start, header_end, %{header: true, children: cells})
+        p = advance_offset(p, p.curline_end_col - p.offset, false)
+
+        table =
+          block(:table, start, {p.line_number, p.curline_end_col}, %{
+            alignments: Enum.map(delimiter_cells, &Table.alignment/1),
+            num_columns: length(header_cells),
+            num_rows: 1,
+            num_nonempty_cells: length(header_cells),
+            children: [header]
+          })
+
+        %{p | stack: [table, parent | below]}
+      else
+        # The paragraph is not tried again: comrak's `table_visited`.
+        _no_table -> %{p | stack: [Map.put(paragraph, :table_visited, true), parent | below]}
+      end
+    end
+  end
+
+  # comrak inserts the lines before the header row as a paragraph that is never
+  # finalized: link reference definitions in it stay text. The backslash of
+  # every `\|` in it is removed, as in a cell.
+  defp try_inserting_table_header_paragraph(parent, paragraph, content, %{paragraph_offset: paragraph_offset, row_start: row_start}) do
+    if can_contain?(parent.type, :paragraph) do
+      preface = binary_part(content, 0, paragraph_offset)
+      {paragraph_content, escaped_pipes} = Table.unescape_pipes(preface)
+      {newlines, _since_newline} = Table.count_newlines(paragraph_content)
+      paragraph_content = Strings.trim_slice(paragraph_content)
+
+      {start_line, _start_column} = paragraph.start
+      {offsets, [row_offset | _]} = paragraph.offsets |> Enum.reverse() |> Enum.split(newlines)
+      {_newlines, last_line_length} = preface |> binary_part(0, paragraph_offset - newlines_of(preface)) |> Table.count_newlines()
+
+      inserted =
+        block(:paragraph, paragraph.start, {start_line + newlines - 1, (List.last(offsets) || 0) + last_line_length}, %{
+          content: [paragraph_content],
+          offsets: Enum.reverse(offsets),
+          escaped_pipes: Table.escaped_pipe_positions(paragraph_content, escaped_pipes, start_line, List.to_tuple(offsets))
+        })
+
+      paragraph = %{paragraph | start: {start_line + newlines, row_offset + 1 + row_start - paragraph_offset}}
+      {%{parent | children: [inserted | parent.children]}, paragraph}
+    else
+      {parent, paragraph}
+    end
+  end
+
+  defp try_opening_row(p, table) do
+    # The table is the container, so `continues/3` split this line into `table_row`.
+    this_row = if p.blank or p.autocompleted_cells > p.max_autocompleted_cells, do: nil, else: p.table_row
+
+    if this_row do
+      line = p.line_number
+      start_column = p.first_nonspace + 1
+      columns = length(table.alignments)
+
+      {cells, parsed_cells, last_column} =
+        this_row.cells
+        |> Enum.take(columns)
+        |> Enum.reduce({[], 0, start_column}, fn cell, {cells, parsed_cells, _last_column} ->
+          end_column = start_column + cell.end_offset
+          offset = start_column + cell.start_offset - 1 + cell.internal_offset
+          {[table_cell(cell, {line, start_column + cell.start_offset}, {line, end_column}, offset) | cells], parsed_cells + 1, end_column}
+        end)
+
+      # A row that is shorter than the header row gets empty cells.
+      autocompleted = List.duplicate(block(:table_cell, {line, last_column + 1}, {line, last_column}, %{escaped_pipes: []}), columns - parsed_cells)
+
+      p = add_child(p, :table_row, start_column, %{header: false, children: autocompleted ++ cells})
+      p = advance_offset(%{p | autocompleted_cells: p.autocompleted_cells + columns - parsed_cells}, p.curline_end_col - p.offset, false)
+
+      # comrak's `adjust_table_counters`.
+      [row, table | below] = p.stack
+
+      table = %{
+        table
+        | num_rows: table.num_rows + 1,
+          num_nonempty_cells: table.num_nonempty_cells + parsed_cells,
+          end: {p.line_number, p.curline_end_col}
+      }
+
+      %{p | stack: [row, table | below]}
+    end
+  end
+
+  defp table_cell(cell, start, stop, offset) do
+    {line, _column} = start
+
+    block(:table_cell, start, stop, %{
+      content: [cell.content],
+      offsets: [offset],
+      escaped_pipes: Table.escaped_pipe_positions(cell.content, cell.escaped_pipes, line, {offset})
+    })
+  end
+
+  defp newlines_of(binary) do
+    size = byte_size(binary)
+
+    cond do
+      size >= 2 and binary_part(binary, size - 2, 2) == "\r\n" -> 2
+      size >= 1 and :binary.last(binary) in [?\r, ?\n] -> 1
+      true -> 0
+    end
+  end
+
   defp advance_offset(p, count, _columns) when count <= 0, do: p
+
+  defp advance_offset(%{line_has_tab: false} = p, count, _columns) do
+    case min(count, byte_size(p.line) - p.offset) do
+      bytes when bytes > 0 -> %{p | partially_consumed_tab: false, offset: p.offset + bytes, column: p.column + bytes}
+      _none -> p
+    end
+  end
 
   defp advance_offset(p, count, columns) do
     case byte_at(p.line, p.offset) do
@@ -480,6 +659,7 @@ defmodule MDExPure.Parser.Blocks do
 
   defp can_contain?(parent, child) when parent in [:document, :block_quote, :item], do: child != :item
   defp can_contain?(:list, child), do: child == :item
+  defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
 
   defp accepts_lines?(type), do: type in [:paragraph, :heading, :code_block]
@@ -737,7 +917,8 @@ defmodule MDExPure.Parser.Blocks do
 
     block_end =
       cond do
-        block.type == :thematic_break ->
+        # These set their end themselves.
+        block.type in [:thematic_break, :table, :table_row] ->
           block.end
 
         block.type in [:list, :item] ->
@@ -966,7 +1147,32 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :paragraph} = block, refmap, context) do
     {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
-    {%MDExPure.Paragraph{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDExPure.Paragraph{nodes: Table.restore(nodes, Map.get(block, :escaped_pipes, [])), sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :table} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+
+    node = %MDExPure.Table{
+      nodes: nodes,
+      alignments: block.alignments,
+      num_columns: block.num_columns,
+      num_rows: block.num_rows,
+      num_nonempty_cells: block.num_nonempty_cells,
+      sourcepos: sourcepos(block)
+    }
+
+    {node, refmap}
+  end
+
+  defp to_node(%{type: :table_row} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.TableRow{nodes: nodes, header: block.header, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :table_cell} = block, refmap, context) do
+    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
+    {%MDExPure.TableCell{nodes: Table.restore(nodes, block.escaped_pipes), sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :heading} = block, refmap, context) do

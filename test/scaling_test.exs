@@ -42,8 +42,19 @@ defmodule MDExPure.ScalingTest do
     :smart_quotes_in_emphasis,
     :kept_definitions,
     :kept_definitions_in_items,
-    :long_line_in_characters
+    :long_line_in_characters,
+    :table_rows,
+    :table_columns,
+    :table_short_rows,
+    :tables,
+    :table_delimiter_rows_in_paragraph,
+    :table_after_long_paragraph,
+    :table_escaped_pipes_cell,
+    :table_escaped_pipes_inlines,
+    :table_escaped_pipes_paragraph
   ]
+
+  @table_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "table_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -69,6 +80,7 @@ defmodule MDExPure.ScalingTest do
   defp options(:smart_quotes_in_emphasis), do: [parse: [smart: true]]
   defp options(:long_line_in_characters), do: [parse: [sourcepos_chars: true], render: [sourcepos: true]]
   defp options(input) when input in [:kept_definitions, :kept_definitions_in_items], do: [parse: [leave_link_reference_definitions: true]]
+  defp options(input) when input in [:tables | @table_inputs], do: [extension: [table: true], render: [sourcepos: true]]
   defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
@@ -104,4 +116,15 @@ defmodule MDExPure.ScalingTest do
   defp input(:kept_definitions, n), do: Enum.map_join(1..n, &"[#{&1}]: /u\n\n")
   defp input(:kept_definitions_in_items, n), do: String.duplicate("- x\n\n  [a]: /u\n", n)
   defp input(:long_line_in_characters, n), do: String.duplicate("好*a*", n) <> "\n"
+  defp input(:table_rows, n), do: "a|b\n-|-\n" <> String.duplicate("c|d\n", n)
+  defp input(:table_columns, n), do: String.duplicate("|a", n) <> "|\n" <> String.duplicate("|-", n) <> "|\n" <> String.duplicate("a|b\n", 7)
+  defp input(:table_short_rows, n), do: String.duplicate("|a", 20) <> "|\n" <> String.duplicate("|-", 20) <> "|\n" <> String.duplicate("a\n", n)
+  defp input(:tables, n), do: String.duplicate("a|b\n-|-\nc|d\n\n", n)
+  # No line has as many cells as the line before it, so none opens a table.
+  defp input(:table_delimiter_rows_in_paragraph, n), do: "x\n" <> String.duplicate("-|-\n-|-|-\n", n)
+  defp input(:table_after_long_paragraph, n), do: String.duplicate("x | y | z\n", n) <> "a|b\n-|-\n"
+  # The next three are comrak's `pathological_table_escaped_pipes_*`.
+  defp input(:table_escaped_pipes_cell, n), do: "a|b\n-|-\n" <> String.duplicate("\\|ä", n) <> "|x\n"
+  defp input(:table_escaped_pipes_inlines, n), do: "a|b\n-|-\n" <> String.duplicate("*e*\\|", n) <> "|x\n"
+  defp input(:table_escaped_pipes_paragraph, n), do: String.duplicate("x\\|y\n", n) <> "a|b\n-|-\n"
 end

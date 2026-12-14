@@ -510,6 +510,19 @@ defmodule MDExPure.Scanners do
 
   def table_row_end(s), do: matched(scan_table_row_end(s))
 
+  defparsecp(
+    :scan_alert_type,
+    choice(for type <- [:note, :tip, :important, :warning, :caution], do: replace(istring.("[!#{type}]"), type))
+  )
+
+  @spec alert_type(binary()) :: {:note | :tip | :important | :warning | :caution, pos_integer()} | nil
+  def alert_type(s) do
+    case scan_alert_type(s) do
+      {:ok, [type], _rest, _context, _line, offset} -> {type, offset}
+      {:error, _reason, _rest, _context, _line, _offset} -> nil
+    end
+  end
+
   defp matched({:ok, _acc, _rest, _context, _line, offset}), do: offset
   defp matched({:error, _reason, _rest, _context, _line, _offset}), do: nil
 end

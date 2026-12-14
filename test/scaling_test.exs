@@ -48,6 +48,9 @@ defmodule MDExPure.ScalingTest do
     :heading_ids_taken_suffixes,
     :heading_ids_reserved_by_footnotes,
     :heading_ids_final_sigmas,
+    :alert_marker_run,
+    :alert_lines,
+    :alert_spaces_before_type,
     :long_line_in_characters,
     :table_rows,
     :table_columns,
@@ -121,6 +124,9 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:front_matter_lines, :front_matter_unclosed],
     do: [extension: [front_matter_delimiter: "---"], render: [sourcepos: true]]
 
+  defp options(input) when input in [:alert_marker_run, :alert_lines, :alert_spaces_before_type],
+    do: [extension: [alerts: true], render: [sourcepos: true]]
+
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
   defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
@@ -128,6 +134,9 @@ defmodule MDExPure.ScalingTest do
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
   defp input(:block_quote_lines, n), do: String.duplicate("> a\n", n)
+  defp input(:alert_marker_run, n), do: String.duplicate(">", n) <> " [!NOTE] t\n"
+  defp input(:alert_lines, n), do: String.duplicate("> [!NOTE] t\n> a\n\n", n)
+  defp input(:alert_spaces_before_type, n), do: String.duplicate(">" <> String.duplicate(" ", 50) <> "[!NOTE]\n", n)
   defp input(:heading_ids_equal, n), do: String.duplicate("# a\n", n)
   defp input(:heading_ids_taken_suffixes, n), do: Enum.map_join(1..n, &"# a-#{&1}\n") <> String.duplicate("# a\n", n)
   defp input(:heading_ids_reserved_by_footnotes, n), do: Enum.map_join(1..n, &"[^a-#{&1}]: n\n") <> Enum.map_join(1..n, &"# a [^a-#{&1}]\n")

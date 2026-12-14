@@ -8,7 +8,8 @@ defmodule MDExPure do
 
   Ported so far: CommonMark, with the parse and render options that apply to it,
   the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`)
-  and the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`, as `parse_document/2`,
+  the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
+  and `alerts`, as `parse_document/2`,
   `markdown_to_html/2` and `document_to_html/2`. The README lists the options
   that are read; the others, which includes the other extensions, are ignored.
   The remaining functions report `MDExPure.NotImplementedError`.

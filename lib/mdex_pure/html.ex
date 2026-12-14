@@ -32,6 +32,7 @@ defmodule MDExPure.Html do
       relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false),
       tasklist_classes: Map.get(options.render, :tasklist_classes, false),
       tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false),
+      alert_style: Map.get(render, :alert_style, :specific),
       header_id_prefix: Map.get(options.extension, :header_id_prefix),
       header_id_prefix_in_href: Map.get(options.extension, :header_id_prefix_in_href, false)
     }
@@ -62,6 +63,28 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.BlockQuote{} = node, out, context, _env) do
     out = out |> cr(context) |> write("<blockquote") |> render_sourcepos(node, context) |> write(">") |> lf(context)
     node.nodes |> render_nodes(out, context, false, MDExPure.BlockQuote) |> cr(context) |> write("</blockquote>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.Alert{alert_type: alert_type, title: title} = node, out, context, _env) do
+    {tag, class, title_class} =
+      case context.alert_style do
+        :specific -> {"div", "markdown-alert markdown-alert-#{alert_type}", "markdown-alert-title"}
+        :semantic -> {"aside", "admonition #{alert_type}", "admonition-title"}
+      end
+
+    out =
+      out
+      |> cr(context)
+      |> write(["<", tag, " class=\"", class, "\""])
+      |> render_sourcepos(node, context)
+      |> write(">")
+      |> lf(context)
+      |> write(["<p class=\"", title_class, "\">"])
+      |> escape(title || String.capitalize(Atom.to_string(alert_type)))
+      |> write("</p>")
+      |> lf(context)
+
+    node.nodes |> render_nodes(out, context, false, MDExPure.Alert) |> cr(context) |> write(["</", tag, ">"]) |> lf(context)
   end
 
   defp format_node(%MDExPure.List{} = node, out, context, _env) do

@@ -137,7 +137,20 @@ defmodule MDExPure.DifferentialTest do
     {"# a\n\n# a-2\n\n# é\n\n# x\n\nt[^a] u[^a] v[^é] w[^x y]\n\n[^a]: n\n[^é]: m\n", extension: [header_id_prefix: "fn-", footnotes: true]},
     {"# a\n\n# a-2 [^a]\n\n# é\n\nt[^a] u[^a] v[^é]\n\n[^a]: n\n[^é]: m\n", extension: [header_id_prefix: "fnref-", footnotes: true]},
     {"# a\n\n# [^a]\n\n[^a]: # a\n", extension: [header_id_prefix: "fn-", footnotes: true], render: [compact_html: true]},
-    {"# [1::2]\n\nt[^[1::2]/]\n\n[^[1::2]/]: n\n", extension: [header_id_prefix: "fn-[1::2]", footnotes: true], parse: [relaxed_autolinks: true]}
+    {"# [1::2]\n\nt[^[1::2]/]\n\n[^[1::2]/]: n\n", extension: [header_id_prefix: "fn-[1::2]", footnotes: true], parse: [relaxed_autolinks: true]},
+    {"> [!NOTE]\n> a\n\n> [!TIP]\n\n> [!important]\nlazy\n\n>[!Warning]\n>b\n\n> [!cAUTION]\n> - i\n>\n> c\n",
+     extension: [alerts: true], render: [sourcepos: true]},
+    {"> [!NOTE]\n> a\n\n> [!warning] W\n", extension: [alerts: true], render: [alert_style: :semantic, sourcepos: true]},
+    {"> [!NOTE]\n> a\n", extension: [alerts: true], render: [alert_style: :specific, compact_html: true]},
+    {"> [!note]  T &amp; \\* \\a <b> \"q\" *e* \t\n> a\n\n> [!note]&#32;\n\n> [!note] \\\n", extension: [alerts: true]},
+    {">> [!note]\n\n>>> [!tip]\n\n> > [!warning]\n> > a\n\n>>>> [!caution]\n", extension: [alerts: true], render: [sourcepos: true]},
+    {">    [!note]\n\n>     [!tip]\n\n>      [!tip]\n\n>\t[!warning]\n\n> \t[!caution]\n\n>  \t [!note]\n\n>\t\t[!note]\n",
+     extension: [alerts: true]},
+    {"   > [!note]\n   > a\n\n    > [!note]\n\n- > [!tip] in item\n  > b\n\n1. > [!tip]\n", extension: [alerts: true], render: [sourcepos: true]},
+    {"> [!note]x\n\n> [!note\n\n> [! note]\n\n> [!NOTE]]\n\n> ![!note]\n\n> [!info]\n\n> [!ΝΟΤΕ]\n\n> [!noteſ]\n", extension: [alerts: true]},
+    {"> [!note]\n\n\n> a\n\n> [!tip]\n>\n> b\n\n- a\n\n  > [!note]\n\n- b\n", extension: [alerts: true]},
+    {"> [!note]\r\n> a\r\n\r> [!tip] T\r> b", extension: [alerts: true], render: [sourcepos: true]},
+    {"> [!note]\n> a\n", []}
   ]
 
   test "documents and HTML of hand-written documents" do

@@ -57,7 +57,23 @@ defmodule MDExPure.PropertyTest do
                      "    more [^a]"
                    ] ++
                    ["[^a]: | t |", "[^w]: www.a.b"] ++
-                   ["---", "---", "--- ", "+++", "+++\t", "a: b"]
+                   ["---", "---", "--- ", "+++", "+++\t", "a: b"] ++
+                   [
+                     "# a",
+                     "# a",
+                     "## A",
+                     "# a-1",
+                     "a\n===",
+                     "a  \nb\\\nc\n---",
+                     "#",
+                     "# fn-a",
+                     "# fnref-a",
+                     "# fnref-a-2",
+                     "# ΑΣ ΣΑ Σ",
+                     "# a [^a] `c`  ",
+                     "# <b>x</b> &amp; \"q\" 'r'",
+                     "# é_1 İ"
+                   ]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -118,7 +134,7 @@ defmodule MDExPure.PropertyTest do
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -155,12 +171,13 @@ defmodule MDExPure.PropertyTest do
     gen all(
           extension <- fixed_list(for key <- @extensions, do: tuple({constant(key), boolean()})),
           front_matter_delimiter <- member_of([nil, nil, "---", "+++"]),
+          header_id_prefix <- member_of([nil, nil, "", "user-content-", "fn-", "fnref-", "<&\"'"]),
           parse <- flags(@parse_flags),
           default_info_string <- member_of([nil, nil, "rs", " x y ", " "]),
           render <- flags(@render_flags)
         ) do
       [
-        extension: [front_matter_delimiter: front_matter_delimiter] ++ extension,
+        extension: [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++ extension,
         parse: [default_info_string: default_info_string] ++ parse,
         render: render
       ]

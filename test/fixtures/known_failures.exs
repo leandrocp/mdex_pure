@@ -41,8 +41,7 @@
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
     "docs/options/hardbreaks.md" => [12..13],
-    "docs/options/header-id-prefix-in-href.md" => [1..2],
-    "docs/options/header-id-prefix.md" => [2..16, 18..21]
+    "docs/options/header-id-prefix.md" => [18, 20..21]
   },
   ast: %{
     "docs/extensions/alerts.md" => [1..3, 5, 8, 10..28, 30..33, 35..37],

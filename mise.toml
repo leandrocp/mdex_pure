@@ -43,11 +43,13 @@ description = "Write priv/unicode from the Unicode Character Database"
 usage = '''
 arg "<categories_version>" help="The Unicode version of finl_unicode in comrak's Cargo.lock, such as 17.0.0"
 arg "<case_folding_version>" help="The Unicode version of caseless in comrak's Cargo.lock, such as 16.0.0"
+arg "<lowercase_version>" help="The Unicode version of the Rust standard library that built mdex_native, such as 17.0.0"
 '''
 run = '''
 #!/usr/bin/env elixir
 categories = System.fetch_env!("usage_categories_version")
 case_folding = System.fetch_env!("usage_case_folding_version")
+lowercase = System.fetch_env!("usage_lowercase_version")
 dest = "priv/unicode"
 
 download = fn version, file ->
@@ -57,25 +59,57 @@ end
 
 hex = &(&1 |> Integer.to_string(16) |> String.pad_leading(4, "0"))
 
-{ranges, nil} =
-  Enum.reduce(download.(categories, "UnicodeData.txt"), {[], nil}, fn line, {ranges, range_first} ->
-    [code, name, category | _] = String.split(line, ";")
-    code = String.to_integer(code, 16)
-
-    cond do
-      String.ends_with?(name, ", First>") -> {ranges, code}
-      String.first(category) not in ["P", "S"] -> {ranges, nil}
-      match?([{_first, last} | _] when last + 1 == code and range_first == nil, ranges) -> {[{ranges |> hd() |> elem(0), code} | tl(ranges)], nil}
-      true -> {[{range_first || code, code} | ranges], nil}
-    end
+merge = fn ranges ->
+  ranges
+  |> Enum.sort()
+  |> Enum.reduce([], fn
+    {first, last}, [{previous_first, previous_last} | rest] when first == previous_last + 1 -> [{previous_first, last} | rest]
+    range, merged -> [range | merged]
   end)
+  |> Enum.reverse()
+end
+
+write_ranges = fn file, ranges ->
+  File.write!(Path.join(dest, file), for({first, last} <- ranges, do: [hex.(first), "..", hex.(last), "\n"]))
+  length(ranges)
+end
+
+category_ranges = fn unicode_data, keep? ->
+  {ranges, nil} =
+    Enum.reduce(unicode_data, {[], nil}, fn line, {ranges, range_first} ->
+      [code, name, category | _] = String.split(line, ";")
+      code = String.to_integer(code, 16)
+
+      cond do
+        String.ends_with?(name, ", First>") -> {ranges, code}
+        not keep?.(category) -> {ranges, nil}
+        true -> {[{range_first || code, code} | ranges], nil}
+      end
+    end)
+
+  merge.(ranges)
+end
+
+property_ranges = fn derived_core_properties, property ->
+  ranges =
+    for line <- derived_core_properties,
+        not String.starts_with?(line, "#"),
+        [codes, name | _] = line |> String.split("#") |> hd() |> String.split(";") |> Enum.map(&String.trim/1),
+        name == property do
+      case String.split(codes, "..") do
+        [first, last] -> {String.to_integer(first, 16), String.to_integer(last, 16)}
+        [code] -> {String.to_integer(code, 16), String.to_integer(code, 16)}
+      end
+    end
+
+  merge.(ranges)
+end
 
 File.mkdir_p!(dest)
 
-File.write!(
-  Path.join(dest, "punctuation.txt"),
-  for({first, last} <- Enum.reverse(ranges), do: [hex.(first), "..", hex.(last), "\n"])
-)
+categories_data = download.(categories, "UnicodeData.txt")
+punctuation = write_ranges.("punctuation.txt", category_ranges.(categories_data, &(String.first(&1) in ["P", "S"])))
+anchor = write_ranges.("anchor.txt", category_ranges.(categories_data, &(String.first(&1) in ["L", "M", "N"] or &1 == "Pc")))
 
 foldings =
   for line <- download.(case_folding, "CaseFolding.txt"),
@@ -86,7 +120,35 @@ foldings =
 
 File.write!(Path.join(dest, "case_folding.txt"), foldings)
 
-IO.puts("priv/unicode: #{length(ranges)} ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}")
+simple_lowercase =
+  for line <- download.(lowercase, "UnicodeData.txt"),
+      fields = String.split(line, ";"),
+      lower = Enum.at(fields, 13),
+      lower != "",
+      into: %{},
+      do: {hd(fields), lower}
+
+special_lowercase =
+  for line <- download.(lowercase, "SpecialCasing.txt"),
+      not String.starts_with?(line, "#"),
+      [code, lower, _title, _upper, condition | _] = line |> String.split("#") |> hd() |> String.split(";") |> Enum.map(&String.trim/1),
+      condition == "" and lower != code,
+      into: %{},
+      do: {code, lower}
+
+lowercases =
+  simple_lowercase
+  |> Map.merge(special_lowercase)
+  |> Enum.sort_by(fn {code, _lower} -> String.to_integer(code, 16) end)
+  |> Enum.map(fn {code, lower} -> [code, "; ", lower, "\n"] end)
+
+File.write!(Path.join(dest, "lowercase.txt"), lowercases)
+
+properties = download.(lowercase, "DerivedCoreProperties.txt")
+cased = write_ranges.("cased.txt", property_ranges.(properties, "Cased"))
+case_ignorable = write_ranges.("case_ignorable.txt", property_ranges.(properties, "Case_Ignorable"))
+
+IO.puts("priv/unicode: #{punctuation} punctuation and #{anchor} anchor ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}, #{length(lowercases)} lowercase mappings, #{cased} cased and #{case_ignorable} case-ignorable ranges of Unicode #{lowercase}")
 '''
 
 [tasks.fuzz]

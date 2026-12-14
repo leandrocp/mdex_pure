@@ -35,6 +35,42 @@ defmodule MDExPure.UnicodeTest do
     assert differing_labels(codepoints()) == []
   end
 
+  test "anchors, for the lowercase mappings and both ends of every range of priv/unicode" do
+    lowercase = for line <- File.stream!("priv/unicode/lowercase.txt"), do: line |> String.split(";") |> hd() |> String.to_integer(16)
+
+    ends =
+      for file <- ["anchor.txt", "cased.txt", "case_ignorable.txt"],
+          line <- File.stream!(Path.join("priv/unicode", file)),
+          [first, last] = line |> String.trim() |> String.split("..") |> Enum.map(&String.to_integer(&1, 16)),
+          codepoint <- [first - 1, first, last, last + 1],
+          codepoint in 0..0xD7FF or codepoint in 0xE000..0x10FFFF,
+          do: codepoint
+
+    codepoints = Enum.uniq(lowercase ++ ends)
+
+    assert length(codepoints) > 4_000
+    assert differing_anchors(codepoints) == []
+  end
+
+  @tag :exhaustive
+  @tag timeout: 300_000
+  test "anchors, for every code point" do
+    assert differing_anchors(Enum.concat(0..0x7F, codepoints())) == []
+  end
+
+  defp differing_anchors(codepoints) do
+    for codepoint <- codepoints,
+        text <- [
+          <<codepoint::utf8>>,
+          <<"Α", codepoint::utf8, "Σ">>,
+          <<"ΑΣ", codepoint::utf8>>,
+          <<"ΑΣ", codepoint::utf8, "Α">>,
+          <<codepoint::utf8, "Σ">>
+        ],
+        MDExPure.anchorize(text) != MDExNative.Comrak.anchorize(text),
+        do: {codepoint, text}
+  end
+
   defp case_folding do
     for line <- File.stream!("priv/unicode/case_folding.txt"), not String.starts_with?(line, "#"), into: %{} do
       [code, folded] = line |> String.trim() |> String.split("; ")

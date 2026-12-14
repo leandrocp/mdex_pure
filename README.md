@@ -13,9 +13,9 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `MDExPure.parse_document/2`, `MDExPure.markdown_to_html/2` and `MDExPure.document_to_html/2` work. All 652 examples of the CommonMark spec render the HTML the spec expects, and the documents equal the ones `mdex_native` builds, with the `sourcepos` of every node.
 - `parse:` reads `smart`, `default_info_string`, `ignore_setext`, `leave_link_reference_definitions`, `escaped_char_spans`, `sourcepos_chars`, `relaxed_autolinks`, `relaxed_tasklist_matching`, `tasklist_in_table` and `leave_footnote_definitions`.
 - `render:` reads `unsafe`, `escape`, `hardbreaks`, `sourcepos`, `github_pre_lang`, `full_info_string`, `gfm_quirks`, `compact_html`, `escaped_char_spans`, `ignore_empty_links`, `figure_with_caption` and `tasklist_classes`.
-- `extension:` reads `strikethrough`, `table`, `autolink`, `tasklist`, `footnotes`, `tagfilter` and `front_matter_delimiter`. comrak 1.4.0 has no `tagfilter`: it is the one `mdex_native` keeps, ported from its `html_formatter/tagfilter.rs`. Every example comrak runs for GFM renders the expected HTML: 669 from the GFM spec, 29 from `extensions.txt` and 26 from `regression.txt`. A table cell is not read with the rule of `spoiler` (`||text||`) yet, so a `|` inside a spoiler ends the cell.
-- Every other option is ignored without an error, so a document that needs another extension renders without it. That covers the rest of `extension:` and the options that belong to an extension, such as `header_id_prefix` and `list_style`.
-- `markdown_to_xml/2`, `document_to_xml/2`, `document_to_commonmark/2`, `anchorize/1`, `dangerous_url?/1` and `safe_html/2` report `MDExPure.NotImplementedError`.
+- `extension:` reads `strikethrough`, `table`, `autolink`, `tasklist`, `footnotes`, `tagfilter`, `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`. comrak 1.4.0 has no `tagfilter`: it is the one `mdex_native` keeps, ported from its `html_formatter/tagfilter.rs`. Every example comrak runs for GFM renders the expected HTML: 669 from the GFM spec, 29 from `extensions.txt` and 26 from `regression.txt`. A table cell is not read with the rule of `spoiler` (`||text||`) yet, so a `|` inside a spoiler ends the cell.
+- Every other option is ignored without an error, so a document that needs another extension renders without it. That covers the rest of `extension:` and the options that belong to an extension, such as `list_style`.
+- `markdown_to_xml/2`, `document_to_xml/2`, `document_to_commonmark/2`, `dangerous_url?/1` and `safe_html/2` report `MDExPure.NotImplementedError`.
 
 ## Tests
 
@@ -26,7 +26,7 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `test/reference_test.exs` checks the examples themselves: `mdex_native` must render each one to the HTML comrak expects.
 
 - `test/property_test.exs` builds random documents with StreamData, under random combinations of the options above, and compares the HTML and the document with `mdex_native`'s.
-- `test/unicode_test.exs` checks the two Unicode tables against `mdex_native`: which characters are punctuation next to `*` and `_`, and how link labels fold case. `mix test --include exhaustive` checks them for every code point, which takes 30 seconds.
+- `test/unicode_test.exs` checks the Unicode tables against `mdex_native`: which characters are punctuation next to `*` and `_`, how link labels fold case, and what `anchorize/1` returns. `mix test --include exhaustive` checks them for every code point, which takes a minute.
 - `test/differential_test.exs` has one more test behind `--include exhaustive`, which takes 4 seconds: tables at comrak's limits of 65,535 cells in a row and 500,000 cells made up for short rows.
 - `test/scaling_test.exs` renders 42 inputs that make a naive Markdown parser quadratic, at two sizes, and fails when doubling the input more than 2.6 times the BEAM reductions.
 - `test/fuzz_test.exs` is a coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that compares the HTML and the document with `mdex_native`'s. `mix test` runs its seeds and the failing inputs saved in `test/fixtures/fuzz/`. `mise run fuzz` fuzzes it until an input fails, or for a set time with `--minutes 10`, and the Fuzz workflow does that for an hour every night.
@@ -39,9 +39,11 @@ The dev chores are [mise](https://mise.jdx.dev) tasks in `mise.toml`; `mise task
 
 `priv/entities.tsv` holds the named character references of the HTML Standard, from https://html.spec.whatwg.org/entities.json (CC BY 4.0), as `entity<TAB>code points`. `MDExPure.Entity` compiles it into function clauses.
 
-`priv/unicode/` holds two tables of the Unicode Character Database ([Unicode License v3](https://www.unicode.org/license.txt)), which `MDExPure.Unicode` compiles in. comrak takes them from two crates that embed different Unicode versions, so mdex_pure does not use the tables of the Elixir and OTP release it runs on:
+`priv/unicode/` holds six tables of the Unicode Character Database ([Unicode License v3](https://www.unicode.org/license.txt)), which `MDExPure.Unicode` compiles in. comrak takes them from two crates and from the Rust standard library, which embed different Unicode versions, so mdex_pure does not use the tables of the Elixir and OTP release it runs on:
 
 - `punctuation.txt`: the general categories P and S of Unicode 17.0.0, as in finl_unicode 1.4.0.
+- `anchor.txt`: the general categories L, M, N and Pc of Unicode 17.0.0, as in finl_unicode 1.4.0. They are the characters a heading id keeps.
 - `case_folding.txt`: full case folding of Unicode 16.0.0, as in caseless 0.2.2.
+- `lowercase.txt`, `cased.txt` and `case_ignorable.txt`: the lowercase mappings and the properties Cased and Case_Ignorable of Unicode 18.0.0, as in `str::to_lowercase` of the Rust standard library that compiled mdex_native 0.3.7. A heading id is the lowercased heading, and `Σ` lowercases to `ς` after a cased letter that no cased letter follows.
 
-`mise run vendor-unicode 17.0.0 16.0.0` writes both. When comrak changes its crates, read the versions in comrak's `Cargo.lock` at the release mdex_pure matches: the first is the Unicode version of finl_unicode (its table is `src/data/characters.rs`), the second is `UNICODE_VERSION` in caseless's `src/case_folding_data.rs`. `mix test --include exhaustive` then compares both tables with `mdex_native` for every code point.
+`mise run vendor-unicode 17.0.0 16.0.0 18.0.0` writes them. When comrak changes its crates, read the versions in comrak's `Cargo.lock` at the release mdex_pure matches: the first is the Unicode version of finl_unicode (its table is `src/data/characters.rs`), the second is `UNICODE_VERSION` in caseless's `src/case_folding_data.rs`. The third is `char::UNICODE_VERSION` of the Rust toolchain that compiled the mdex_native release in `mix.exs`. `mix test --include exhaustive` then compares the tables with `mdex_native` for every code point, and it names the code points a wrong version gets wrong.

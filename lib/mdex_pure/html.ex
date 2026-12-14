@@ -5,6 +5,7 @@ defmodule MDExPure.Html do
   # iodata; `lf` says whether the last byte written was a line feed, which is
   # what comrak's `cr` reads before it starts a block on a new line.
 
+  alias MDExPure.Anchorizer
   alias MDExPure.Scanners
   alias MDExPure.Strings
 
@@ -30,10 +31,13 @@ defmodule MDExPure.Html do
       figure_with_caption: Map.get(render, :figure_with_caption, false),
       relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false),
       tasklist_classes: Map.get(options.render, :tasklist_classes, false),
-      tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false)
+      tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false),
+      header_id_prefix: Map.get(options.extension, :header_id_prefix),
+      header_id_prefix_in_href: Map.get(options.extension, :header_id_prefix_in_href, false)
     }
 
-    {html, _lf, _footnotes} = nodes |> render_nodes({[], true, {0, 0}}, context, false, nil) |> finish(context)
+    anchorizer = if context.header_id_prefix, do: reserve_written_ids(nodes, context)
+    {html, _lf, _state} = nodes |> render_nodes({[], true, {0, 0, anchorizer}}, context, false, nil) |> finish(context)
     IO.iodata_to_binary(html)
   end
 
@@ -108,8 +112,8 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write("</p>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.FootnoteDefinition{name: name} = node, {html, lf, {footnote_ix, written}}, context, _env) do
-    out = {html, lf, {footnote_ix + 1, written}}
+  defp format_node(%MDExPure.FootnoteDefinition{name: name} = node, {html, lf, {footnote_ix, written, anchorizer}}, context, _env) do
+    out = {html, lf, {footnote_ix + 1, written, anchorizer}}
 
     out =
       if footnote_ix == 0,
@@ -140,23 +144,27 @@ defmodule MDExPure.Html do
     end
   end
 
-  defp format_node(%MDExPure.FootnoteReference{name: name, ref_num: ref_num, ix: ix} = node, out, context, _env) do
-    id = if is_integer(ref_num) and ref_num > 1, do: "fnref-#{name}-#{ref_num}", else: "fnref-#{name}"
-
+  defp format_node(%MDExPure.FootnoteReference{name: name, ix: ix} = node, out, context, _env) do
     out
     |> write("<sup")
     |> render_sourcepos(node, context)
     |> write(" class=\"footnote-ref\"><a href=\"#fn-")
     |> escape_href(name, context.relaxed_autolinks)
     |> write("\" id=\"")
-    |> escape_href(id, context.relaxed_autolinks)
+    |> escape_href(footnote_ref_id(node), context.relaxed_autolinks)
     |> write(["\" data-footnote-ref>", Integer.to_string(ix || 0), "</a></sup>"])
   end
 
   defp format_node(%MDExPure.Heading{level: level} = node, out, context, _env) do
     level = Integer.to_string(level)
-    out = out |> cr(context) |> write(["<h", level]) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Heading) |> write(["</h", level, ">"]) |> lf(context)
+    {out, anchor} = out |> cr(context) |> write(["<h", level]) |> write_heading_id(node, context)
+    out = out |> render_sourcepos(node, context) |> write(">")
+
+    node.nodes
+    |> render_nodes(out, context, false, MDExPure.Heading)
+    |> write_heading_anchor(anchor, context)
+    |> write(["</h", level, ">"])
+    |> lf(context)
   end
 
   defp format_node(%MDExPure.CodeBlock{} = node, out, context, _env) do
@@ -392,11 +400,65 @@ defmodule MDExPure.Html do
 
   defp render_sourcepos(out, _node, _context), do: out
 
-  defp put_footnote_backref({_html, _lf, {footnote_ix, written}} = out, _definition, _context) when written >= footnote_ix, do: {false, out}
+  defp footnote_ref_id(%{name: name, ref_num: ref_num}) when is_integer(ref_num) and ref_num > 1, do: "fnref-#{name}-#{ref_num}"
+  defp footnote_ref_id(%{name: name}), do: "fnref-#{name}"
 
-  defp put_footnote_backref({html, lf, {footnote_ix, _written}}, %{name: name, total_references: total_references}, context) do
+  defp reserve_written_ids(nodes, %{header_id_prefix: prefix} = context) do
+    nodes
+    |> written_ids(context, [])
+    |> Enum.filter(&String.starts_with?(&1, prefix))
+    |> Enum.reduce(Anchorizer.new(), &Anchorizer.reserve(&2, binary_part(&1, byte_size(prefix), byte_size(&1) - byte_size(prefix))))
+  end
+
+  defp written_ids(nodes, context, ids) when is_list(nodes), do: Enum.reduce(nodes, ids, &written_ids(&1, context, &2))
+
+  defp written_ids(%MDExPure.FootnoteDefinition{name: name, nodes: nodes}, context, ids) do
+    written_ids(nodes, context, [IO.iodata_to_binary(["fn-" | href_escaped(name, context.relaxed_autolinks)]) | ids])
+  end
+
+  defp written_ids(%MDExPure.FootnoteReference{} = node, context, ids) do
+    [node |> footnote_ref_id() |> href_escaped(context.relaxed_autolinks) |> IO.iodata_to_binary() | ids]
+  end
+
+  defp written_ids(%{nodes: nodes}, context, ids), do: written_ids(nodes, context, ids)
+  defp written_ids(_node, _context, ids), do: ids
+
+  defp write_heading_id(out, _node, %{header_id_prefix: nil}), do: {out, nil}
+
+  defp write_heading_id({html, lf, {footnote_ix, written, anchorizer}}, node, %{header_id_prefix: prefix}) do
+    text = node.nodes |> collect_text([]) |> IO.iodata_to_binary()
+    {id, anchorizer} = Anchorizer.anchorize(anchorizer, text)
+    out = {html, lf, {footnote_ix, written, anchorizer}} |> write(" id=\"") |> escape(prefix) |> escape(id) |> write("\"")
+    {out, {id, text}}
+  end
+
+  defp write_heading_anchor(out, nil, _context), do: out
+
+  defp write_heading_anchor(out, {id, text}, context) do
+    out
+    |> write("<a href=\"#")
+    |> escape(if(context.header_id_prefix_in_href, do: context.header_id_prefix, else: ""))
+    |> escape(id)
+    |> write("\" aria-label=\"Link to heading '")
+    |> escape(text)
+    |> write("'\" data-heading-content=\"")
+    |> escape(text)
+    |> write("\" class=\"anchor\"></a>")
+  end
+
+  defp collect_text(nodes, text) when is_list(nodes), do: Enum.reduce(nodes, text, &collect_text/2)
+  defp collect_text(%MDExPure.Text{literal: literal}, text), do: [text | literal]
+  defp collect_text(%MDExPure.Code{literal: literal}, text), do: [text | literal]
+  defp collect_text(%module{}, text) when module in [MDExPure.SoftBreak, MDExPure.LineBreak], do: [text | " "]
+  defp collect_text(%{nodes: nodes}, text), do: collect_text(nodes, text)
+  defp collect_text(_node, text), do: text
+
+  defp put_footnote_backref({_html, _lf, {footnote_ix, written, _anchorizer}} = out, _definition, _context) when written >= footnote_ix,
+    do: {false, out}
+
+  defp put_footnote_backref({html, lf, {footnote_ix, _written, anchorizer}}, %{name: name, total_references: total_references}, context) do
     out =
-      Enum.reduce(1..total_references//1, {html, lf, {footnote_ix, footnote_ix}}, fn ref_num, out ->
+      Enum.reduce(1..total_references//1, {html, lf, {footnote_ix, footnote_ix, anchorizer}}, fn ref_num, out ->
         {space, suffix, superscript} =
           if ref_num > 1, do: {" ", "-#{ref_num}", "<sup class=\"footnote-ref\">#{ref_num}</sup>"}, else: {"", "", ""}
 
@@ -414,7 +476,7 @@ defmodule MDExPure.Html do
     {true, out}
   end
 
-  defp finish({_html, _lf, {0, _written}} = out, _context), do: out
+  defp finish({_html, _lf, {0, _written, _anchorizer}} = out, _context), do: out
   defp finish(out, context), do: out |> write("</ol>") |> lf(context) |> write("</section>") |> lf(context)
 
   defp write_checkbox(out, node, context, sourcepos?) do
@@ -481,10 +543,12 @@ defmodule MDExPure.Html do
 
   # An IPv6 host is written as it is, then every byte outside comrak's
   # HREF_SAFE set is percent-encoded, apart from `&` and `'`.
-  defp escape_href(out, url, relaxed_ipv6) do
+  defp escape_href(out, url, relaxed_ipv6), do: write(out, href_escaped(url, relaxed_ipv6))
+
+  defp href_escaped(url, relaxed_ipv6) do
     prefix = if(relaxed_ipv6, do: Scanners.ipv6_relaxed_url_start(url), else: Scanners.ipv6_url_start(url)) || 0
     rest = binary_part(url, prefix, byte_size(url) - prefix)
-    out |> write(binary_part(url, 0, prefix)) |> write(escape_href(rest, rest, 0, 0, []))
+    [binary_part(url, 0, prefix) | escape_href(rest, rest, 0, 0, [])]
   end
 
   defp escape_href(<<byte, rest::binary>>, url, start, length, acc) when byte in @href_safe do

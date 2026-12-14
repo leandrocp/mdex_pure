@@ -8,7 +8,7 @@ defmodule MDExPure.FuzzTest do
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -19,26 +19,28 @@ defmodule MDExPure.FuzzTest do
        flags <- fixed_list(for _ <- @parse_flags ++ @render_flags ++ @extensions, do: boolean()),
        default_info_string <- member_of([nil, "rs", " x y "]),
        front_matter_delimiter <- member_of([nil, "---"]),
+       header_id_prefix <- member_of([nil, "", "fn-"]),
        seeds: [
-         {"# h\n\n> - a *b* [l](/u 't')\n", @none, nil, nil},
-         {"[foo]: /url 'title'\n\n[foo] ![i](s) <http://x.y>\n", @none, nil, nil},
-         {"```rs\ncode\n```\n\n    indented\n", @all, "rs", nil},
-         {"~~s~~ **x** `c` \"q\" -- ...\n- a\n\n  b\n", @all, nil, nil},
-         {"<div>\nx\n</div>\n&amp; a  \nb\\\nc\n", @all, nil, nil},
-         {"a\n===\n1. x\n2) y\n***\n", @none, " x y ", nil},
-         {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil, nil},
-         {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil, nil},
-         {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil, nil},
-         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil, nil},
-         {"a[^1] b[^x] c[^1] ![^1]\n\n[^x]: X[^1]\n    [^n]: nested[^x]\n\n[^1]: one\n\n    two\n[^1]: dup\n> [^q]: q\n", @all, nil, nil},
-         {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u\n", @none, nil, nil},
-         {"---\na: b\n[r]: /u\n---\n\n# h [r]\n\n---\n", @none, nil, "---"}
+         {"# h\n\n> - a *b* [l](/u 't')\n", @none, nil, nil, nil},
+         {"[foo]: /url 'title'\n\n[foo] ![i](s) <http://x.y>\n", @none, nil, nil, nil},
+         {"```rs\ncode\n```\n\n    indented\n", @all, "rs", nil, nil},
+         {"~~s~~ **x** `c` \"q\" -- ...\n- a\n\n  b\n", @all, nil, nil, nil},
+         {"<div>\nx\n</div>\n&amp; a  \nb\\\nc\n", @all, nil, nil, nil},
+         {"a\n===\n1. x\n2) y\n***\n", @none, " x y ", nil, nil},
+         {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil, nil, nil},
+         {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil, nil, nil},
+         {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil, nil, nil},
+         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil, nil, nil},
+         {"a[^1] b[^x] c[^1] ![^1]\n\n[^x]: X[^1]\n    [^n]: nested[^x]\n\n[^1]: one\n\n    two\n[^1]: dup\n> [^q]: q\n", @all, nil, nil, nil},
+         {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u\n", @none, nil, nil, nil},
+         {"---\na: b\n[r]: /u\n---\n\n# h [r]\n\n---\n", @none, nil, "---", nil},
+         {"# A b\n\n## a-b\n\na b\n===\n\n# ΑΣ [^a] `c`\n\n# fn-a\n\n#\n\n[^a]: n\n", @all, nil, nil, "fn-"}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))
 
     options = [
-      extension: [front_matter_delimiter: front_matter_delimiter] ++ Enum.zip(@extensions, extension),
+      extension: [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++ Enum.zip(@extensions, extension),
       parse: [default_info_string: default_info_string] ++ Enum.zip(@parse_flags, parse),
       render: Enum.zip(@render_flags, render)
     ]

@@ -44,6 +44,10 @@ defmodule MDExPure.ScalingTest do
     :kept_definitions_in_items,
     :front_matter_lines,
     :front_matter_unclosed,
+    :heading_ids_equal,
+    :heading_ids_taken_suffixes,
+    :heading_ids_reserved_by_footnotes,
+    :heading_ids_final_sigmas,
     :long_line_in_characters,
     :table_rows,
     :table_columns,
@@ -81,6 +85,7 @@ defmodule MDExPure.ScalingTest do
   @autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "autolink_"))
   @relaxed_autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "relaxed_autolink_"))
   @footnote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "footnote_"))
+  @heading_id_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heading_ids_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -116,12 +121,17 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:front_matter_lines, :front_matter_unclosed],
     do: [extension: [front_matter_delimiter: "---"], render: [sourcepos: true]]
 
+  defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
   defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
   defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
   defp input(:block_quote_lines, n), do: String.duplicate("> a\n", n)
+  defp input(:heading_ids_equal, n), do: String.duplicate("# a\n", n)
+  defp input(:heading_ids_taken_suffixes, n), do: Enum.map_join(1..n, &"# a-#{&1}\n") <> String.duplicate("# a\n", n)
+  defp input(:heading_ids_reserved_by_footnotes, n), do: Enum.map_join(1..n, &"[^a-#{&1}]: n\n") <> Enum.map_join(1..n, &"# a [^a-#{&1}]\n")
+  defp input(:heading_ids_final_sigmas, n), do: "# " <> String.duplicate("Σ'", n) <> "\n"
   defp input(:front_matter_lines, n), do: "---\n" <> String.duplicate("a: b\n", n) <> "---\n\n# h\n"
   defp input(:front_matter_unclosed, n), do: "---\n" <> String.duplicate("a: b\n\n", n)
   defp input(:paragraphs, n), do: String.duplicate("a\n\n", n)

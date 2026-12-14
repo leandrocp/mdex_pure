@@ -127,7 +127,17 @@ defmodule MDExPure.DifferentialTest do
     {"+++\na\n+++\nb\n", extension: [front_matter_delimiter: "---"]},
     {"+++\r+++\r\rb\r", extension: [front_matter_delimiter: "+++"], render: [sourcepos: true]},
     {"---\na\n---\n", extension: [front_matter_delimiter: ""]},
-    {"---\n| a |\n| - |\n---\n| a |\n| - |\n| b | c |\n", extension: [front_matter_delimiter: "---", table: true]}
+    {"---\n| a |\n| - |\n---\n| a |\n| - |\n| b | c |\n", extension: [front_matter_delimiter: "---", table: true]},
+    {"# A b\n\n## a b\n\na b\n===\n\n# a-b-1\n\n# a b\n\n#\n\n# !\n", extension: [header_id_prefix: ""], render: [sourcepos: true]},
+    {"# <b>x</b> &amp; \"q\" 'r' *e*  \ns `c d`\nt ![i_1](/u)\n", extension: [header_id_prefix: "p\"<&'-"], render: [unsafe: true]},
+    {"# <b>x</b> &amp; \"q\"\n", extension: [header_id_prefix: "p\"<&'-", header_id_prefix_in_href: true]},
+    {"# a\n", extension: [header_id_prefix_in_href: true]},
+    {"a  \nb\\\nc\nd\n===\n", extension: [header_id_prefix: ""]},
+    {"# ΟΔΥΣΣΕΎΣ ΑΣ. Σ ΑΣ'Α İ ǅ 好_é\n", extension: [header_id_prefix: "user-content-"]},
+    {"# a\n\n# a-2\n\n# é\n\n# x\n\nt[^a] u[^a] v[^é] w[^x y]\n\n[^a]: n\n[^é]: m\n", extension: [header_id_prefix: "fn-", footnotes: true]},
+    {"# a\n\n# a-2 [^a]\n\n# é\n\nt[^a] u[^a] v[^é]\n\n[^a]: n\n[^é]: m\n", extension: [header_id_prefix: "fnref-", footnotes: true]},
+    {"# a\n\n# [^a]\n\n[^a]: # a\n", extension: [header_id_prefix: "fn-", footnotes: true], render: [compact_html: true]},
+    {"# [1::2]\n\nt[^[1::2]/]\n\n[^[1::2]/]: n\n", extension: [header_id_prefix: "fn-[1::2]", footnotes: true], parse: [relaxed_autolinks: true]}
   ]
 
   test "documents and HTML of hand-written documents" do
@@ -173,6 +183,12 @@ defmodule MDExPure.DifferentialTest do
 
     assert html == reference_html
     assert length(String.split(html, "<a ")) == 100
+  end
+
+  test "anchorize/1 returns the first id comrak gives a heading" do
+    for text <- ["Hello World", "", " ", "Ticks aren't in", "ΟΔΥΣΣΕΎΣ ΑΣ. Σ", "a-b_c 1²½ é́ 好", "İstanbul ǅ ẞ", "<b> &amp; \t\n"] do
+      assert {text, MDExPure.anchorize(text)} == {text, MDExNative.Comrak.anchorize(text)}
+    end
   end
 
   for file <- Fixtures.files() do

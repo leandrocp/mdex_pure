@@ -13,6 +13,7 @@ defmodule MDExPure.Parser.Blocks do
   import MDExPure.Strings, only: [isspace: 1]
 
   alias MDExPure.Entity
+  alias MDExPure.Parser.Attributes
   alias MDExPure.Parser.Footnotes
   alias MDExPure.Parser.Inlines
   alias MDExPure.Parser.Table
@@ -1097,12 +1098,20 @@ defmodule MDExPure.Parser.Blocks do
             {content, ""}
         end
 
+      {attrs, raw_info} = (option(p, :extension, :fenced_code_attributes) && Attributes.parse_off(raw_info)) || {nil, raw_info}
       info = raw_info |> Entity.unescape_html() |> Strings.trim_slice() |> Strings.unescape()
       info = if info == "", do: default_info(p), else: info
       literal = if literal != "" and :binary.last(literal) != ?\n, do: literal <> "\n", else: literal
-      {%{code_block | info: info, literal: literal}, p}
+      {Map.merge(code_block, %{info: info, literal: literal, attrs: attrs}), p}
     else
       {%{code_block | literal: remove_trailing_blank_lines(content) <> "\n"}, p}
+    end
+  end
+
+  defp finalize(p, %{type: :heading} = heading, _last_content_end) do
+    case option(p, :extension, :header_attributes) && Attributes.parse_off(content(heading)) do
+      {attrs, content} -> {Map.merge(heading, %{content: [content], attrs: attrs}), p}
+      _ -> {heading, p}
     end
   end
 
@@ -1357,7 +1366,8 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :heading} = block, refmap, context) do
     {nodes, refmap} = parse_inlines(block, refmap, context, nil)
-    {%MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
+    node = %MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}
+    {%{node | attrs: Map.get(block, :attrs)}, refmap}
   end
 
   defp to_node(%{type: :code_block} = block, refmap, _context) do
@@ -1369,6 +1379,7 @@ defmodule MDExPure.Parser.Blocks do
       info: block.info,
       literal: block.literal,
       closed: block.closed,
+      attrs: Map.get(block, :attrs),
       sourcepos: sourcepos(block)
     }
 

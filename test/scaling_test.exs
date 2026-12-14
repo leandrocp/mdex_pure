@@ -55,6 +55,14 @@ defmodule MDExPure.ScalingTest do
     :shortcode_unclosed_names,
     :shortcode_unknown_names,
     :shortcodes,
+    :attribute_bare_brace_openers,
+    :attribute_bare_brace_openers_to_the_end,
+    :attribute_heading_openers,
+    :attribute_heading_quotes,
+    :attribute_chain,
+    :attribute_unclosed_quotes,
+    :attribute_code_spans,
+    :attribute_fence_lines,
     :long_line_in_characters,
     :table_rows,
     :table_columns,
@@ -93,6 +101,7 @@ defmodule MDExPure.ScalingTest do
   @relaxed_autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "relaxed_autolink_"))
   @footnote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "footnote_"))
   @heading_id_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heading_ids_"))
+  @attribute_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "attribute_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -134,6 +143,13 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:shortcode_colons, :shortcode_unclosed_names, :shortcode_unknown_names, :shortcodes],
     do: [extension: [shortcodes: true, autolink: true], render: [sourcepos: true]]
 
+  defp options(input) when input in @attribute_inputs do
+    [
+      extension: [header_attributes: true, fenced_code_attributes: true, inline_code_attributes: true, link_attributes: true],
+      render: [attributes: true, unsafe: true, sourcepos: true]
+    ]
+  end
+
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
   defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
@@ -144,6 +160,14 @@ defmodule MDExPure.ScalingTest do
   defp input(:alert_marker_run, n), do: String.duplicate(">", n) <> " [!NOTE] t\n"
   defp input(:alert_lines, n), do: String.duplicate("> [!NOTE] t\n> a\n\n", n)
   defp input(:alert_spaces_before_type, n), do: String.duplicate(">" <> String.duplicate(" ", 50) <> "[!NOTE]\n", n)
+  defp input(:attribute_bare_brace_openers, n), do: "[x](/u){a=" <> String.duplicate("[y](/u){ a=", n) <> "b <\n"
+  defp input(:attribute_bare_brace_openers_to_the_end, n), do: "[x](/u){a=" <> String.duplicate("[y](/u){ a=", n) <> "b\n"
+  defp input(:attribute_heading_openers, n), do: "# h" <> String.duplicate(" {a=b", n) <> " !}\n"
+  defp input(:attribute_heading_quotes, n), do: "# h " <> String.duplicate("{a=\" ", n) <> "}\n"
+  defp input(:attribute_chain, n), do: "`c`" <> String.duplicate("{.a k=v}", n) <> "\n"
+  defp input(:attribute_unclosed_quotes, n), do: String.duplicate("`c`{a=\" ", n) <> "\n"
+  defp input(:attribute_code_spans, n), do: String.duplicate("`c`{#i .k a=b} [l](/u){.m} ", n) <> "\n"
+  defp input(:attribute_fence_lines, n), do: String.duplicate("``` rs {#c .d}\nx\n```\n", n)
   defp input(:shortcode_colons, n), do: String.duplicate(":", n) <> "\n"
   defp input(:shortcode_unclosed_names, n), do: String.duplicate(":a", n) <> "\n"
   defp input(:shortcode_unknown_names, n), do: String.duplicate(":" <> String.duplicate("a", 50) <> ": ", n) <> "\n"

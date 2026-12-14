@@ -94,7 +94,9 @@ defmodule MDExPure.PropertyTest do
                      "    > [!note]",
                      "> > [!note]",
                      "> [!NOTE]\n> - a\n>\n> b"
-                   ]
+                   ] ++
+                   ["# h {#a .b c=d}", "# h {#a}{.b}", "h {.x}\n===", "# h{#no}", "# {#only}", "# a {#fn-a} #", "# b {#a} ", "## c {.k}\t{#a"] ++
+                   ["```rs {#c .d k=\"v w\"}", "~~~ {.x lang=q data-sourcepos=1}", "``` rs x {#c}", "```{#c}", "```"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -129,6 +131,16 @@ defmodule MDExPure.PropertyTest do
                    ["www.", "www.a.b", "http", "ftp", "://", "//", "x.y", "a@b.cc", "x@y.zz", "@", "@", ".", "mailto:", "xmpp:", "+", "{", "}", ","] ++
                    ["&#64;", "&commat;", "\\.", "\u2069", "/p?q=1&r"] ++
                    ["[x]", "[ ]", "[x] ", "[~]\t", "[*]", "[_] "] ++
+                   [
+                     "`c`{#i .k}",
+                     "[l](/u){target=_blank}",
+                     "![i](/s 't'){.c width=10 title=q}",
+                     "{#x}",
+                     "{.a}{.b}",
+                     "{k=\"q \\\" r\"}",
+                     "{k=&amp;v e=\"&lt;\"}"
+                   ] ++
+                   ["{k={x ", "{", "}", "{.a\n.b}", "{ID=a class=b K=1 k=2}", "{#\"sp ace\" .\"\" href=/e}", "{k=[foo](/u){ }", "{#é}", "{p=é}"] ++
                    ["<title>", "</title>", "<script src='x'>", "<xmp/>", "<Style>", "<iframe\n>", "<titles>", "<plaintext/ >"] ++
                    [
                      "[^a]",
@@ -169,10 +181,11 @@ defmodule MDExPure.PropertyTest do
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
-                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
+                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
+                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++

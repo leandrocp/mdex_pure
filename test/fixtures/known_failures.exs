@@ -5,7 +5,7 @@
 %{
   html: %{
     "docs/extensions/alerts.md" => [22..27, 31, 35..37],
-    "docs/extensions/attributes.md" => [1..3, 5..6, 8..17, 19..20, 23..27, 29..35, 37..48],
+    "docs/extensions/attributes.md" => [41..43],
     "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/cjk-friendly-emphasis.md" => [1..3, 5],
@@ -30,21 +30,20 @@
     "docs/extensions/tasklist.md" => [50],
     "docs/extensions/underline.md" => [1..2],
     "docs/extensions/wikilinks.md" => [1..11, 13..15, 17..19, 21..29, 31..38],
-    "docs/options/attributes.md" => [1..2],
     "docs/options/compact.md" => [9],
     "docs/options/default-info-string.md" => [10],
     "docs/options/escaped-char-spans.md" => [11],
-    "docs/options/full-info-string.md" => [7..9],
+    "docs/options/full-info-string.md" => [7],
     "docs/options/gemoji.md" => [14],
-    "docs/options/github-pre-lang.md" => [8..9],
+    "docs/options/github-pre-lang.md" => [8],
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
     "docs/options/hardbreaks.md" => [12..13],
-    "docs/options/header-id-prefix.md" => [18, 21]
+    "docs/options/header-id-prefix.md" => [21]
   },
   ast: %{
     "docs/extensions/alerts.md" => [22..27, 31, 35..37],
-    "docs/extensions/attributes.md" => [1..3, 5..6, 8..17, 19..20, 23..27, 29..35, 37..48],
+    "docs/extensions/attributes.md" => [41, 43],
     "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/cjk-friendly-emphasis.md" => [1..3, 5],
@@ -55,7 +54,7 @@
     "docs/extensions/highlight.md" => [1..2],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/insert.md" => [1..2],
-    "docs/extensions/math.md" => [1..2, 7..10, 12..15, 19..23, 25..26, 31..33, 35, 37..42, 45..47, 49..52, 61..65, 68, 70..72, 74],
+    "docs/extensions/math.md" => [1..2, 7..10, 12..15, 19..23, 25..26, 31..33, 35, 37..42, 45..47, 49..52, 62..65, 68, 70..72, 74],
     "docs/extensions/multiline-block-quotes.md" => [1..6, 8..15, 17],
     "docs/extensions/ofm-block-ids.md" => [1..6],
     "docs/extensions/ofm-callouts.md" => [1..2, 4, 7, 9..25, 27, 30],
@@ -69,15 +68,12 @@
     "docs/extensions/tasklist.md" => [50],
     "docs/extensions/underline.md" => [1..2],
     "docs/extensions/wikilinks.md" => [1..11, 13..15, 17..19, 21..29, 31..38],
-    "docs/options/attributes.md" => [1..2],
     "docs/options/compact.md" => [9],
     "docs/options/escaped-char-spans.md" => [11],
-    "docs/options/full-info-string.md" => [8..9],
     "docs/options/gemoji.md" => [14],
-    "docs/options/github-pre-lang.md" => [9],
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
     "docs/options/hardbreaks.md" => [12..13],
-    "docs/options/header-id-prefix.md" => [18, 21]
+    "docs/options/header-id-prefix.md" => [21]
   }
 }

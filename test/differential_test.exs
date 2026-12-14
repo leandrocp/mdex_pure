@@ -161,7 +161,42 @@ defmodule MDExPure.DifferentialTest do
     {"[a:tada:](/u) [http://a.b:tada:c](/u)\n", extension: [shortcodes: true, autolink: true], parse: [relaxed_autolinks: true]},
     {"| :tada: | a\\|:x: |\n|-|-|\n| ~~:+1:~~ | \":x:\" -- :x:... |\n\n- [ ] :x:\n\n:x:[^a]\n\n[^a]: :x:\n",
      extension: [shortcodes: true, table: true, strikethrough: true, tasklist: true, footnotes: true], parse: [smart: true], render: [sourcepos: true]},
-    {"a :tada: b ![:x:](/u)\n", []}
+    {"a :tada: b ![:x:](/u)\n", []},
+    {"# h {#a .b k=v}\n\n## h2 ## {.c}  \n\nt {#p}\n===\n\nu\nv {.w}\n---\n\n# x{#no}\n\n# {#only}\n\n#\t{#tab}\n\n# y {#a} z\n\n# q\u00A0{#nbsp}\n",
+     extension: [header_attributes: true], render: [attributes: true, unsafe: true, sourcepos: true]},
+    {"# h {#a .b k=v}\n\n# i {.c}\n\n# a\n\n# j {#\"x y\" id=z ID=w}\n\n# k {#fn-n}\n\nt[^n] `c`{#a-1} [l](/u){#p-l}\n\n[^n]: n\n",
+     extension: [header_attributes: true, inline_code_attributes: true, link_attributes: true, header_id_prefix: "p-", footnotes: true],
+     render: [attributes: true, unsafe: true]},
+    {"# h {#a .b k=v}\n\n# a\n\n`c`{#a-1}\n",
+     extension: [header_attributes: true, inline_code_attributes: true, header_id_prefix: ""], render: [attributes: true]},
+    {"# h {#a .b k=v}\n\n# a\n\n`c`{#a-1} [l](/u){#a-2 .k}\n",
+     extension: [header_attributes: true, inline_code_attributes: true, link_attributes: true, header_id_prefix: ""], render: [unsafe: true]},
+    {"```rs {#f .k lang=q data-sourcepos=1 class=m Lang=r}\nx\n```\n\n~~~ {.only}\n~~~\n\n``` rs meta {#g data-meta=z}\n```\n\n```{#h}\n```\n\n``` {#i} x\n```\n\n    {#j}\n",
+     extension: [fenced_code_attributes: true], render: [attributes: true, unsafe: true, sourcepos: true, full_info_string: true]},
+    {"```rs {#f .k lang=q data-sourcepos=1 class=m}\nx\n```\n\n``` {.only}\n```\n",
+     extension: [fenced_code_attributes: true],
+     parse: [default_info_string: "dflt"],
+     render: [attributes: true, unsafe: true, github_pre_lang: true, sourcepos: true]},
+    {"```rs {#f .k}\nx\n```\n", extension: [fenced_code_attributes: true], render: [unsafe: true]},
+    {"`c`{#i .j k=v} `d` {#no} ``e``{.a}{.b}{#x}{#y k=1}{K=2} `f`{\n#g\n.h\n} z `g`{.a\n",
+     extension: [inline_code_attributes: true], render: [attributes: true, unsafe: true, sourcepos: true]},
+    {"[l](/u){target=_blank title=x href=/e HREF=/f} [m](/u 'T'){title=x .c}{#i} ![i](/s){src=x alt=y title=z width=1} ![j](/s \"T\"){title=z .k data-sourcepos=q}\n\n[r]{.a} [r][]{.b} [t][r]{.c} <http://a.b>{.no} [n](/u) {.no}\n\n[r]: /ref\n",
+     extension: [link_attributes: true], render: [unsafe: true, sourcepos: true]},
+    {"[l](/u){target=_blank} ![i](/s){.k}\n", extension: [link_attributes: true], render: [attributes: true]},
+    {"[l](/u){target=_blank} ![i](/s){.k}\n",
+     extension: [link_attributes: true], render: [attributes: true, unsafe: true, figure_with_caption: true]},
+    {"`c`{k=\"q \\\" r\" e=&amp; f=\"&lt;&#65;&nope;\" g=a&b; h=3% i=[x] j={y} l=é m=\"é\\é\"} `d`{k=a'b} `e`{k=a\u00A0b} `f`{k= } `g`{#} `h`{.} `i`{#a.b} `j`{1=2} `k`{_a=1 :b=2 c.d-e:f=3}\n",
+     extension: [inline_code_attributes: true], render: [attributes: true, unsafe: true]},
+    {"`c`{#\"\" .\"\" .a} `d`{k=\"v\"x} `e`{k=\"v\" } `f`{k=\"v\"\tl=w} `g`{k=\"unclosed} `h`{#a #b .c .c}\n",
+     extension: [inline_code_attributes: true], render: [attributes: true, unsafe: true]},
+    {"| `c`{.a} | [l](/u){.b\\|c} |\n|-|-|\n| `d\\|e`{#f} | x |\n\n- [ ] `g`{.h}\n\n*`i`{.j}* [`k`{.l}](/u){.m}\n",
+     extension: [inline_code_attributes: true, link_attributes: true, table: true, tasklist: true],
+     render: [attributes: true, unsafe: true, sourcepos: true]},
+    {"# h {#a}\n\n`c`{.b} [l](/u){.c}\n\n```rs {.d}\n```\n", render: [attributes: true, unsafe: true]},
+    {"# q\u00A0{#nbsp}\u3000\n\n# r\u2003\u00A0{.em}\n\n``` rs\u00A0{#c}\u2003\n```\n\n# s {k=a\u00A0b}\n\n# t {k=\"a\u00A0b\"}\n\n# u {k=\"a\\\\\" .b}\n\n# v {k=\"a\\\" {.c}\"}\n",
+     extension: [header_attributes: true, fenced_code_attributes: true], render: [attributes: true, unsafe: true]},
+    {"`c`{.a}{#b}{#d .e k=1}{k=2 K=3} `f`{#g}{.h `i`{#j}{ `k`{k=a'b} `l`{:m=1 n:o=2 :=3} `m`{#a%b .c%d-e_f:g.h} `n`{#a&b} `o`{.c&amp;}\n",
+     extension: [inline_code_attributes: true], render: [attributes: true, unsafe: true, sourcepos: true]}
   ]
 
   test "documents and HTML of hand-written documents" do
@@ -207,6 +242,39 @@ defmodule MDExPure.DifferentialTest do
 
     assert html == reference_html
     assert length(String.split(html, "<a ")) == 100
+  end
+
+  test "document_to_html/2 drops the attributes that are not attribute names" do
+    attrs = %{
+      id: "a\"b",
+      classes: ["c", "d\"e"],
+      pairs: [{"k", "v\"w"}, {"x\" onclick=\"y", "1"}, {"1a", "2"}, {"", "3"}, {"_a:b.c-d", "4"}, {"é", "5"}, {"ID", "6"}]
+    }
+
+    nodes = fn namespace ->
+      attrs = struct!(Module.concat(namespace, Attributes), attrs)
+      text = struct!(Module.concat(namespace, Text), literal: "t")
+
+      [
+        struct!(Module.concat(namespace, Heading), level: 1, nodes: [text], attrs: attrs),
+        struct!(Module.concat(namespace, CodeBlock), fenced: true, info: "rs", literal: "x\n", attrs: attrs),
+        struct!(Module.concat(namespace, Paragraph),
+          nodes: [
+            struct!(Module.concat(namespace, Code), literal: "c", attrs: attrs),
+            struct!(Module.concat(namespace, Link), url: "/u", title: "", nodes: [text], attrs: attrs),
+            struct!(Module.concat(namespace, Image), url: "/s", title: "T", nodes: [text], attrs: attrs)
+          ]
+        )
+      ]
+    end
+
+    for render <- [[attributes: true, unsafe: true], [unsafe: true], [attributes: true], [attributes: true, unsafe: true, sourcepos: true]],
+        extension <- [[], [header_id_prefix: "p-"]] do
+      options = [render: render, extension: extension]
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
   end
 
   test "every shortcode of priv/emoji_shortcodes.tsv" do

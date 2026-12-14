@@ -31,7 +31,7 @@ defmodule MDExPure.Parser.Inlines do
 
   alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strikethrough, Strings, Strong}
   alias MDExPure.{ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Autolink, Shortcodes, Spx, Table}
+  alias MDExPure.Parser.{Attributes, Autolink, Shortcodes, Spx, Table}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -62,6 +62,9 @@ defmodule MDExPure.Parser.Inlines do
     strikethrough: false,
     autolink: false,
     shortcodes: false,
+    inline_code_attributes: false,
+    link_attributes: false,
+    rejected_attribute_openers: MapSet.new(),
     relaxed_autolinks: false,
     autolink_state: nil,
     post: false,
@@ -123,6 +126,8 @@ defmodule MDExPure.Parser.Inlines do
     %{
       special: :binary.compile_pattern(for(byte <- special, do: <<byte>>) ++ if(autolink, do: ["www.", "://"], else: [])),
       shortcodes: shortcodes,
+      inline_code_attributes: Map.get(extension, :inline_code_attributes, false),
+      link_attributes: Map.get(extension, :link_attributes, false),
       smart: smart,
       strikethrough: strikethrough,
       autolink: autolink,
@@ -161,6 +166,8 @@ defmodule MDExPure.Parser.Inlines do
       strikethrough: options.strikethrough,
       autolink: options.autolink,
       shortcodes: options.shortcodes,
+      inline_code_attributes: options.inline_code_attributes,
+      link_attributes: options.link_attributes,
       relaxed_autolinks: options.relaxed_autolinks,
       autolink_state: Autolink.new(),
       footnotes: Map.get(options, :footnotes),
@@ -311,6 +318,10 @@ defmodule MDExPure.Parser.Inlines do
         literal = Strings.normalize_code(binary_part(input, startpos + openticks, endpos - startpos - 2 * openticks))
         code = %Code{num_backticks: openticks, literal: literal, sourcepos: sourcepos(subject, startpos, endpos - 1)}
         {subject, code} = adjust_node_newlines(subject, code, endpos, endpos - startpos - openticks, openticks)
+
+        {subject, code, endpos} =
+          if subject.inline_code_attributes, do: handle_potential_attribute(subject, code, endpos), else: {subject, code, endpos}
+
         {subject, endpos, [{:node, code} | tokens]}
     end
   end
@@ -969,6 +980,7 @@ defmodule MDExPure.Parser.Inlines do
         else: %Link{nodes: nodes, url: url, title: title, sourcepos: sourcepos}
 
     {subject, node} = adjust_node_newlines(subject, node, pos, pos - after_link_text_pos, 0)
+    {subject, node, pos} = if subject.link_attributes, do: handle_potential_attribute(subject, node, pos), else: {subject, node, pos}
     depth = depth - 1
     # A link cannot hold a link: the brackets still open cannot become one.
     dead_link_openers = if image, do: min(subject.dead_link_openers, depth), else: depth
@@ -1004,6 +1016,30 @@ defmodule MDExPure.Parser.Inlines do
         column = elem(subject.line_offsets, line - subject.block_line) + since_newline + extra
         node = %{node | sourcepos: %{sourcepos | end: {end_line + length(newlines), column}}}
         {%{subject | line: line, column_offset: -pos + since_newline + extra}, node}
+    end
+  end
+
+  defp handle_potential_attribute(%{input: input} = subject, node, pos) do
+    case Attributes.parse_chained(input, pos, subject.rejected_attribute_openers) do
+      {nil, rejected} ->
+        {%{subject | rejected_attribute_openers: rejected}, node, pos}
+
+      {{attrs, len}, rejected} ->
+        subject = %{subject | rejected_attribute_openers: rejected}
+        %Sourcepos{end: {end_line, end_column}} = sourcepos = node.sourcepos
+
+        case :binary.matches(input, "\n", scope: {pos, len}) do
+          [] ->
+            {subject, %{node | attrs: attrs, sourcepos: %{sourcepos | end: {end_line, end_column + len}}}, pos + len}
+
+          newlines ->
+            {last, 1} = List.last(newlines)
+            since_newline = pos + len - last - 1
+            line = subject.line + length(newlines)
+            column = elem(subject.line_offsets, line - subject.block_line) + since_newline
+            node = %{node | attrs: attrs, sourcepos: %{sourcepos | end: {end_line + length(newlines), column}}}
+            {%{subject | line: line, column_offset: -(pos + len) + since_newline}, node, pos + len}
+        end
     end
   end
 

@@ -33,6 +33,7 @@ defmodule MDExPure.Html do
       tasklist_classes: Map.get(options.render, :tasklist_classes, false),
       tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false),
       alert_style: Map.get(render, :alert_style, :specific),
+      attributes: Map.get(render, :attributes, false) and Map.get(render, :unsafe, false),
       header_id_prefix: Map.get(options.extension, :header_id_prefix),
       header_id_prefix_in_href: Map.get(options.extension, :header_id_prefix_in_href, false)
     }
@@ -181,7 +182,8 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.Heading{level: level} = node, out, context, _env) do
     level = Integer.to_string(level)
     {out, anchor} = out |> cr(context) |> write(["<h", level]) |> write_heading_id(node, context)
-    out = out |> render_sourcepos(node, context) |> write(">")
+    written = if context.header_id_prefix, do: ["id"], else: []
+    out = out |> render_sourcepos(node, context) |> write_attributes(node, context.attributes, written, context) |> write(">")
 
     node.nodes
     |> render_nodes(out, context, false, MDExPure.Heading)
@@ -239,7 +241,13 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
 
   defp format_node(%MDExPure.Code{literal: literal} = node, out, context, _env) do
-    out |> write("<code") |> render_sourcepos(node, context) |> write(">") |> escape(literal) |> write("</code>")
+    out
+    |> write("<code")
+    |> render_sourcepos(node, context)
+    |> write_attributes(node, context.attributes, [], context)
+    |> write(">")
+    |> escape(literal)
+    |> write("</code>")
   end
 
   defp format_node(%MDExPure.HtmlInline{literal: <<?<, tag::binary>> = literal}, out, %{tagfilter: true}, _env),
@@ -293,7 +301,10 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.Link{} = node, out, context, _env) do
     out = out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, context)
     out = if node.title == "", do: out, else: out |> write("\" title=\"") |> escape(node.title)
-    out = write(out, "\">")
+
+    out =
+      out |> write("\"") |> write_attributes(node, context.unsafe, if(node.title == "", do: ["href"], else: ["href", "title"]), context) |> write(">")
+
     node.nodes |> render_nodes(out, context, false, MDExPure.Link) |> write("</a>")
   end
 
@@ -302,7 +313,12 @@ defmodule MDExPure.Html do
     out = out |> write("<img") |> render_sourcepos(node, context) |> write(" src=\"") |> url(node.url, context) |> write("\" alt=\"")
     out = plain(node.nodes, out)
     out = if node.title == "", do: out, else: out |> write("\" title=\"") |> escape(node.title)
-    out = write(out, "\" />")
+
+    out =
+      out
+      |> write("\"")
+      |> write_attributes(node, context.unsafe, if(node.title == "", do: ["src", "alt"], else: ["src", "alt", "title"]), context)
+      |> write(" />")
 
     cond do
       not context.figure_with_caption -> out
@@ -400,10 +416,37 @@ defmodule MDExPure.Html do
 
     sourcepos = if context.sourcepos, do: [{"data-sourcepos", sourcepos(node)}], else: []
 
-    if context.github_pre_lang,
-      do: {Enum.sort(lang_attributes ++ sourcepos), []},
-      else: {sourcepos, Enum.sort(lang_attributes)}
+    {pre_attributes, code_attributes} = if context.github_pre_lang, do: {lang_attributes ++ sourcepos, []}, else: {sourcepos, lang_attributes}
+    authored = if context.attributes, do: authored_attributes(node.attrs), else: []
+    pre_attributes = Enum.reduce(authored, Map.new(pre_attributes), fn {name, value}, attributes -> Map.put_new(attributes, name, value) end)
+
+    {Enum.sort(pre_attributes), Enum.sort(code_attributes)}
   end
+
+  defp authored_attributes(nil), do: []
+
+  defp authored_attributes(%MDExPure.Attributes{id: id, classes: classes, pairs: pairs}) do
+    if(id, do: [{"id", id}], else: []) ++
+      if(classes == [], do: [], else: [{"class", Enum.join(classes, " ")}]) ++
+      Enum.filter(pairs, fn {name, _value} -> attribute_name?(name) end)
+  end
+
+  defp attribute_name?(<<first, rest::binary>>) when first in ?a..?z or first in ?A..?Z or first == ?_ or first == ?: do
+    for(<<byte <- rest>>, byte not in ?a..?z and byte not in ?A..?Z and byte not in ?0..?9 and byte not in ~c"-_:.", do: byte) == []
+  end
+
+  defp attribute_name?(_name), do: false
+
+  defp write_attributes(out, %{attrs: attrs}, true, written, context) do
+    written = if context.sourcepos, do: ["data-sourcepos" | written], else: written
+
+    attrs
+    |> authored_attributes()
+    |> Enum.reject(fn {name, _value} -> String.downcase(name, :ascii) in written end)
+    |> Enum.reduce(out, fn {name, value}, out -> out |> write([" ", name, "=\""]) |> escape(value) |> write("\"") end)
+  end
+
+  defp write_attributes(out, _node, false, _written, _context), do: out
 
   defp split_info_string(info) do
     # comrak's `isspace`: no vertical tab and no form feed.
@@ -431,9 +474,20 @@ defmodule MDExPure.Html do
   defp reserve_written_ids(nodes, %{header_id_prefix: prefix} = context) do
     nodes
     |> written_ids(context, [])
-    |> Enum.filter(&String.starts_with?(&1, prefix))
-    |> Enum.reduce(Anchorizer.new(), &Anchorizer.reserve(&2, binary_part(&1, byte_size(prefix), byte_size(&1) - byte_size(prefix))))
+    |> Enum.reduce(Anchorizer.new(), fn
+      {:heading, id}, anchorizer ->
+        Anchorizer.reserve(anchorizer, id)
+
+      id, anchorizer ->
+        if String.starts_with?(id, prefix), do: Anchorizer.reserve(anchorizer, String.replace_prefix(id, prefix, "")), else: anchorizer
+    end)
   end
+
+  defp written_ids(%MDExPure.Heading{attrs: %{id: id}, nodes: nodes}, %{attributes: true} = context, ids) when is_binary(id),
+    do: written_ids(nodes, context, [{:heading, id} | ids])
+
+  defp written_ids(%{attrs: %{id: id}} = node, %{attributes: true} = context, ids) when is_binary(id),
+    do: written_ids(Map.get(node, :nodes, []), context, [id | ids])
 
   defp written_ids(nodes, context, ids) when is_list(nodes), do: Enum.reduce(nodes, ids, &written_ids(&1, context, &2))
 
@@ -450,9 +504,15 @@ defmodule MDExPure.Html do
 
   defp write_heading_id(out, _node, %{header_id_prefix: nil}), do: {out, nil}
 
-  defp write_heading_id({html, lf, {footnote_ix, written, anchorizer}}, node, %{header_id_prefix: prefix}) do
+  defp write_heading_id({html, lf, {footnote_ix, written, anchorizer}}, node, %{header_id_prefix: prefix} = context) do
     text = node.nodes |> collect_text([]) |> IO.iodata_to_binary()
-    {id, anchorizer} = Anchorizer.anchorize(anchorizer, text)
+
+    {id, anchorizer} =
+      case node.attrs do
+        %{id: id} when is_binary(id) and context.attributes -> {id, anchorizer}
+        _ -> Anchorizer.anchorize(anchorizer, text)
+      end
+
     out = {html, lf, {footnote_ix, written, anchorizer}} |> write(" id=\"") |> escape(prefix) |> escape(id) |> write("\"")
     {out, {id, text}}
   end

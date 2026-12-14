@@ -6,6 +6,7 @@ defmodule MDExPure.Html do
   # what comrak's `cr` reads before it starts a block on a new line.
 
   alias MDExPure.Scanners
+  alias MDExPure.Strings
 
   @href_safe ~c"-_.+!*(),#@?=;:/,+$~abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
@@ -277,14 +278,12 @@ defmodule MDExPure.Html do
   end
 
   defp split_info_string(info) do
-    case :binary.match(info, [" ", "\t", "\n", "\v", "\f", "\r"]) do
-      {pos, 1} -> {binary_part(info, 0, pos), info |> binary_part(pos, byte_size(info) - pos) |> ltrim()}
+    # comrak's `isspace`: no vertical tab and no form feed.
+    case :binary.match(info, [" ", "\t", "\n", "\r"]) do
+      {pos, 1} -> {binary_part(info, 0, pos), info |> binary_part(pos, byte_size(info) - pos) |> Strings.ltrim_slice()}
       :nomatch -> {info, ""}
     end
   end
-
-  defp ltrim(<<byte, rest::binary>>) when byte in [?\s, ?\t, ?\n, ?\v, ?\f, ?\r], do: ltrim(rest)
-  defp ltrim(binary), do: binary
 
   defp write_opening_tag(out, tag, attributes) do
     out = write(out, ["<", tag])

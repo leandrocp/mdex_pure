@@ -10,6 +10,8 @@ defmodule MDExPure.Parser.Blocks do
   # line did not continue. They stay open until the line turns out not to be a
   # lazy paragraph continuation, as in comrak.
 
+  import MDExPure.Strings, only: [isspace: 1]
+
   alias MDExPure.Entity
   alias MDExPure.Parser.Inlines
   alias MDExPure.Parser.Table
@@ -434,12 +436,13 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # A marker ends at a space or at the end of the line. An empty item cannot
-  # interrupt a paragraph.
+  # A marker ends at a space, a tab or the end of the line (comrak's `isspace`,
+  # which has no vertical tab and no form feed). An empty item cannot interrupt
+  # a paragraph.
   defp marker_end?(line, pos, interrupts_paragraph) do
     case byte_at(line, pos) do
       nil -> not interrupts_paragraph
-      byte when byte in [?\s, ?\t, ?\n, ?\v, ?\f, ?\r] -> not interrupts_paragraph or not blank_from?(line, pos)
+      byte when isspace(byte) -> not interrupts_paragraph or not blank_from?(line, pos)
       _ -> false
     end
   end
@@ -811,11 +814,11 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp chop_trailing_hashes(line) do
-    line = rtrim(line)
+    line = Strings.rtrim_slice(line)
     without_hashes = String.trim_trailing(line, "#")
 
     if without_hashes != line and space_or_tab?(last_byte(without_hashes)),
-      do: {rtrim(without_hashes), true},
+      do: {Strings.rtrim_slice(without_hashes), true},
       else: {line, false}
   end
 
@@ -963,7 +966,7 @@ defmodule MDExPure.Parser.Blocks do
             {content, ""}
         end
 
-      info = raw_info |> Entity.unescape_html() |> trim() |> Strings.unescape()
+      info = raw_info |> Entity.unescape_html() |> Strings.trim_slice() |> Strings.unescape()
       info = if info == "", do: default_info(p), else: info
       literal = if literal != "" and :binary.last(literal) != ?\n, do: literal <> "\n", else: literal
       {%{code_block | info: info, literal: literal}, p}
@@ -1248,20 +1251,6 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp blank_to_line_end?(content), do: blank_from?(content, 0)
-
-  # comrak's isspace: space, tab, line feed, vertical tab, form feed, carriage return.
-  defp trim(binary), do: binary |> ascii_trim_leading() |> rtrim()
-
-  defp ascii_trim_leading(<<byte, rest::binary>>) when byte in [?\s, ?\t, ?\n, ?\v, ?\f, ?\r], do: ascii_trim_leading(rest)
-  defp ascii_trim_leading(binary), do: binary
-
-  defp rtrim(binary) do
-    size = byte_size(binary)
-
-    if size > 0 and :binary.last(binary) in [?\s, ?\t, ?\n, ?\v, ?\f, ?\r],
-      do: rtrim(binary_part(binary, 0, size - 1)),
-      else: binary
-  end
 
   defp remove_trailing_blank_lines(content) do
     case last_nonblank(content, byte_size(content)) do

@@ -40,6 +40,25 @@ defmodule MDExPure.DifferentialTest do
     # `compact_html` keeps the line ending between an HTML block and a paragraph of a tight list.
     {"- a\n  <!-- c -->\n- <!-- d -->\n  b\n- e\n\n> <p>\n\nx\n", render: [compact_html: true]},
     {"- a\n\n  <div>\n  b\n\n- c\n- <b>\n- d\n  <i>\n  e\n", render: [compact_html: true, unsafe: true]},
+    # comrak's `isspace` is space, tab, line feed and carriage return: a vertical tab or a form feed is a character like any
+    # other. After a list marker it makes the line a paragraph (found by ex_fuzz).
+    {"*\v", []},
+    {"-\va", []},
+    {"1.\va", []},
+    {"*\f", []},
+    {"1)\f\v\n", []},
+    {"2)\f\t", []},
+    {"2)\v\ta\n3)\tb\n", []},
+    {"- a\n-\vb\n", []},
+    {"a\n+\fb\n", []},
+    {"> -\fa\n", []},
+    {"- \va\n", []},
+    # Neither ends the info string of a code block, nor is trimmed off it or off a heading.
+    {"```\vrs\v\na\n```\n", []},
+    {"~~~ rs\fm \vn\f\n~~~\n", render: [full_info_string: true]},
+    {"``` rs \vm\n```\n", render: [full_info_string: true, github_pre_lang: true]},
+    {"```\n```\n", parse: [default_info_string: "\vd\f e"], render: [full_info_string: true]},
+    {"# h #\v\n## h\f\n# h ##\v \n# \vh\f\n", []},
     # The source positions of comrak's `escaped_pipe_sourcepos` tests: no node covers the backslash of `\\|`.
     {"| a\\|b *c* |\n| - |\n", extension: [table: true]},
     {"| `x\\|y` |\n| - |\n", extension: [table: true]},

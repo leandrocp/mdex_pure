@@ -11,9 +11,11 @@ defmodule MDExPure.PropertyTest do
   alias MDExPure.Test.Fixtures
 
   @line_starts ["", " ", "  ", "   ", "    ", "\t", "> ", ">", ">  ", " > ", ">\t", "- ", "* ", "+ ", "-\t", "  - ", "    - ", "1. ", "2) ", "10. "] ++
-                 ["1.  ", "   1. ", "- > ", "> - "]
+                 ["1.  ", "   1. ", "- > ", "> - "] ++
+                 ["-\v", "*\f", "1.\v", "2)\f", "\v", "\f", ">\v", "- \v", "#\v"]
 
   # Halves of inlines that span lines: their source positions depend on what each line lost at its start.
+  # A vertical tab and a form feed are in the pieces because comrak's `isspace` has neither.
   @line_contents ["a", "b c", "", " ", "# h", "## h ##", "#", "###### x", "####### x", "===", "---", "***", "_ _ _", "- - -", "* * *", "```", "````"] ++
                    ["~~~", "``` rs", "    code", "\tcode", "<div>", "</div>", "<!-- c", "-->", "<?p", "?>", "<pre>", "</pre>", "<a b>", "<x"] ++
                    ["[r]: /u", "[r]: /u 't'", "[r]:", "/u2 \"t2\"", "[r]", "[x][r]", "*e*", "**s**", "`c`", "a  ", "a\\", "&amp;", "<b>"] ++
@@ -22,6 +24,7 @@ defmodule MDExPure.PropertyTest do
                    ["`a", "b`", "``x", "y``", "[l](", "/u)", "[l](/u", "'t')", "<a", "b>", "href='x'", "*a", "b*", "**a", "b**", "_é", "é_"] ++
                    ["[r][", "r]", "![i", "](s)", "a  \t", "\tb", "é `c", "d` é", "\\", "<!--", "x -->", "x #", "*a  ", "[a *b", "c* d]"] ++
                    ["é*é*é", "[é](é)"] ++
+                   ["a\v", "\fb", "# h #\v", "## h\f", "```\vrs\f", "``` rs\vm", "~~~\f", "===\v", "---\f", "[r]:\v/u", "[r]: /u\f't'", "<div\v>"] ++
                    ["| a | b |", "|a|b", "a | b", "-|-", "| - | - |", ":-|-:", "|-", "| c", "a\\|b", "| `x\\|y` |"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
@@ -35,7 +38,8 @@ defmodule MDExPure.PropertyTest do
                    ["[]", "[foo][bar]", "(/u)", "(/u \"t\")", "(</u v> 't')", "(/u (t))", "](", "](<", "\\]", "\\[", "\\*", "\\\"", "\\(", "\\)"] ++
                    ["[ẞ]", "[ss]", "]: /u\n", "[x]: <y> 'z'\n"] ++
                    ["\"", "'", "'", "--", "---", "..", "...", "<<", ">>", "\\'", "\\-"] ++
-                   ["~", "~", "~~", "~~", "~~~", "\\~"]
+                   ["~", "~", "~~", "~~", "~~~", "\\~"] ++
+                   ["\v", "\f", " \v", "\f ", "\v\n", "\n\f", "(\v/u)", "(/u\f't')", "<a\vb='c'>", "[\vfoo\f]"]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++

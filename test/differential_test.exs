@@ -280,7 +280,10 @@ defmodule MDExPure.DifferentialTest do
     {"\u2018\uFE01**.a** \u201C\uFE01__.b__ \u2018\uFE00**.c** 好\uFE00**.d** .\uFE01**.e** \uFE01**.f** a\uFE0E_.g_ .\uFE0E_h_ \uFE0F**.i**\n",
      extension: [cjk_friendly_emphasis: true]},
     {"**a.\u2018\uFE01**b **c.\uFE01**d **e.好\uFE00**f **g\u{E0100}**h 好\u{E0100}**.i** __j.\u201D\uFE01__k\n",
-     extension: [cjk_friendly_emphasis: true]}
+     extension: [cjk_friendly_emphasis: true]},
+    {"- [^a]: n\n\n  [x] t\n\n1. [^b]: m\n   [^c]: o\n\n   [ ] u[^b]\n\n* [^a]: n\n\n  x\n\n  [x] v\n",
+     extension: [footnotes: true, tasklist: true], render: [sourcepos: true]},
+    {"- [^a]: n\n\n  [x] t\n", extension: [footnotes: true, tasklist: true], parse: [leave_footnote_definitions: true]}
   ]
 
   test "documents and HTML of hand-written documents" do

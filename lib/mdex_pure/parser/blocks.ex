@@ -1093,6 +1093,7 @@ defmodule MDExPure.Parser.Blocks do
       inline_options: Map.put(Inlines.options(p.options), :footnotes, footnotes),
       crlf_lines: p.crlf_lines,
       item_task: if(tasklist, do: :item),
+      footnotes_leave_items: footnotes != nil and not option(p, :parse, :leave_footnote_definitions),
       cell_task: if(tasklist and option(p, :parse, :tasklist_in_table), do: :cell)
     }
 
@@ -1448,27 +1449,34 @@ defmodule MDExPure.Parser.Blocks do
     {struct!(MDExPure.List, list_fields(list, nodes, block)), refmap}
   end
 
+  # comrak looks for the task marker once the footnote definitions have left
+  # the item, so the paragraph after them is its first child.
   defp to_node(%{type: :item} = block, refmap, %{item_task: :item} = context) do
-    with [%{type: :paragraph} = paragraph | children] <- Enum.reverse(block.children),
+    {footnotes, children} =
+      block.children |> Enum.reverse() |> Enum.split_while(&(context.footnotes_leave_items and &1.type == :footnote_definition))
+
+    {footnotes, refmap} = Enum.map_reduce(footnotes, refmap, &to_node(&1, &2, context))
+
+    with [%{type: :paragraph} = paragraph | children] <- children,
          {[{:task, marker, adjust} | inlines], refmap} <- parse_inlines(paragraph, refmap, context, :item) do
       {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
       {line, _column} = paragraph.start
       paragraph = %MDExPure.Paragraph{nodes: restore(inlines, paragraph), sourcepos: %MDExPure.Sourcepos{start: {line, adjust}, end: paragraph.end}}
       nodes = if adjust, do: [paragraph | nodes], else: nodes
-      {%MDExPure.TaskItem{nodes: nodes, checked: marker != "", marker: marker, sourcepos: sourcepos(block)}, refmap}
+      {%MDExPure.TaskItem{nodes: footnotes ++ nodes, checked: marker != "", marker: marker, sourcepos: sourcepos(block)}, refmap}
     else
       [] ->
-        {struct!(MDExPure.ListItem, list_fields(block.list, [], block)), refmap}
+        {struct!(MDExPure.ListItem, list_fields(block.list, footnotes, block)), refmap}
 
       [_block | _] = children ->
         {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
-        {struct!(MDExPure.ListItem, list_fields(block.list, nodes, block)), refmap}
+        {struct!(MDExPure.ListItem, list_fields(block.list, footnotes ++ nodes, block)), refmap}
 
       {inlines, refmap} ->
-        [paragraph | children] = Enum.reverse(block.children)
+        [paragraph | children] = children
         {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
         paragraph = %MDExPure.Paragraph{nodes: restore(inlines, paragraph), sourcepos: sourcepos(paragraph)}
-        {struct!(MDExPure.ListItem, list_fields(block.list, [paragraph | nodes], block)), refmap}
+        {struct!(MDExPure.ListItem, list_fields(block.list, footnotes ++ [paragraph | nodes], block)), refmap}
     end
   end
 

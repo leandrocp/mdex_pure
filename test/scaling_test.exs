@@ -42,6 +42,8 @@ defmodule MDExPure.ScalingTest do
     :smart_quotes_in_emphasis,
     :kept_definitions,
     :kept_definitions_in_items,
+    :front_matter_lines,
+    :front_matter_unclosed,
     :long_line_in_characters,
     :table_rows,
     :table_columns,
@@ -111,12 +113,17 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:task_items, :task_nested_items, :task_table_cells],
     do: [extension: [tasklist: true, table: true, autolink: true], parse: [tasklist_in_table: true], render: [sourcepos: true]]
 
+  defp options(input) when input in [:front_matter_lines, :front_matter_unclosed],
+    do: [extension: [front_matter_delimiter: "---"], render: [sourcepos: true]]
+
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
   defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
   defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
   defp input(:block_quote_lines, n), do: String.duplicate("> a\n", n)
+  defp input(:front_matter_lines, n), do: "---\n" <> String.duplicate("a: b\n", n) <> "---\n\n# h\n"
+  defp input(:front_matter_unclosed, n), do: "---\n" <> String.duplicate("a: b\n\n", n)
   defp input(:paragraphs, n), do: String.duplicate("a\n\n", n)
   defp input(:one_long_paragraph, n), do: String.duplicate("a b c\n", n)
   defp input(:list_items, n), do: String.duplicate("- a\n", n)

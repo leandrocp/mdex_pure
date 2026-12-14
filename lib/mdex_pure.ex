@@ -7,7 +7,8 @@ defmodule MDExPure do
   so [MDEx](https://hex.pm/packages/mdex) can use either package.
 
   Ported so far: CommonMark, with the parse and render options that apply to it,
-  and the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`), as `parse_document/2`,
+  the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`)
+  and `front_matter_delimiter`, as `parse_document/2`,
   `markdown_to_html/2` and `document_to_html/2`. The README lists the options
   that are read; the others, which includes the other extensions, are ignored.
   The remaining functions report `MDExPure.NotImplementedError`.

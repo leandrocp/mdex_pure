@@ -115,7 +115,19 @@ defmodule MDExPure.DifferentialTest do
      extension: [footnotes: true, table: true, tasklist: true, autolink: true]},
     {"x[^é] y[^a b] z[^<&\"]\n\n[^é]: e\n[^a b]: no\n[^<&\"]: escaped\n", extension: [footnotes: true], render: [compact_html: true]},
     {"[^a]: x\n\n   three\n\n[^b]: y\n\n    four\n   - item\n\n[^c]: z\n     five\n\nt[^a][^b][^c]\n",
-     extension: [footnotes: true], render: [sourcepos: true]}
+     extension: [footnotes: true], render: [sourcepos: true]},
+    {"---\na: b\n[r]: /in\n--- \t\n\n# h [r]\n", extension: [front_matter_delimiter: "---"], render: [sourcepos: true]},
+    {"\uFEFF---\r\né: 好\r\n---\r\n好 *a*\r\n", extension: [front_matter_delimiter: "---"], parse: [sourcepos_chars: true], render: [sourcepos: true]},
+    {"---\na\n---\n\n\nb\n", extension: [front_matter_delimiter: "---"], render: [sourcepos: true]},
+    {"---\na\n---", extension: [front_matter_delimiter: "---"]},
+    {"---\na\n", extension: [front_matter_delimiter: "---"]},
+    {"---", extension: [front_matter_delimiter: "---"]},
+    {" ---\na\n---\n", extension: [front_matter_delimiter: "---"]},
+    {"---x\na\n---\n", extension: [front_matter_delimiter: "---"]},
+    {"+++\na\n+++\nb\n", extension: [front_matter_delimiter: "---"]},
+    {"+++\r+++\r\rb\r", extension: [front_matter_delimiter: "+++"], render: [sourcepos: true]},
+    {"---\na\n---\n", extension: [front_matter_delimiter: ""]},
+    {"---\n| a |\n| - |\n---\n| a |\n| - |\n| b | c |\n", extension: [front_matter_delimiter: "---", table: true]}
   ]
 
   test "documents and HTML of hand-written documents" do
@@ -136,16 +148,31 @@ defmodule MDExPure.DifferentialTest do
     documents = [
       String.duplicate("|a", 65_535) <> "|\n" <> String.duplicate("|-", 65_535) <> "|\na\n",
       String.duplicate("|a", 65_536) <> "|\n" <> String.duplicate("|-", 65_536) <> "|\na\n",
-      String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", 510)
+      String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", 510),
+      "---\n" <>
+        String.duplicate("a", 600_000) <>
+        "\n---\n" <> String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", 510)
     ]
 
     for markdown <- documents do
-      options = [extension: [table: true], render: [sourcepos: true]]
+      options = [extension: [table: true, front_matter_delimiter: "---"], render: [sourcepos: true]]
       {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
       {:ok, html} = MDExPure.markdown_to_html(markdown, options)
 
       assert html == reference_html
     end
+  end
+
+  test "reference expansion limit counts the bytes after the front matter" do
+    markdown =
+      "---\n" <> String.duplicate("a", 200_000) <> "\n---\n[a]: /" <> String.duplicate("u", 1_000) <> "\n\n" <> String.duplicate("[a] ", 150) <> "\n"
+
+    options = [extension: [front_matter_delimiter: "---"]]
+    {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+    {:ok, html} = MDExPure.markdown_to_html(markdown, options)
+
+    assert html == reference_html
+    assert length(String.split(html, "<a ")) == 100
   end
 
   for file <- Fixtures.files() do

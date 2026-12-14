@@ -56,7 +56,8 @@ defmodule MDExPure.PropertyTest do
                      "    [^b]: nested",
                      "    more [^a]"
                    ] ++
-                   ["[^a]: | t |", "[^w]: www.a.b"]
+                   ["[^a]: | t |", "[^w]: www.a.b"] ++
+                   ["---", "---", "--- ", "+++", "+++\t", "a: b"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -94,7 +95,19 @@ defmodule MDExPure.PropertyTest do
                    ]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
-  @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++
+  @paragraph_starts [
+                      "",
+                      "",
+                      "> ",
+                      "- ",
+                      "  ",
+                      "# ",
+                      "---\na: b\n---\n",
+                      "\uFEFF---\n---\n\n",
+                      "+++\n[foo]: /in\n+++\n",
+                      "[foo]: /url 'title'\n\n",
+                      "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"
+                    ] ++
                       ["[SS]: /sharp\n\n[fOO]: </first>\n[foo]: /second\n\n"] ++
                       ["[^a]: n\n\n", "[^a]: n [^b]\n[^b]: m [^a]\n[^w]: o\n\n", "[^b]: m\n    [^a]: nested\n[^b]: again\n\n", "[^a]: "]
 
@@ -141,11 +154,16 @@ defmodule MDExPure.PropertyTest do
   defp options do
     gen all(
           extension <- fixed_list(for key <- @extensions, do: tuple({constant(key), boolean()})),
+          front_matter_delimiter <- member_of([nil, nil, "---", "+++"]),
           parse <- flags(@parse_flags),
           default_info_string <- member_of([nil, nil, "rs", " x y ", " "]),
           render <- flags(@render_flags)
         ) do
-      [extension: extension, parse: [default_info_string: default_info_string] ++ parse, render: render]
+      [
+        extension: [front_matter_delimiter: front_matter_delimiter] ++ extension,
+        parse: [default_info_string: default_info_string] ++ parse,
+        render: render
+      ]
     end
   end
 

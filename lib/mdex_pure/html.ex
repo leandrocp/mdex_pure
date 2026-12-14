@@ -202,6 +202,7 @@ defmodule MDExPure.Html do
 
   # HTML renders nothing for a link reference definition.
   defp format_node(%MDExPure.LinkReferenceDefinition{}, out, _context, _env), do: out
+  defp format_node(%MDExPure.FrontMatter{}, out, _context, _env), do: out
 
   defp format_node(%MDExPure.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
 

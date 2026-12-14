@@ -35,7 +35,6 @@
     "docs/options/compact.md" => [9],
     "docs/options/default-info-string.md" => [10],
     "docs/options/escaped-char-spans.md" => [11],
-    "docs/options/front-matter-delimiter.md" => [2..4, 9..14, 16],
     "docs/options/full-info-string.md" => [7..9],
     "docs/options/gemoji.md" => [2..3, 5..9, 11, 13..15],
     "docs/options/github-pre-lang.md" => [8..9],
@@ -43,8 +42,7 @@
     "docs/options/grid-table-widths.md" => [1..2],
     "docs/options/hardbreaks.md" => [12..13],
     "docs/options/header-id-prefix-in-href.md" => [1..2],
-    "docs/options/header-id-prefix.md" => [2..16, 18..21],
-    "docs/options/sourcepos.md" => [3]
+    "docs/options/header-id-prefix.md" => [2..16, 18..21]
   },
   ast: %{
     "docs/extensions/alerts.md" => [1..3, 5, 8, 10..28, 30..33, 35..37],
@@ -77,14 +75,12 @@
     "docs/options/attributes.md" => [1..2],
     "docs/options/compact.md" => [9],
     "docs/options/escaped-char-spans.md" => [11],
-    "docs/options/front-matter-delimiter.md" => [2..4, 9..14, 16],
     "docs/options/full-info-string.md" => [8..9],
     "docs/options/gemoji.md" => [2..3, 5..9, 11, 13..15],
     "docs/options/github-pre-lang.md" => [9],
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
     "docs/options/hardbreaks.md" => [12..13],
-    "docs/options/header-id-prefix.md" => [18, 20..21],
-    "docs/options/sourcepos.md" => [3]
+    "docs/options/header-id-prefix.md" => [18, 20..21]
   }
 }

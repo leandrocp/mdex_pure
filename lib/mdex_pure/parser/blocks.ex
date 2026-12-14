@@ -30,6 +30,9 @@ defmodule MDExPure.Parser.Blocks do
   Parses Markdown into an `MDExPure.Document`.
   """
   def parse(md, options) do
+    {front_matter, start} = split_off_front_matter(md, options.extension[:front_matter_delimiter]) || {nil, 0}
+    size = byte_size(md) - start
+
     parser = %{
       stack: [block(:document, {1, 1}, {1, 1})],
       unmatched: 0,
@@ -49,10 +52,10 @@ defmodule MDExPure.Parser.Blocks do
       curline_end_col: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
-      refmap: Inlines.new_refmap(max(byte_size(md), @max_ref_size_floor)),
+      refmap: Inlines.new_refmap(max(size, @max_ref_size_floor)),
       # The cells added to rows that are shorter than their header row.
       autocompleted_cells: 0,
-      max_autocompleted_cells: max(byte_size(md), @max_autocompleted_cells_floor),
+      max_autocompleted_cells: max(size, @max_autocompleted_cells_floor),
       # The cells of the line, when an open table was asked whether the line continues it.
       table_row: nil,
       # The lines that end in "\r\n", as keys.
@@ -60,12 +63,74 @@ defmodule MDExPure.Parser.Blocks do
       options: options
     }
 
-    document = parser |> feed(md, 0, byte_size(md)) |> finalize_document()
+    parser = if front_matter, do: handle_front_matter(parser, front_matter), else: parser
+    document = parser |> feed(md, start, byte_size(md)) |> finalize_document()
     if option(parser, :parse, :sourcepos_chars), do: convert_sourcepos_columns_to_chars(document, md), else: document
   end
 
   defp block(type, start, end_, data \\ %{}) do
     Map.merge(%{type: type, children: [], content: [], offsets: [], start: start, end: end_, last_line_blank: false}, data)
+  end
+
+  defp split_off_front_matter(md, delimiter) when is_binary(delimiter) and delimiter != "" do
+    start = if match?(<<0xFEFF::utf8, _::binary>>, md), do: 3, else: 0
+
+    with {first_end, newlines} when newlines > 0 <- line_end(md, start),
+         true <- front_matter_delimiter_line?(binary_part(md, start, first_end - newlines - start), delimiter),
+         closer_end when closer_end != nil <- front_matter_closer_end(md, first_end, delimiter) do
+      case line_end(md, closer_end) do
+        {blank_end, newlines} when blank_end - closer_end == newlines -> {binary_part(md, start, blank_end - start), blank_end}
+        _ -> {binary_part(md, start, closer_end - start), closer_end}
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  defp split_off_front_matter(_md, _delimiter), do: nil
+
+  defp front_matter_closer_end(md, pos, delimiter) do
+    case line_end(md, pos) do
+      nil ->
+        nil
+
+      {stop, newlines} ->
+        if front_matter_delimiter_line?(binary_part(md, pos, stop - newlines - pos), delimiter),
+          do: stop,
+          else: front_matter_closer_end(md, stop, delimiter)
+    end
+  end
+
+  defp front_matter_delimiter_line?(line, delimiter) do
+    case line do
+      <<^delimiter::binary-size(byte_size(delimiter)), rest::binary>> -> blank_rest?(rest)
+      _ -> false
+    end
+  end
+
+  defp blank_rest?(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: blank_rest?(rest)
+  defp blank_rest?(rest), do: rest == <<>>
+
+  defp line_end(md, pos) when pos >= byte_size(md), do: nil
+
+  defp line_end(md, pos) do
+    case :binary.match(md, ["\r\n", "\r", "\n"], scope: {pos, byte_size(md) - pos}) do
+      {found, newlines} -> {found + newlines, newlines}
+      :nomatch -> {byte_size(md), 0}
+    end
+  end
+
+  defp handle_front_matter(%{stack: [document]} = p, front_matter) do
+    lines = lines_with_endings(front_matter)
+    lines = if newlines_of(List.last(lines)) == byte_size(List.last(lines)), do: Enum.drop(lines, -1), else: lines
+    closer = List.last(lines)
+    block = block(:front_matter, {1, 1}, {length(lines), byte_size(closer) - newlines_of(closer)}, %{literal: front_matter})
+
+    counted = lines_with_endings(binary_part(front_matter, 0, byte_size(front_matter) - newlines_of(front_matter)))
+    newlines = Enum.count(counted, &(newlines_of(&1) > 0))
+    last_line_length = if counted != [] and newlines_of(List.last(counted)) == 0, do: byte_size(List.last(counted)), else: 0
+
+    %{p | stack: [%{document | children: [block]}], line_number: p.line_number + newlines + 1, last_line_length: last_line_length}
   end
 
   defp feed(p, _md, ix, size) when ix >= size, do: p
@@ -1256,6 +1321,10 @@ defmodule MDExPure.Parser.Blocks do
     }
 
     {node, refmap}
+  end
+
+  defp to_node(%{type: :front_matter} = block, refmap, _context) do
+    {%MDExPure.FrontMatter{literal: block.literal, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :html_block} = block, refmap, _context) do

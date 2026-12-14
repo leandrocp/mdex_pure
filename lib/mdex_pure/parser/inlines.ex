@@ -54,8 +54,9 @@ defmodule MDExPure.Parser.Inlines do
     Underline
   }
 
-  alias MDExPure.{ShortCode, Text, Unicode}
+  alias MDExPure.{Math, ShortCode, Text, Unicode}
   alias MDExPure.Parser.{Attributes, Autolink, Cjk, PhoenixHeex, Shortcodes, Spx, Table}
+  alias MDExPure.Parser.Math, as: MathScan
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -91,6 +92,9 @@ defmodule MDExPure.Parser.Inlines do
     spoiler: false,
     underline: false,
     cjk_friendly_emphasis: false,
+    math_dollars: false,
+    math_code: false,
+    math_latex: false,
     skip: [],
     before_char_walk: {0, 0},
     two_before_char_walk: {0, 0},
@@ -114,7 +118,9 @@ defmodule MDExPure.Parser.Inlines do
     unclosed_cdata: nil,
     unclosed_declaration: nil,
     unclosed_pi: nil,
-    unclosed_comment: nil
+    unclosed_comment: nil,
+    unclosed_latex_inline: nil,
+    unclosed_latex_display: nil
   ]
 
   ## Reference map
@@ -159,6 +165,8 @@ defmodule MDExPure.Parser.Inlines do
     highlight = Map.get(extension, :highlight, false)
     insert = Map.get(extension, :insert, false)
     spoiler = Map.get(extension, :spoiler, false)
+    math_dollars = Map.get(extension, :math_dollars, false)
+    math_code = Map.get(extension, :math_code, false)
 
     skip =
       if(strikethrough or subscript, do: ~c"~", else: []) ++
@@ -172,7 +180,8 @@ defmodule MDExPure.Parser.Inlines do
         if(superscript, do: ~c"^", else: []) ++
         if(spoiler, do: ~c"|", else: []) ++
         if(shortcodes, do: ~c":", else: []) ++
-        if(phoenix_heex, do: ~c"{", else: [])
+        if(phoenix_heex, do: ~c"{", else: []) ++
+        if(math_dollars or math_code, do: ~c"$", else: [])
 
     %{
       special: :binary.compile_pattern(for(byte <- special, do: <<byte>>) ++ if(autolink, do: ["www.", "://"], else: [])),
@@ -189,6 +198,9 @@ defmodule MDExPure.Parser.Inlines do
       spoiler: spoiler,
       underline: Map.get(extension, :underline, false),
       cjk_friendly_emphasis: Map.get(extension, :cjk_friendly_emphasis, false),
+      math_dollars: math_dollars,
+      math_code: math_code,
+      math_latex: Map.get(extension, :math_latex, false),
       skip: skip,
       autolink: autolink,
       relaxed_autolinks: Map.get(parse, :relaxed_autolinks, false),
@@ -231,6 +243,9 @@ defmodule MDExPure.Parser.Inlines do
       spoiler: options.spoiler,
       underline: options.underline,
       cjk_friendly_emphasis: options.cjk_friendly_emphasis,
+      math_dollars: options.math_dollars,
+      math_code: options.math_code,
+      math_latex: options.math_latex,
       skip: options.skip,
       autolink: options.autolink,
       shortcodes: options.shortcodes,
@@ -281,6 +296,7 @@ defmodule MDExPure.Parser.Inlines do
         ?^ when subject.superscript -> handle_delim(subject, pos, tokens, ?^)
         ?| when subject.spoiler -> handle_delim(subject, pos, tokens, ?|)
         ?{ when subject.phoenix_heex -> handle_heex_inline(subject, pos, tokens, &handle_byte/3)
+        ?$ when subject.math_dollars or subject.math_code -> handle_dollars(subject, pos, tokens)
         ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "", &handle_shortcodes_colon/3)
         ?: when subject.shortcodes -> handle_shortcodes_colon(subject, pos, tokens)
         ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/4, "http://", &handle_byte/3)
@@ -400,7 +416,99 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  defp handle_backslash(%{input: input} = subject, startpos, tokens) do
+  defp handle_backslash(%{math_latex: true} = subject, startpos, tokens) do
+    case handle_latex_math(subject, startpos) do
+      {subject, nil} -> handle_escape(subject, startpos, tokens)
+      {subject, math, pos} -> {subject, pos, [{:node, math} | tokens]}
+    end
+  end
+
+  defp handle_backslash(subject, startpos, tokens), do: handle_escape(subject, startpos, tokens)
+
+  # `\(` to `\)` is inline math and `\[` to `\]` display math. Math is never
+  # empty, and a backslash before the closing delimiter that another backslash
+  # escapes does not close it.
+  defp handle_latex_math(%{input: input} = subject, startpos) do
+    case input do
+      <<_::binary-size(startpos), ?\\, ?(, _::binary>> -> latex_math(subject, startpos, ?), false, :unclosed_latex_inline)
+      <<_::binary-size(startpos), ?\\, ?[, _::binary>> -> latex_math(subject, startpos, ?], true, :unclosed_latex_display)
+      _ -> {subject, nil}
+    end
+  end
+
+  defp latex_math(%{input: input} = subject, startpos, closing, display, unclosed) do
+    content_start = startpos + 2
+    leading_run_end = take_while(input, content_start, ?\\)
+
+    {endpos, subject} =
+      case input do
+        <<_::binary-size(leading_run_end), ^closing, _::binary>> when rem(leading_run_end - content_start, 2) == 1 ->
+          {leading_run_end - 1, subject}
+
+        _ ->
+          closer(subject, unclosed, leading_run_end, fn ->
+            case MathScan.closing_latex(input, leading_run_end, closing) do
+              nil -> :unclosed
+              found -> {:closed, found}
+            end
+          end)
+      end
+
+    if endpos == nil or endpos == content_start do
+      {subject, nil}
+    else
+      pos = endpos + 2
+      literal = binary_part(input, content_start, endpos - content_start)
+      math = %Math{dollar_math: true, display_math: display, literal: literal, sourcepos: sourcepos(subject, startpos, pos - 1)}
+      {subject, math} = adjust_node_newlines(subject, math, pos, pos - startpos - 2, 2)
+      {subject, math, pos}
+    end
+  end
+
+  defp handle_dollars(%{input: input} = subject, startpos, tokens) do
+    content_start = take_while(input, startpos, ?$)
+    opendollars = content_start - startpos
+
+    case input do
+      <<_::binary-size(content_start), ?`, _::binary>> when opendollars == 1 and subject.math_code ->
+        case handle_code_math(subject, startpos) do
+          {subject, nil} -> {subject, startpos + 1, [{:text, sourcepos(subject, startpos, startpos), "$"} | tokens]}
+          {subject, math, pos} -> {subject, pos, [{:node, math} | tokens]}
+        end
+
+      _ ->
+        case subject.math_dollars && MathScan.closing_dollar(input, content_start, opendollars) do
+          endpos when is_integer(endpos) and endpos - startpos >= opendollars * 2 + 1 ->
+            literal = binary_part(input, content_start, endpos - opendollars - content_start)
+            math = %Math{dollar_math: true, display_math: opendollars == 2, literal: literal, sourcepos: sourcepos(subject, startpos, endpos - 1)}
+            {subject, math} = adjust_node_newlines(subject, math, endpos, endpos - startpos - opendollars, opendollars)
+            {subject, endpos, [{:node, math} | tokens]}
+
+          _ ->
+            text = binary_part(input, startpos, opendollars)
+            {subject, content_start, [{:text, sourcepos(subject, startpos, content_start - 1), text} | tokens]}
+        end
+    end
+  end
+
+  defp handle_code_math(%{input: input} = subject, startpos) do
+    content_start = take_while(input, startpos + 1, ?`)
+    openticks = content_start - startpos - 1
+
+    {endpos, subject} = scan_to_closing_backtick(subject, content_start, openticks)
+
+    if endpos != nil and match?(<<_::binary-size(endpos), ?$, _::binary>>, input) do
+      pos = endpos + 1
+      literal = Strings.normalize_code(binary_part(input, content_start, endpos - openticks - content_start))
+      math = %Math{dollar_math: false, display_math: false, literal: literal, sourcepos: sourcepos(subject, startpos, pos - 1)}
+      {subject, math} = adjust_node_newlines(subject, math, pos, pos - startpos - openticks - 1, openticks + 1)
+      {subject, math, pos}
+    else
+      {subject, nil}
+    end
+  end
+
+  defp handle_escape(%{input: input} = subject, startpos, tokens) do
     case input do
       # comrak wraps the character in an `Escaped` node, which `postprocess_text_nodes`
       # turns back into text unless `escaped_char_spans` is set. The text is at

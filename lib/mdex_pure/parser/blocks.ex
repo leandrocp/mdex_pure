@@ -16,6 +16,7 @@ defmodule MDExPure.Parser.Blocks do
   alias MDExPure.Parser.Attributes
   alias MDExPure.Parser.Footnotes
   alias MDExPure.Parser.Inlines
+  alias MDExPure.Parser.Math
   alias MDExPure.Parser.PhoenixHeex
   alias MDExPure.Parser.Table
   alias MDExPure.Scanners
@@ -59,6 +60,7 @@ defmodule MDExPure.Parser.Blocks do
       alerts: Map.get(options.extension, :alerts, false),
       multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
       description_lists: Map.get(options.extension, :description_lists, false),
+      math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
@@ -225,6 +227,7 @@ defmodule MDExPure.Parser.Blocks do
   defp continues(p, %{type: :item} = item, rest), do: parse_node_item_prefix(p, item, rest)
   defp continues(p, %{type: :description_item} = item, rest), do: parse_description_item_prefix(p, item, rest)
   defp continues(p, %{type: :code_block} = code_block, _rest), do: parse_code_block_prefix(p, code_block)
+  defp continues(p, %{type: :math_block} = math_block, _rest), do: parse_math_block_prefix(p, math_block)
   defp continues(p, %{type: :html_block, block_type: type}, _rest), do: {type <= 5 or not p.blank, p}
   defp continues(p, %{type: :paragraph}, _rest), do: {not p.blank, p}
   # comrak splits the line into cells here (`table::matches`) and again in
@@ -330,6 +333,14 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  defp parse_math_block_prefix(%{stack: [top | below]} = p, %{fence_offset: fence_offset}) do
+    if p.indent <= 3 and Math.block_fence?(rest(p.line, p.first_nonspace)) do
+      {:done, close_top(%{p | stack: [%{top | closed: true, end: {p.line_number, p.curline_end_col}} | below]})}
+    else
+      {true, skip_fence_offset(p, fence_offset)}
+    end
+  end
+
   defp skip_fence_offset(p, 0), do: p
 
   defp skip_fence_offset(p, i) do
@@ -343,7 +354,7 @@ defmodule MDExPure.Parser.Blocks do
   defp open_new_blocks(p, all_matched, maybe_lazy) do
     container = container(p)
 
-    if container.type in [:code_block, :html_block, :heex_block] do
+    if container.type in [:code_block, :html_block, :heex_block, :math_block] do
       p
     else
       p = find_first_nonspace(p)
@@ -366,7 +377,7 @@ defmodule MDExPure.Parser.Blocks do
         p = marker_run(p)
 
         handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_atx_subtext(p) ||
-          handle_code_fence(p) || handle_heex(p, container) ||
+          handle_code_fence(p) || handle_math_block(p) || handle_heex(p, container) ||
           handle_html_block(p, container) ||
           handle_setext_heading(p, container)
       end
@@ -591,6 +602,16 @@ defmodule MDExPure.Parser.Blocks do
       p |> add_child(:code_block, first_nonspace + 1, data) |> advance_offset(first_nonspace + matched - offset, false)
     end
   end
+
+  defp handle_math_block(%{math_dollars_block: true, first_nonspace: first_nonspace, offset: offset} = p) do
+    if Math.block_fence?(rest(p.line, first_nonspace)) do
+      p
+      |> add_child(:math_block, first_nonspace + 1, %{fence_offset: p.indent, literal: "", closed: false})
+      |> advance_offset(first_nonspace + 2 - offset, false)
+    end
+  end
+
+  defp handle_math_block(_p), do: nil
 
   defp handle_heex(%{phoenix_heex: false}, _container), do: nil
 
@@ -987,7 +1008,7 @@ defmodule MDExPure.Parser.Blocks do
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
 
-  defp accepts_lines?(type), do: type in [:paragraph, :heading, :subtext, :code_block, :heex_block]
+  defp accepts_lines?(type), do: type in [:paragraph, :heading, :subtext, :code_block, :heex_block, :math_block]
 
   defp close_unmatched_blocks(%{unmatched: 0} = p), do: p
   defp close_unmatched_blocks(p), do: p |> close_top() |> close_unmatched_blocks()
@@ -1047,7 +1068,7 @@ defmodule MDExPure.Parser.Blocks do
     last_line_blank =
       p.blank and
         case container.type do
-          type when type in [:block_quote, :multiline_block_quote, :alert, :heading, :subtext, :thematic_break] -> false
+          type when type in [:block_quote, :multiline_block_quote, :alert, :heading, :subtext, :thematic_break, :math_block] -> false
           :code_block -> not container.fenced
           :item -> container.children != [] or unmatched != [] or elem(container.start, 0) != p.line_number
           _ -> true
@@ -1065,7 +1086,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  defp add_text(%{stack: [%{type: :code_block} | _]} = p), do: add_line(p, p.line)
+  defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:code_block, :math_block], do: add_line(p, p.line)
 
   defp add_text(%{stack: [%{type: :html_block, block_type: type} | _]} = p) do
     p = add_line(p, p.line)
@@ -1116,7 +1137,9 @@ defmodule MDExPure.Parser.Blocks do
   defp add_line(%{stack: [block | below]} = p, line) do
     # Keep the end column of the line as written, before a tab is expanded.
     block =
-      if not p.blank and block.type in [:code_block, :html_block, :heex_block], do: %{block | end: {p.line_number, p.curline_end_col}}, else: block
+      if not p.blank and block.type in [:code_block, :html_block, :heex_block, :math_block],
+        do: %{block | end: {p.line_number, p.curline_end_col}},
+        else: block
 
     block =
       if p.phoenix_heex and block.type == :paragraph, do: Map.put(block, :heex_unclosed, heex_unclosed?(block, rest(line, p.offset))), else: block
@@ -1294,7 +1317,8 @@ defmodule MDExPure.Parser.Blocks do
         p.curline_len == 0 ->
           {p.line_number, p.last_line_length}
 
-        block.type == :document or (block.type == :code_block and block.fenced and block.closed) ->
+        block.type == :document or (block.type == :code_block and block.fenced and block.closed) or
+            (block.type == :math_block and block.closed) ->
           {p.line_number, p.curline_end_col}
 
         true ->
@@ -1335,6 +1359,17 @@ defmodule MDExPure.Parser.Blocks do
     else
       {%{code_block | literal: remove_trailing_blank_lines(content) <> "\n"}, p}
     end
+  end
+
+  # The first line of the content is what follows the opening `$$`.
+  defp finalize(p, %{type: :math_block} = math_block, last_content_end) do
+    literal =
+      case :binary.split(content(math_block), "\n") do
+        [_fence_line, literal] -> literal
+        [_fence_line] -> ""
+      end
+
+    {%{math_block | literal: literal, end: if(math_block.closed, do: math_block.end, else: last_content_end)}, p}
   end
 
   defp finalize(p, %{type: :heading} = heading, _last_content_end) do
@@ -1707,6 +1742,10 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :link_reference_definition} = block, refmap, _context) do
     {%MDExPure.LinkReferenceDefinition{label: block.label, url: block.url, title: block.title, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :math_block} = block, refmap, _context) do
+    {%MDExPure.MathBlock{fence_offset: block.fence_offset, literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :thematic_break} = block, refmap, _context) do

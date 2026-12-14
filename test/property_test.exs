@@ -16,6 +16,12 @@ defmodule MDExPure.PropertyTest do
                  ["-# ", "-#", "-#\t", "   -# ", ">-# ", ">>", "> >", ">>>", ">>>", ">>>>", ">>> ", "   >>>", ">>> [!NOTE]", ">>>> [!tip] "] ++
                  [": ", ": ", ": ", "~ ", ":", ":\t", ":   ", ":     ", "  : ", "    : "]
 
+  # For the four math options.
+  @math_lines ["$$", "$$", "$$ ", "$$\t", "$$a", "a$$", "$$$", "$a$ $$b$$", "\\[", "x\\]", "\\(a", "b\\) c", "$`a", "b`$", "$x", "y$ z"] ++
+                ["```math", "``` math m", "~~~math"]
+  @math_pieces ["$", "$", "$", "$$", "$$", "$$$", "\\$", "\\\\", "\\(", "\\(", "\\)", "\\)", "\\[", "\\]", "$`", "`$", "$``", "``$"] ++
+                 ["1", "2", "\t", "x^2"]
+
   # Halves of inlines that span lines: their source positions depend on what each line lost at its start.
   # A vertical tab and a form feed are in the pieces because comrak's `isspace` has neither.
   @line_contents ["a", "b c", "", " ", "# h", "## h ##", "#", "###### x", "####### x", "===", "---", "***", "_ _ _", "- - -", "* * *", "```", "````"] ++
@@ -193,7 +199,7 @@ defmodule MDExPure.PropertyTest do
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes, :description_lists]
+                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -250,7 +256,7 @@ defmodule MDExPure.PropertyTest do
     line =
       gen all(
             starts <- list_of(member_of(@line_starts), max_length: 3),
-            content <- member_of(@line_contents),
+            content <- member_of(@line_contents ++ @math_lines),
             ending <- member_of(@line_endings)
           ) do
         IO.iodata_to_binary([starts, content, ending])
@@ -268,7 +274,7 @@ defmodule MDExPure.PropertyTest do
   property "paragraphs made of inline delimiters" do
     check all(
             start <- member_of(@paragraph_starts),
-            pieces <- list_of(member_of(@inline_pieces), min_length: 1, max_length: 30),
+            pieces <- list_of(member_of(@inline_pieces ++ @math_pieces), min_length: 1, max_length: 30),
             ending <- member_of(["", "\n"]),
             options <- options(),
             max_runs: 1_000

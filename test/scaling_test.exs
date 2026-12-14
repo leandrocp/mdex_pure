@@ -87,6 +87,19 @@ defmodule MDExPure.ScalingTest do
     :description_list_loosened_group,
     :description_list_markers_without_term,
     :description_list_kept_definitions,
+    :math_spans,
+    :math_dollar_openers,
+    :math_dollar_runs,
+    :math_double_dollar_before_single_dollars,
+    :math_escaped_dollars,
+    :math_backslashes_before_dollars,
+    :math_latex_openers,
+    :math_latex_escaped_closers,
+    :math_code_openers,
+    :math_code_spans_without_closing_dollar,
+    :math_blocks,
+    :math_block_lines,
+    :math_block_fences_in_items,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -207,6 +220,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @description_list_inputs,
     do: [extension: [description_lists: true], parse: [leave_link_reference_definitions: true], render: [sourcepos: true]]
 
+  @math_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "math_"))
+  defp options(input) when input in @math_inputs,
+    do: [extension: [math_dollars: true, math_dollars_block: true, math_latex: true, math_code: true], render: [sourcepos: true]]
+
   defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
@@ -253,6 +270,19 @@ defmodule MDExPure.ScalingTest do
   defp input(:description_list_loosened_group, n), do: "T\n" <> String.duplicate(": a\n", n) <> ": b\n\n  c\n"
   defp input(:description_list_markers_without_term, n), do: String.duplicate(": a\n~\n", n)
   defp input(:description_list_kept_definitions, n), do: String.duplicate("T\n: a\n\n[r]: /u\n\n[s]: /v\nU\n\n: b\n\n", n)
+  defp input(:math_spans, n), do: String.duplicate("$a$ $$b$$ \\(c\\) \\[d\\] $`e`$ ", n) <> "\n"
+  defp input(:math_dollar_openers, n), do: String.duplicate("$a ", n) <> "\n"
+  defp input(:math_dollar_runs, n), do: String.duplicate("$$$ ", n) <> String.duplicate("$", n) <> "\n"
+  defp input(:math_double_dollar_before_single_dollars, n), do: "$$a" <> String.duplicate(" $b", n) <> "\n"
+  defp input(:math_escaped_dollars, n), do: "$a" <> String.duplicate("\\$", n) <> " $$b" <> String.duplicate("\\$$ ", n) <> "\n"
+  defp input(:math_backslashes_before_dollars, n), do: String.duplicate("$a" <> String.duplicate("\\", 51) <> "$ ", n) <> "\n"
+  defp input(:math_latex_openers, n), do: String.duplicate("\\(a \\[b ", n) <> "\n"
+  defp input(:math_latex_escaped_closers, n), do: String.duplicate("\\(a\\\\) \\[b\\\\] ", n) <> "\n"
+  defp input(:math_code_openers, n), do: String.duplicate("$`a $``b ", n) <> "\n"
+  defp input(:math_code_spans_without_closing_dollar, n), do: String.duplicate("$`a` ", n) <> "\n"
+  defp input(:math_blocks, n), do: String.duplicate("$$\na\n$$\n", n)
+  defp input(:math_block_lines, n), do: "$$\n" <> String.duplicate("a\n\n", n)
+  defp input(:math_block_fences_in_items, n), do: String.duplicate("- $$\n  a\n", n)
   defp input(:heex_open_braces, n), do: String.duplicate("{", n) <> "\n"
   defp input(:heex_unclosed_expressions, n), do: String.duplicate("a {b \"c ", n) <> "\n"
   defp input(:heex_unclosed_directives, n), do: String.duplicate("a <% b ", n) <> "\n"

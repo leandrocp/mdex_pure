@@ -11,7 +11,7 @@ defmodule MDExPure.FuzzTest do
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes, :description_lists]
+                [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -24,6 +24,7 @@ defmodule MDExPure.FuzzTest do
        front_matter_delimiter <- member_of([nil, "---"]),
        header_id_prefix <- member_of([nil, "", "fn-"]),
        seeds: [
+         {"$a$ $$b\nc$$ \\(d\\) \\[e\\] $`f`$ $1 $ g$2\n\n$$\nh\n\n i\n$$\n\n```math\nj\n```\n> $$\nk\n", @all, nil, nil, nil},
          {"T\n: a\n: b\n\n  c\n\nU\n\n~ d\n\n[r]: /u\n\nV\n: [r]\n- W\n  :\te\n", @all, nil, nil, nil},
          {"# h\n\n> - a *b* [l](/u 't')\n", @none, nil, nil, nil},
          {"[foo]: /url 'title'\n\n[foo] ![i](s) <http://x.y>\n", @none, nil, nil, nil},

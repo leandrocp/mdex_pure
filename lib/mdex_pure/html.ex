@@ -31,6 +31,7 @@ defmodule MDExPure.Html do
       compact: Map.get(render, :compact_html, false),
       escaped_char_spans: Map.get(render, :escaped_char_spans, false),
       figure_with_caption: Map.get(render, :figure_with_caption, false),
+      math_code: Map.get(options.extension, :math_code, false),
       relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false),
       tasklist_classes: Map.get(options.render, :tasklist_classes, false),
       tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false),
@@ -234,6 +235,29 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
+  defp format_node(%MDExPure.MathBlock{literal: literal} = node, out, context, _env) do
+    out
+    |> cr(context)
+    |> write("<div data-math-style=\"display\"")
+    |> render_sourcepos(node, context)
+    |> write(">")
+    |> lf(context)
+    |> escape(literal)
+    |> write("</div>")
+    |> lf(context)
+  end
+
+  defp format_node(%MDExPure.Math{literal: literal, dollar_math: dollar_math, display_math: display_math} = node, out, context, _env) do
+    tag = if dollar_math, do: "span", else: "code"
+
+    out
+    |> write(["<", tag, " data-math-style=\"", if(display_math, do: "display", else: "inline"), "\""])
+    |> render_sourcepos(node, context)
+    |> write(">")
+    |> escape(literal)
+    |> write(["</", tag, ">"])
+  end
+
   defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, %{tagfilter: true} = context, _env) do
     [first | tags] = :binary.split(literal, "<", [:global])
     filtered = for tag <- tags, do: [if(filtered_tag?(tag), do: "&lt;", else: "<"), tag]
@@ -423,7 +447,7 @@ defmodule MDExPure.Html do
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
       %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out -> nodes |> plain(escape(out, literal)) |> escape(literal)
-      %module{literal: literal}, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline] -> escape(out, literal)
+      %module{literal: literal}, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline, MDExPure.Math] -> escape(out, literal)
       %module{}, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] -> write(out, " ")
       %MDExPure.ShortCode{emoji: emoji}, out -> escape(out, emoji)
       %{nodes: nodes}, out -> plain(nodes, out)
@@ -467,7 +491,8 @@ defmodule MDExPure.Html do
 
     lang_attributes =
       if(info == "", do: [], else: [if(context.github_pre_lang, do: {"lang", lang}, else: {"class", "language-" <> lang})]) ++
-        if(info != "" and context.full_info_string and meta != "", do: [{"data-meta", meta}], else: [])
+        if(info != "" and context.full_info_string and meta != "", do: [{"data-meta", meta}], else: []) ++
+        if(context.math_code and lang == "math", do: [{"data-math-style", "display"}], else: [])
 
     sourcepos = if context.sourcepos, do: [{"data-sourcepos", sourcepos(node)}], else: []
 
@@ -588,7 +613,7 @@ defmodule MDExPure.Html do
 
   defp collect_text(nodes, text) when is_list(nodes), do: Enum.reduce(nodes, text, &collect_text/2)
   defp collect_text(%MDExPure.Text{literal: literal}, text), do: [text | literal]
-  defp collect_text(%MDExPure.Code{literal: literal}, text), do: [text | literal]
+  defp collect_text(%module{literal: literal}, text) when module in [MDExPure.Code, MDExPure.Math, MDExPure.MathBlock], do: [text | literal]
   defp collect_text(%module{}, text) when module in [MDExPure.SoftBreak, MDExPure.LineBreak], do: [text | " "]
   defp collect_text(%MDExPure.EscapedTag{literal: literal, nodes: nodes}, text), do: [collect_text(nodes, [text | literal]) | literal]
   defp collect_text(%{nodes: nodes}, text), do: collect_text(nodes, text)

@@ -19,6 +19,11 @@ defmodule MDExPure.MixProject do
     ]
   end
 
+  # `mix fuzz` comes from ex_fuzz, a test-only dependency.
+  def cli do
+    [preferred_envs: [fuzz: :test]]
+  end
+
   def application do
     [
       extra_applications: [:logger]
@@ -43,6 +48,11 @@ defmodule MDExPure.MixProject do
       # The reference implementation every test compares against: comrak 1.4.0.
       {:mdex_native, "== 0.3.7", only: [:dev, :test]},
       {:stream_data, "~> 1.0", only: :test}
-    ]
+    ] ++ fuzz_deps()
+  end
+
+  # ex_fuzz needs Elixir 1.16, so on Elixir 1.15 test/fuzz_test.exs is skipped.
+  defp fuzz_deps do
+    if Version.match?(System.version(), ">= 1.16.0"), do: [{:ex_fuzz, "~> 0.2", only: :test}], else: []
   end
 end

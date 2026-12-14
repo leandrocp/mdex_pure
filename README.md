@@ -28,6 +28,7 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `test/property_test.exs` builds random documents with StreamData, under random combinations of the options above, and compares the HTML and the document with `mdex_native`'s.
 - `test/unicode_test.exs` checks the two Unicode tables against `mdex_native`: which characters are punctuation next to `*` and `_`, and how link labels fold case. `mix test --include exhaustive` checks them for every code point, which takes 30 seconds.
 - `test/scaling_test.exs` renders 29 inputs that make a naive Markdown parser quadratic, at two sizes, and fails when doubling the input more than 2.6 times the BEAM reductions.
+- `test/fuzz_test.exs` is a coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that compares the HTML and the document with `mdex_native`'s. `mix test` runs its seeds and the failing inputs saved in `test/fixtures/fuzz/`. `mix fuzz "test/fuzz_test.exs:fuzz mdex_pure matches mdex_native"` fuzzes it until an input fails, and the Fuzz workflow does that for an hour every night. ex_fuzz needs Elixir 1.16, so on Elixir 1.15 this file is skipped.
 
 `test/fixtures/known_failures.exs` lists the examples mdex_pure does not pass yet. An example that starts passing fails its test until it is removed from the list. `MIX_ENV=test mix mdex_pure.known_failures` rewrites the list from the examples that fail now; the diff must only remove examples.
 

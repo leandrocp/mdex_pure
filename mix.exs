@@ -8,7 +8,7 @@ defmodule MDExPure.MixProject do
     [
       app: :mdex_pure,
       version: @version,
-      elixir: "~> 1.16",
+      elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       package: package(),
@@ -17,10 +17,6 @@ defmodule MDExPure.MixProject do
       homepage_url: @source_url,
       description: "Markdown Elixir Pure: a port of comrak to Elixir, without NIFs"
     ]
-  end
-
-  def cli do
-    [preferred_envs: [fuzz: :test]]
   end
 
   def application do
@@ -46,8 +42,7 @@ defmodule MDExPure.MixProject do
       {:nimble_parsec, "~> 1.0"},
       # The reference implementation every test compares against: comrak 1.4.0.
       {:mdex_native, "== 0.3.7", only: [:dev, :test]},
-      {:stream_data, "~> 1.0", only: :test},
-      {:ex_fuzz, "~> 0.2", only: :test}
+      {:stream_data, "~> 1.0", only: :test}
     ]
   end
 end

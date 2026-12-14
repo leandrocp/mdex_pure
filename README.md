@@ -37,7 +37,7 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `test/unicode_test.exs` checks the Unicode tables against `mdex_native`: which characters are punctuation next to `*` and `_`, which are CJK for `cjk_friendly_emphasis`, how link labels fold case, and what `anchorize/1` returns. `mix test --include exhaustive` checks them for every code point, which takes a minute.
 - `test/differential_test.exs` has one more test behind `--include exhaustive`, which takes 50 seconds: tables at comrak's limits of 65,535 cells in a row and 500,000 cells made up for short rows.
 - `test/scaling_test.exs` renders 161 inputs that make a naive Markdown parser quadratic, at two sizes, and fails when doubling the input more than 2.6 times the BEAM reductions.
-- `test/fuzz_test.exs` is a coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that compares the HTML and the document with `mdex_native`'s. `mix test` runs its seeds and the failing inputs saved in `test/fixtures/fuzz/`. `mise run fuzz` fuzzes it until an input fails, or for a set time with `--minutes 10`, and the Fuzz workflow does that for an hour every night.
+- `fuzz/test/fuzz_test.exs` is a coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that compares the HTML and the document with `mdex_native`'s. It lives in `fuzz/`, a separate Mix project like `laws/`, because ex_fuzz needs Elixir 1.16 and caps rustler_precompiled at 0.10. `mix test` in `fuzz/` runs its seeds and the failing inputs saved in `fuzz/test/fixtures/fuzz/`. `mise run fuzz` fuzzes it until an input fails, or for a set time with `--minutes 10`, and the Fuzz workflow does that for an hour every night.
 
 `test/fixtures/known_failures.exs` lists the examples mdex_pure does not pass yet. An example that starts passing fails its test until it is removed from the list. `MIX_ENV=test mix mdex_pure.known_failures` rewrites the list from the examples that fail now; the diff must only remove examples.
 
@@ -45,7 +45,7 @@ The dev chores are [mise](https://mise.jdx.dev) tasks in `mise.toml`; `mise task
 
 ## Laws
 
-`laws/` is a second Mix project that proves properties of mdex_pure's functions for every input, with [Lynx](https://hex.pm/packages/lynx). Lynx translates the compiled functions to Lean 4, and Lean's kernel checks the proof written next to each law. It needs Elixir 1.18 or later and [Elan](https://github.com/leanprover/elan) with `lake` on `PATH`, so it is not part of the root project: the root `mix test` runs on Elixir 1.16 and never compiles Lynx.
+`laws/` is a second Mix project that proves properties of mdex_pure's functions for every input, with [Lynx](https://hex.pm/packages/lynx). Lynx translates the compiled functions to Lean 4, and Lean's kernel checks the proof written next to each law. It needs Elixir 1.18 or later and [Elan](https://github.com/leanprover/elan) with `lake` on `PATH`, so it is not part of the root project: the root `mix test` runs on Elixir 1.15 and never compiles Lynx.
 
 ```sh
 cd laws

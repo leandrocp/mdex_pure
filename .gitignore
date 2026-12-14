@@ -10,5 +10,7 @@ mdex_pure-*.tar
 /laws/_build/
 /laws/deps/
 /laws/tmp/
+/fuzz/_build/
+/fuzz/deps/
 /.elixir_ls/
 /.lexical/

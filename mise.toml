@@ -241,10 +241,11 @@ IO.puts("priv/unicode/width.txt: #{length(ranges)} ranges of unicode-width #{ver
 '''
 
 [tasks.fuzz]
-description = "Fuzz test/fuzz_test.exs against mdex_native until an input fails"
+description = "Fuzz fuzz/test/fuzz_test.exs against mdex_native until an input fails"
 usage = '''
 flag "--minutes <minutes>" help="Stop after this many minutes without a failure"
 '''
+dir = "{{config_root}}/fuzz"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail

@@ -21,6 +21,10 @@ jobs:
     env:
       MIX_ENV: test
 
+    defaults:
+      run:
+        working-directory: fuzz
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -37,7 +41,7 @@ jobs:
       - name: Restore corpus
         uses: actions/cache/restore@v6.1.0
         with:
-          path: _build/ex_fuzz/corpus
+          path: fuzz/_build/ex_fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
           restore-keys: fuzz-corpus-
 
@@ -50,7 +54,7 @@ jobs:
         if: always()
         uses: actions/cache/save@v6.1.0
         with:
-          path: _build/ex_fuzz/corpus
+          path: fuzz/_build/ex_fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
 
       - name: Report the failing input
@@ -68,5 +72,5 @@ jobs:
         with:
           name: fuzz-failure
           path: |
-            test/fixtures/fuzz
-            fuzz.log
+            fuzz/test/fixtures/fuzz
+            fuzz/fuzz.log

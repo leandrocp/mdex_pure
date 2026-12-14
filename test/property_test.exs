@@ -13,7 +13,8 @@ defmodule MDExPure.PropertyTest do
   @line_starts ["", " ", "  ", "   ", "    ", "\t", "> ", ">", ">  ", " > ", ">\t", "- ", "* ", "+ ", "-\t", "  - ", "    - ", "1. ", "2) ", "10. "] ++
                  ["1.  ", "   1. ", "- > ", "> - "] ++
                  ["-\v", "*\f", "1.\v", "2)\f", "\v", "\f", ">\v", "- \v", "#\v"] ++
-                 ["-# ", "-#", "-#\t", "   -# ", ">-# ", ">>", "> >", ">>>", ">>>", ">>>>", ">>> ", "   >>>", ">>> [!NOTE]", ">>>> [!tip] "]
+                 ["-# ", "-#", "-#\t", "   -# ", ">-# ", ">>", "> >", ">>>", ">>>", ">>>>", ">>> ", "   >>>", ">>> [!NOTE]", ">>>> [!tip] "] ++
+                 [": ", ": ", ": ", "~ ", ":", ":\t", ":   ", ":     ", "  : ", "    : "]
 
   # Halves of inlines that span lines: their source positions depend on what each line lost at its start.
   # A vertical tab and a form feed are in the pieces because comrak's `isspace` has neither.
@@ -192,7 +193,7 @@ defmodule MDExPure.PropertyTest do
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
-                [:multiline_block_quotes]
+                [:multiline_block_quotes, :description_lists]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++

@@ -12,6 +12,7 @@ defmodule MDExPure.Html do
 
   @href_safe ~c"-_.+!*(),#@?=;:/,+$~abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
   @filtered_tags ~w(title textarea style xmp iframe noembed noframes script plaintext)
+  @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails]
 
   @doc """
   Renders an `MDExPure.Document` to HTML.
@@ -47,7 +48,8 @@ defmodule MDExPure.Html do
   end
 
   # `tight` says whether a paragraph among `nodes` is written without its tags,
-  # which is the case for the children of an item of a tight list.
+  # which is the case for the children of an item of a tight list, of a
+  # description term and of the details of a tight description item.
   defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil)
 
   # `previous` and `next` are the modules of the siblings of a node.
@@ -120,7 +122,27 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(write_checkbox(out, node, context, true), context, false, MDExPure.TaskItem)
   end
 
-  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{tight: true, parent: MDExPure.ListItem} = env) do
+  defp format_node(%MDExPure.DescriptionList{} = node, out, context, _env) do
+    out = out |> cr(context) |> write("<dl") |> render_sourcepos(node, context) |> write(">") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDExPure.DescriptionList) |> write("</dl>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.DescriptionItem{} = node, out, context, _env) do
+    render_nodes(node.nodes, out, context, node.tight, MDExPure.DescriptionItem)
+  end
+
+  defp format_node(%MDExPure.DescriptionTerm{} = node, out, context, _env) do
+    out = out |> write("<dt") |> render_sourcepos(node, context) |> write(">")
+    node.nodes |> render_nodes(out, context, true, MDExPure.DescriptionTerm) |> write("</dt>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.DescriptionDetails{} = node, out, context, env) do
+    out = out |> write("<dd") |> render_sourcepos(node, context) |> write(">")
+    tight = env.tight and env.parent == MDExPure.DescriptionItem
+    node.nodes |> render_nodes(out, context, tight, MDExPure.DescriptionDetails) |> write("</dd>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{tight: true, parent: parent} = env) when parent in @tight_parents do
     out = if env.previous == MDExPure.Paragraph, do: write(out, "\n"), else: out
     render_nodes(node.nodes, out, context, false, MDExPure.Paragraph)
   end
@@ -625,7 +647,7 @@ defmodule MDExPure.Html do
 
   # comrak's `cr_beside`: an HTML block keeps a line ending between it and a
   # paragraph written without its tags, also with `compact_html`.
-  defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: MDExPure.ListItem}), do: ensure_lf(out)
+  defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
 
   defp write({html, lf, footnotes}, iodata) do

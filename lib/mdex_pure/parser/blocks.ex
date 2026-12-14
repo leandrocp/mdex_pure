@@ -58,6 +58,7 @@ defmodule MDExPure.Parser.Blocks do
       greentext: Map.get(options.extension, :greentext, false),
       alerts: Map.get(options.extension, :alerts, false),
       multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
+      description_lists: Map.get(options.extension, :description_lists, false),
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
@@ -222,6 +223,7 @@ defmodule MDExPure.Parser.Blocks do
   defp continues(%{indent: indent} = p, %{type: :footnote_definition}, _rest) when indent >= 4, do: {true, advance_offset(p, 4, true)}
   defp continues(p, %{type: :footnote_definition}, _rest), do: {p.blank, p}
   defp continues(p, %{type: :item} = item, rest), do: parse_node_item_prefix(p, item, rest)
+  defp continues(p, %{type: :description_item} = item, rest), do: parse_description_item_prefix(p, item, rest)
   defp continues(p, %{type: :code_block} = code_block, _rest), do: parse_code_block_prefix(p, code_block)
   defp continues(p, %{type: :html_block, block_type: type}, _rest), do: {type <= 5 or not p.blank, p}
   defp continues(p, %{type: :paragraph}, _rest), do: {not p.blank, p}
@@ -291,6 +293,18 @@ defmodule MDExPure.Parser.Blocks do
       true -> {false, p}
     end
   end
+
+  defp parse_description_item_prefix(p, %{marker_offset: marker_offset, padding: padding}, deeper) do
+    cond do
+      p.indent >= marker_offset + padding -> {true, advance_offset(p, marker_offset + padding, true)}
+      p.blank and description_details_has_child?(deeper) -> {true, advance_offset(p, p.first_nonspace - p.offset, false)}
+      true -> {false, p}
+    end
+  end
+
+  defp description_details_has_child?([%{children: [_ | _]} | _]), do: true
+  defp description_details_has_child?([_details, _child | _]), do: true
+  defp description_details_has_child?(_deeper), do: false
 
   defp parse_code_block_prefix(p, %{fenced: false}) do
     cond do
@@ -368,7 +382,8 @@ defmodule MDExPure.Parser.Blocks do
           {true, p}
 
         opened =
-            (not indented && handle_footnote(p)) || handle_list(p, container, indented) || handle_code_block(p, indented, maybe_lazy) ||
+            (not indented && (handle_footnote(p) || handle_description_list(p))) || handle_list(p, container, indented) ||
+              handle_code_block(p, indented, maybe_lazy) ||
               handle_table(p, container, indented) ->
           {true, opened}
 
@@ -461,6 +476,84 @@ defmodule MDExPure.Parser.Blocks do
       _ -> nil
     end
   end
+
+  defp handle_description_list(%{description_lists: true, line: line, first_nonspace: first_nonspace} = p) do
+    next = byte_at(line, first_nonspace + 1)
+
+    if byte_at(line, first_nonspace) in [?:, ?~] and (space_or_tab?(next) or line_end?(next)) and nesting_fits?(p) do
+      {padding, advanced} = p |> advance_offset(first_nonspace + 1 - p.offset, false) |> marker_padding(1)
+      parse_desc_list_details(advanced, padding)
+    end
+  end
+
+  defp handle_description_list(_p), do: nil
+
+  # comrak never finalizes a paragraph that the next line turns into a term, so
+  # the link reference definitions it starts with stay in it.
+  defp parse_desc_list_details(%{unmatched: 0, stack: [%{type: :paragraph} = paragraph | below]} = p, padding) do
+    open_description_term(%{p | stack: below}, %{paragraph | end: {p.line_number - 1, p.last_line_length}}, padding, true)
+  end
+
+  defp parse_desc_list_details(%{unmatched: 0, stack: [%{children: [%{type: :paragraph} = paragraph | children]} = container | below]} = p, padding) do
+    open_description_term(%{p | stack: [%{container | children: children} | below]}, paragraph, padding, false)
+  end
+
+  defp parse_desc_list_details(p, padding) do
+    case last_child(p) do
+      %{type: :description_item, tight: tight} ->
+        column = p.first_nonspace + 1
+
+        p
+        |> add_child(:description_item, column, %{marker_offset: p.indent, padding: padding, tight: tight})
+        |> add_child(:description_details, column)
+
+      _ ->
+        nil
+    end
+  end
+
+  defp last_child(%{unmatched: 0, stack: [%{children: children} | _]}), do: List.first(children)
+  defp last_child(p), do: Enum.at(p.stack, p.unmatched - 1)
+
+  defp open_description_term(p, paragraph, padding, tight) do
+    column = p.first_nonspace + 1
+    {paragraph, p} = open_description_list(p, paragraph, column)
+    %{stack: [item | below]} = p = add_child(p, :description_item, column, %{marker_offset: p.indent, padding: padding, tight: tight})
+    term = block(:description_term, paragraph.start, paragraph.end, %{children: [paragraph]})
+    add_child(%{p | stack: [%{item | start: paragraph.start, children: [term]} | below]}, :description_details, column)
+  end
+
+  # comrak's `reanchor_link_ref_defs` stops at the newest group of definitions
+  # that does not move, and the group after the paragraph is newer than every
+  # group that would.
+  defp open_description_list(p, %{link_ref_defs_after: _} = paragraph, column) do
+    case p.stack do
+      [%{children: [%{type: :description_list} = list | children]} = container | below] ->
+        {paragraph, %{p | stack: [list, %{container | children: children} | below]}}
+
+      _ ->
+        %{stack: [list | below]} = p = add_child(p, :description_list, column)
+        {paragraph, %{p | stack: [%{list | start: paragraph.start} | below]}}
+    end
+  end
+
+  defp open_description_list(p, paragraph, column) do
+    {defs, paragraph} = Map.pop(paragraph, :link_ref_defs, [])
+
+    case p.stack do
+      [%{children: [%{type: :description_list} = list | children]} = container | below] ->
+        {following, %{children: [last_item | items]} = list} = Map.pop(list, :link_ref_defs_after, [])
+        list = %{list | children: [put_link_ref_defs(last_item, :link_ref_defs_after, defs ++ following) | items]}
+        {paragraph, %{p | stack: [list, %{container | children: children} | below]}}
+
+      _ ->
+        %{stack: [list | below]} = p = add_child(p, :description_list, column)
+        {paragraph, %{p | stack: [put_link_ref_defs(%{list | start: paragraph.start}, :link_ref_defs, defs) | below]}}
+    end
+  end
+
+  defp put_link_ref_defs(block, _key, []), do: block
+  defp put_link_ref_defs(block, key, defs), do: Map.update(block, key, defs, &(defs ++ &1))
 
   defp handle_atx_heading(p) do
     if matched = Scanners.atx_heading_start(rest(p.line, p.first_nonspace)) do
@@ -884,10 +977,13 @@ defmodule MDExPure.Parser.Blocks do
     if can_contain?(hd(p.stack).type, type), do: p, else: p |> close_top() |> make_room(type)
   end
 
-  defp can_contain?(parent, child) when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition],
-    do: child != :item
+  defp can_contain?(parent, child)
+       when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition, :description_details],
+       do: child != :item
 
   defp can_contain?(:list, child), do: child == :item
+  defp can_contain?(:description_list, child), do: child == :description_item
+  defp can_contain?(:description_item, child), do: child == :description_details
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
 
@@ -903,6 +999,7 @@ defmodule MDExPure.Parser.Blocks do
       case block do
         nil -> parent
         {:link_ref_defs, defs} -> anchor_link_ref_defs(parent, defs)
+        %{type: :description_item, tight: true} = item -> %{parent | children: loosen_description_item(item, parent.children)}
         block -> %{parent | children: [block | parent.children]}
       end
 
@@ -1187,7 +1284,8 @@ defmodule MDExPure.Parser.Blocks do
         block.type in [:thematic_break, :table, :table_row] ->
           block.end
 
-        block.type in [:list, :item, :footnote_definition, :multiline_block_quote] or (block.type == :alert and block.multiline) ->
+        block.type in [:list, :item, :footnote_definition, :multiline_block_quote, :description_list, :description_item, :description_details] or
+            (block.type == :alert and block.multiline) ->
           case block.children do
             [last_child | _] -> last_child.end
             [] -> max(last_content_end, p.last_content_line_end)
@@ -1392,8 +1490,32 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp ends_with_blank_line?(%{last_line_blank: true}), do: true
-  defp ends_with_blank_line?(%{type: type, children: [last_child | _]}) when type in [:list, :item], do: ends_with_blank_line?(last_child)
+
+  defp ends_with_blank_line?(%{type: type, children: [last_child | _]})
+       when type in [:list, :item, :description_list, :description_item, :description_details],
+       do: ends_with_blank_line?(last_child)
+
   defp ends_with_blank_line?(_block), do: false
+
+  # Returns the items of the description list with the tight `item` added, the
+  # last one first. An item with a term starts a group. A blank line between
+  # two blocks of the details makes the item loose, and with it the items
+  # before it in its group.
+  defp loosen_description_item(%{children: [details | term]} = item, previous) do
+    gap = match?([_last | _], details.children) and Enum.any?(tl(details.children), &ends_with_blank_line?/1)
+
+    cond do
+      gap -> [%{item | tight: false} | loosen_description_group(term, previous)]
+      term == [] and match?([%{tight: false} | _], previous) -> [%{item | tight: false} | previous]
+      true -> [item | previous]
+    end
+  end
+
+  defp loosen_description_group([], [%{tight: true, children: [_details | term]} = previous | earlier]) do
+    [%{previous | tight: false} | loosen_description_group(term, earlier)]
+  end
+
+  defp loosen_description_group(_term, previous), do: previous
 
   ## Nodes
 
@@ -1441,6 +1563,35 @@ defmodule MDExPure.Parser.Blocks do
   defp to_node(%{type: :footnote_definition} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
     {%MDExPure.FootnoteDefinition{nodes: nodes, name: block.name, total_references: 0, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :description_list} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.DescriptionList{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :description_item} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+
+    node = %MDExPure.DescriptionItem{
+      nodes: nodes,
+      marker_offset: block.marker_offset,
+      padding: block.padding,
+      tight: block.tight,
+      sourcepos: sourcepos(block)
+    }
+
+    {node, refmap}
+  end
+
+  defp to_node(%{type: :description_term} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.DescriptionTerm{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :description_details} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.DescriptionDetails{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :list} = block, refmap, context) do

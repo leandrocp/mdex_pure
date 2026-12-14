@@ -80,6 +80,13 @@ defmodule MDExPure.ScalingTest do
     :greentext_lines,
     :greentext_marker_run,
     :subtext_lines,
+    :description_list_terms,
+    :description_list_loose_terms,
+    :description_list_details,
+    :description_list_loose_details,
+    :description_list_loosened_group,
+    :description_list_markers_without_term,
+    :description_list_kept_definitions,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -196,6 +203,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:greentext_lines, :greentext_marker_run, :subtext_lines],
     do: [extension: [greentext: true, subtext: true], render: [sourcepos: true]]
 
+  @description_list_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "description_list_"))
+  defp options(input) when input in @description_list_inputs,
+    do: [extension: [description_lists: true], parse: [leave_link_reference_definitions: true], render: [sourcepos: true]]
+
   defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
@@ -235,6 +246,13 @@ defmodule MDExPure.ScalingTest do
   defp input(:greentext_lines, n), do: String.duplicate(">a\n> b\nc\n", n)
   defp input(:greentext_marker_run, n), do: String.duplicate(">", n) <> "a\n" <> String.duplicate("> ", n) <> "b\n"
   defp input(:subtext_lines, n), do: String.duplicate("-# a *b*\n-#\n", n)
+  defp input(:description_list_terms, n), do: String.duplicate("T\n: a\n\n", n)
+  defp input(:description_list_loose_terms, n), do: String.duplicate("T\n\n: a\n\n", n)
+  defp input(:description_list_details, n), do: "T\n" <> String.duplicate(": a\n", n)
+  defp input(:description_list_loose_details, n), do: "T\n" <> String.duplicate(": a\n\n  b\n", n)
+  defp input(:description_list_loosened_group, n), do: "T\n" <> String.duplicate(": a\n", n) <> ": b\n\n  c\n"
+  defp input(:description_list_markers_without_term, n), do: String.duplicate(": a\n~\n", n)
+  defp input(:description_list_kept_definitions, n), do: String.duplicate("T\n: a\n\n[r]: /u\n\n[s]: /v\nU\n\n: b\n\n", n)
   defp input(:heex_open_braces, n), do: String.duplicate("{", n) <> "\n"
   defp input(:heex_unclosed_expressions, n), do: String.duplicate("a {b \"c ", n) <> "\n"
   defp input(:heex_unclosed_directives, n), do: String.duplicate("a <% b ", n) <> "\n"

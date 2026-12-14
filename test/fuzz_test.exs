@@ -8,7 +8,7 @@ defmodule MDExPure.FuzzTest do
                  [:relaxed_tasklist_matching, :tasklist_in_table]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
-  @extensions [:strikethrough, :table, :autolink, :tasklist]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -27,7 +27,8 @@ defmodule MDExPure.FuzzTest do
          {"a\n===\n1. x\n2) y\n***\n", @none, " x y "},
          {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil},
          {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil},
-         {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil}
+         {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil},
+         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

@@ -92,7 +92,14 @@ defmodule MDExPure.DifferentialTest do
     {"| [x] | [ ] | [~] |\n| - | - | - |\n| [x] a | *[x]* | [ ]\\| |\n| [X] |  [ ]  | \\[x] |\n",
      extension: [tasklist: true, table: true], parse: [tasklist_in_table: true], render: [sourcepos: true, tasklist_classes: true]},
     {"| [x] |\n| - |\n| [ ] |\n", extension: [tasklist: true, table: true]},
-    {"- [x] a\\|b\n  | h |\n  | - |\n> - [ ] c\n>   - [x] d\n", extension: [tasklist: true, table: true], render: [sourcepos: true]}
+    {"- [x] a\\|b\n  | h |\n  | - |\n> - [ ] c\n>   - [x] d\n", extension: [tasklist: true, table: true], render: [sourcepos: true]},
+    {"<title>a</TITLE> <b> <script/> <xmp > <titles> <style\n> <iframe/ > </noembed\t> <plaintext\n",
+     extension: [tagfilter: true], render: [unsafe: true]},
+    {"<div>\n<style>x</style><b><iframe src='y'><noframes/>< title>\n</div>\n\n- a\n  <textarea>\n- <xmp>\n  b\n",
+     extension: [tagfilter: true], render: [unsafe: true]},
+    {"- a\n  <script>\n- <title>\n  b\n", extension: [tagfilter: true], render: [unsafe: true, compact_html: true]},
+    {"<title> a\n\n<script>\n", extension: [tagfilter: true]},
+    {"<title> a\n\n<script>\n", extension: [tagfilter: true], render: [unsafe: true, escape: true]}
   ]
 
   test "documents and HTML of hand-written documents" do

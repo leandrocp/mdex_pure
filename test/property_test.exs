@@ -42,7 +42,8 @@ defmodule MDExPure.PropertyTest do
                      "[x] a@b.cc",
                      "[ ] x\\|y"
                    ] ++
-                   ["| [x] | [ ] |", "[&#120;] j", "[x] [x] k"]
+                   ["| [x] | [ ] |", "[&#120;] j", "[x] [x] k"] ++
+                   ["<title>", "</script>", "<xmp/>", "<style a='b'>", "<TEXTAREA>x</textarea><b><iframe>", "<plaintext", "a <noembed> <noframes/> b"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -59,7 +60,8 @@ defmodule MDExPure.PropertyTest do
                    ["\v", "\f", " \v", "\f ", "\v\n", "\n\f", "(\v/u)", "(/u\f't')", "<a\vb='c'>", "[\vfoo\f]"] ++
                    ["www.", "www.a.b", "http", "ftp", "://", "//", "x.y", "a@b.cc", "x@y.zz", "@", "@", ".", "mailto:", "xmpp:", "+", "{", "}", ","] ++
                    ["&#64;", "&commat;", "\\.", "\u2069", "/p?q=1&r"] ++
-                   ["[x]", "[ ]", "[x] ", "[~]\t", "[*]", "[_] "]
+                   ["[x]", "[ ]", "[x] ", "[~]\t", "[*]", "[_] "] ++
+                   ["<title>", "</title>", "<script src='x'>", "<xmp/>", "<Style>", "<iframe\n>", "<titles>", "<plaintext/ >"]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++
@@ -72,7 +74,7 @@ defmodule MDExPure.PropertyTest do
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table, :autolink, :tasklist]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++

@@ -9,6 +9,7 @@ defmodule MDExPure.Html do
   alias MDExPure.Strings
 
   @href_safe ~c"-_.+!*(),#@?=;:/,+$~abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  @filtered_tags ~w(title textarea style xmp iframe noembed noframes script plaintext)
 
   @doc """
   Renders an `MDExPure.Document` to HTML.
@@ -28,7 +29,8 @@ defmodule MDExPure.Html do
       escaped_char_spans: Map.get(render, :escaped_char_spans, false),
       figure_with_caption: Map.get(render, :figure_with_caption, false),
       relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false),
-      tasklist_classes: Map.get(options.render, :tasklist_classes, false)
+      tasklist_classes: Map.get(options.render, :tasklist_classes, false),
+      tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false)
     }
 
     {html, _lf} = render_nodes(nodes, {[], true}, context, false, nil)
@@ -115,6 +117,12 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
+  defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, %{tagfilter: true} = context, _env) do
+    [first | tags] = :binary.split(literal, "<", [:global])
+    filtered = for tag <- tags, do: [if(filtered_tag?(tag), do: "&lt;", else: "<"), tag]
+    out |> cr(context) |> write(IO.iodata_to_binary([first | filtered])) |> cr(context)
+  end
+
   defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, context, env) do
     out |> cr_beside(env.previous, context, env) |> raw_html(literal, context) |> cr_beside(env.next, context, env)
   end
@@ -146,6 +154,9 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.Code{literal: literal} = node, out, context, _env) do
     out |> write("<code") |> render_sourcepos(node, context) |> write(">") |> escape(literal) |> write("</code>")
   end
+
+  defp format_node(%MDExPure.HtmlInline{literal: <<?<, tag::binary>> = literal}, out, %{tagfilter: true}, _env),
+    do: if(filtered_tag?(tag), do: write(out, "&lt;" <> tag), else: write(out, literal))
 
   defp format_node(%MDExPure.HtmlInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
 
@@ -258,6 +269,23 @@ defmodule MDExPure.Html do
       %module{}, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] -> write(out, " ")
       %{nodes: nodes}, out -> plain(nodes, out)
       _node, out -> out
+    end)
+  end
+
+  defp filtered_tag?(<<?/, name::binary>>), do: filtered_name?(name)
+  defp filtered_tag?(name), do: filtered_name?(name)
+
+  defp filtered_name?(name) do
+    Enum.any?(@filtered_tags, fn tag ->
+      size = byte_size(tag)
+
+      case name do
+        <<start::binary-size(size), next, rest::binary>> ->
+          String.downcase(start, :ascii) == tag and (next in ~c" \t\n\r>" or (next == ?/ and match?(<<?>, _::binary>>, rest)))
+
+        _ ->
+          false
+      end
     end)
   end
 

@@ -35,7 +35,7 @@ defmodule MDExPure.MixProject do
   defp package do
     [
       maintainers: ["Leandro Pereira"],
-      licenses: ["MIT"],
+      licenses: ["Apache-2.0"],
       links: %{GitHub: @source_url, Site: "https://mdelixir.dev", comrak: "https://crates.io/crates/comrak"},
       files: ~w[lib priv mix.exs README.md LICENSE.md]
     ]

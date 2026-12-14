@@ -25,7 +25,24 @@ defmodule MDExPure.PropertyTest do
                    ["[r][", "r]", "![i", "](s)", "a  \t", "\tb", "é `c", "d` é", "\\", "<!--", "x -->", "x #", "*a  ", "[a *b", "c* d]"] ++
                    ["é*é*é", "[é](é)"] ++
                    ["a\v", "\fb", "# h #\v", "## h\f", "```\vrs\f", "``` rs\vm", "~~~\f", "===\v", "---\f", "[r]:\v/u", "[r]: /u\f't'", "<div\v>"] ++
-                   ["| a | b |", "|a|b", "a | b", "-|-", "| - | - |", ":-|-:", "|-", "| c", "a\\|b", "| `x\\|y` |"]
+                   ["| a | b |", "|a|b", "a | b", "-|-", "| - | - |", ":-|-:", "|-", "| c", "a\\|b", "| `x\\|y` |"] ++
+                   [
+                     "[x] a",
+                     "[ ] b",
+                     "[x]",
+                     "[ ]",
+                     "[X] *c*",
+                     "[~] d",
+                     "[é]",
+                     "[x]e",
+                     "[x]\\. f",
+                     "[x] \\. g",
+                     "\\[x] h",
+                     "[xx] i",
+                     "[x] a@b.cc",
+                     "[ ] x\\|y"
+                   ] ++
+                   ["| [x] | [ ] |", "[&#120;] j", "[x] [x] k"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -41,24 +58,27 @@ defmodule MDExPure.PropertyTest do
                    ["~", "~", "~~", "~~", "~~~", "\\~"] ++
                    ["\v", "\f", " \v", "\f ", "\v\n", "\n\f", "(\v/u)", "(/u\f't')", "<a\vb='c'>", "[\vfoo\f]"] ++
                    ["www.", "www.a.b", "http", "ftp", "://", "//", "x.y", "a@b.cc", "x@y.zz", "@", "@", ".", "mailto:", "xmpp:", "+", "{", "}", ","] ++
-                   ["&#64;", "&commat;", "\\.", "\u2069", "/p?q=1&r"]
+                   ["&#64;", "&commat;", "\\.", "\u2069", "/p?q=1&r"] ++
+                   ["[x]", "[ ]", "[x] ", "[~]\t", "[*]", "[_] "]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++
                       ["[SS]: /sharp\n\n[fOO]: </first>\n[foo]: /second\n\n"]
 
   # The options that change how CommonMark is parsed and rendered, each on in one document out of four.
-  @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks]
+  @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
+                 [:relaxed_tasklist_matching, :tasklist_in_table]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
-                  [:ignore_empty_links, :figure_with_caption]
+                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table, :autolink]
+  @extensions [:strikethrough, :table, :autolink, :tasklist]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
                  ["\t", "  ", "[r]", "é\\|é", "x\\|", "\\|\\|", "_e\\|_", "\\\\|", ":-", "---"] ++
-                 ["a@b.cc", "x\\|y@z.ww", "x@y.zz ''--\\|a&#64;b.cc", "www.a.b\\|c", "http://a.b\\|", "*a@b.cc\\|*", "\\.a@b.cc\\|c@d.ee"]
+                 ["a@b.cc", "x\\|y@z.ww", "x@y.zz ''--\\|a&#64;b.cc", "www.a.b\\|c", "http://a.b\\|", "*a@b.cc\\|*", "\\.a@b.cc\\|c@d.ee"] ++
+                 ["[x]", "[ ]", "[X]", "[~]", "[x] a", "*[x]*", "[ ]\\|", "\\[x]"]
   @table_separators ["|", "|", " | ", " | ", "| ", " |", "||", "\t|", "|\t"]
   @table_delimiters ["-", "-", "--", "---", ":-", "-:", ":-:", " - ", " :-: ", "-\t"]
   @table_row_starts ["", "|", "| "]

@@ -31,7 +31,7 @@ defmodule MDExPure.Parser.Inlines do
 
   alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strikethrough, Strings, Strong}
   alias MDExPure.{Text, Unicode}
-  alias MDExPure.Parser.{Autolink, Table}
+  alias MDExPure.Parser.{Autolink, Spx, Table}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -63,7 +63,7 @@ defmodule MDExPure.Parser.Inlines do
     autolink: false,
     relaxed_autolinks: false,
     autolink_state: nil,
-    escaped_pipes: [],
+    post: false,
     brackets: [],
     depth: 0,
     dead_link_openers: 0,
@@ -122,6 +122,7 @@ defmodule MDExPure.Parser.Inlines do
       strikethrough: strikethrough,
       autolink: autolink,
       relaxed_autolinks: Map.get(parse, :relaxed_autolinks, false),
+      relaxed_tasklist_matching: Map.get(parse, :relaxed_tasklist_matching, false),
       keeps_escaped: Map.get(parse, :escaped_char_spans, false) or Map.get(render, :escaped_char_spans, false),
       ignore_empty_links: Map.get(render, :ignore_empty_links, false)
     }
@@ -141,6 +142,7 @@ defmodule MDExPure.Parser.Inlines do
   """
   def parse_inlines(content, refmap, %{line: line, offsets: offsets, crlf_lines: crlf_lines} = block, options) do
     input = Strings.rtrim_slice(content)
+    task = if kind = Map.get(block, :task), do: {kind, options.relaxed_tasklist_matching}
 
     subject = %__MODULE__{
       input: input,
@@ -155,7 +157,7 @@ defmodule MDExPure.Parser.Inlines do
       autolink: options.autolink,
       relaxed_autolinks: options.relaxed_autolinks,
       autolink_state: Autolink.new(),
-      escaped_pipes: Map.get(block, :escaped_pipes, []),
+      post: options.autolink or task != nil,
       smart: options.smart,
       keeps_escaped: options.keeps_escaped,
       ignore_empty_links: options.ignore_empty_links
@@ -166,8 +168,8 @@ defmodule MDExPure.Parser.Inlines do
     # `clear_brackets`: what is still open is text.
     tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
 
-    email = if subject.autolink, do: {subject.relaxed_autolinks, List.to_tuple(subject.escaped_pipes)}
-    {process_emphasis(flatten(tokens, []), email), subject.refmap}
+    post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), List.to_tuple(Map.get(block, :escaped_pipes, []))}
+    {process_emphasis(flatten(tokens, []), post, task), subject.refmap}
   end
 
   defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
@@ -303,7 +305,7 @@ defmodule MDExPure.Parser.Inlines do
             subject.keeps_escaped ->
               {:node, %Escaped{nodes: [%Text{literal: <<byte>>, sourcepos: text}], sourcepos: sourcepos(subject, startpos, startpos + 1)}}
 
-            subject.autolink ->
+            subject.post ->
               {:escaped, text, <<byte>>}
 
             true ->
@@ -524,7 +526,7 @@ defmodule MDExPure.Parser.Inlines do
   # the quotes that can still open, innermost first, and in `:left` the ones
   # that a closing quote was paired with. A quote that can open is a
   # `{:quote, position, sourcepos, byte, can_close}` token until `to_nodes/2`.
-  defp process_emphasis(tokens, email), do: process_emphasis(tokens, [], [], %{}, %{?" => [], ?' => [], left: %{}, email: email})
+  defp process_emphasis(tokens, post, task), do: process_emphasis(tokens, [], [], %{}, %{?" => [], ?' => [], left: %{}, post: post, task: task})
 
   defp process_emphasis([{:delim, start, stop, byte, can_open, can_close, line, base} | rest], stack, bottom, openers_bottom, quotes)
        when byte == ?" or byte == ?' do
@@ -568,7 +570,7 @@ defmodule MDExPure.Parser.Inlines do
     stack
     |> Enum.reverse()
     |> Enum.reduce(bottom, fn {delimiter, tokens}, below -> tokens ++ [delimiter_text(delimiter) | below] end)
-    |> to_nodes(quotes)
+    |> top_nodes(quotes)
   end
 
   # One closer, as `{byte, position, length, count, can_open, line, base}`:
@@ -677,9 +679,12 @@ defmodule MDExPure.Parser.Inlines do
     {:text, %Sourcepos{start: {line, start + 1 + base}, end: {line, start + count + base}}, :binary.copy(<<byte>>, count)}
   end
 
-  defp to_nodes(tokens, %{email: nil} = quotes), do: to_nodes(tokens, quotes, [], [])
-  defp to_nodes(tokens, %{email: {_relaxed, {}}} = quotes), do: to_email_nodes(tokens, quotes, [], [])
-  defp to_nodes(tokens, quotes), do: for(node <- to_email_nodes(tokens, quotes, [], []), do: {:restored, node})
+  defp to_nodes(tokens, %{post: nil} = quotes), do: to_nodes(tokens, quotes, [], [])
+
+  defp to_nodes(tokens, %{post: {_relaxed, escaped_pipes} = post} = quotes) do
+    {texts, nodes} = to_post_nodes(tokens, quotes, [], [])
+    restored(post_texts(texts, post, nodes), escaped_pipes)
+  end
 
   defp to_nodes([{kind, sourcepos, literal} | tokens], quotes, texts, nodes) when kind == :text or kind == :escaped,
     do: to_nodes(tokens, quotes, [{sourcepos, literal} | texts], nodes)
@@ -705,29 +710,56 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  defp to_email_nodes([{:text, sourcepos, literal} | tokens], quotes, texts, nodes),
-    do: to_email_nodes(tokens, quotes, [{sourcepos, literal} | texts], nodes)
+  defp top_nodes(tokens, %{task: nil} = quotes), do: to_nodes(tokens, quotes)
 
-  defp to_email_nodes([{:escaped, %Sourcepos{start: position}, literal} | tokens], %{email: {_relaxed, escaped_pipes}} = quotes, texts, nodes) do
-    position = Table.restore_position(escaped_pipes, position)
-    escaped = %Text{literal: literal, sourcepos: %Sourcepos{start: position, end: position}}
-    to_email_nodes(tokens, quotes, [], join_texts([escaped], email_texts(texts, quotes.email, nodes)))
+  defp top_nodes(tokens, %{post: {_relaxed, escaped_pipes} = post, task: task} = quotes) do
+    {texts, nodes} = to_post_nodes(tokens, quotes, [], [])
+
+    case task_texts(texts, post, task, nodes) do
+      {nil, nodes} -> restored(nodes, escaped_pipes)
+      {marker, nodes} -> [marker | restored(nodes, escaped_pipes)]
+    end
   end
 
-  defp to_email_nodes([{:node, node} | tokens], %{email: {_relaxed, escaped_pipes}} = quotes, texts, nodes),
-    do: to_email_nodes(tokens, quotes, [], [Table.restore_node(node, escaped_pipes) | email_texts(texts, quotes.email, nodes)])
+  defp restored(nodes, {}), do: nodes
+  defp restored(nodes, _escaped_pipes), do: for(node <- nodes, do: {:restored, node})
 
-  defp to_email_nodes([{:quote, _, _, _, _} = token | tokens], quotes, texts, nodes),
-    do: to_email_nodes([quote_token(token, quotes) | tokens], quotes, texts, nodes)
+  defp to_post_nodes([{:text, sourcepos, literal} | tokens], quotes, texts, nodes),
+    do: to_post_nodes(tokens, quotes, [{sourcepos, literal} | texts], nodes)
 
-  defp to_email_nodes([], quotes, texts, nodes), do: email_texts(texts, quotes.email, nodes)
+  defp to_post_nodes([{:escaped, %Sourcepos{start: position}, literal} | tokens], %{post: {_relaxed, escaped_pipes}} = quotes, texts, nodes) do
+    position = Table.restore_position(escaped_pipes, position)
+    escaped = %Text{literal: literal, sourcepos: %Sourcepos{start: position, end: position}}
+    to_post_nodes(tokens, quotes, [], join_texts([escaped], post_texts(texts, quotes.post, nodes)))
+  end
 
-  defp email_texts([], _email, nodes), do: nodes
+  defp to_post_nodes([{:node, node} | tokens], %{post: {_relaxed, escaped_pipes}} = quotes, texts, nodes),
+    do: to_post_nodes(tokens, quotes, [], [Table.restore_node(node, escaped_pipes) | post_texts(texts, quotes.post, nodes)])
 
-  defp email_texts(texts, {relaxed, escaped_pipes}, nodes) do
+  defp to_post_nodes([{:quote, _, _, _, _} = token | tokens], quotes, texts, nodes),
+    do: to_post_nodes([quote_token(token, quotes) | tokens], quotes, texts, nodes)
+
+  defp to_post_nodes([], _quotes, texts, nodes), do: {texts, nodes}
+
+  defp post_texts([], _post, nodes), do: nodes
+
+  defp post_texts(texts, {relaxed, escaped_pipes}, nodes) do
+    {literal, items} = joined(texts, escaped_pipes)
+    join_texts(text_or_emails(literal, items, relaxed), nodes)
+  end
+
+  defp joined(texts, escaped_pipes) do
     literal = IO.iodata_to_binary(for {_sourcepos, literal} <- texts, do: literal)
-    items = Table.restore_items(for({sourcepos, literal} <- texts, do: {sourcepos, byte_size(literal)}), escaped_pipes)
-    join_texts(Autolink.emails(literal, items, relaxed), nodes)
+    {literal, Table.restore_items(for({sourcepos, literal} <- texts, do: {sourcepos, byte_size(literal)}), escaped_pipes)}
+  end
+
+  defp text_or_emails(<<>>, _items, _relaxed), do: []
+  defp text_or_emails(literal, items, nil), do: [%Text{literal: literal, sourcepos: joined_sourcepos(items)}]
+  defp text_or_emails(literal, items, relaxed), do: Autolink.emails(literal, items, relaxed)
+
+  defp joined_sourcepos([{%Sourcepos{start: start}, _size} | _] = items) do
+    {%Sourcepos{end: stop}, _size} = List.last(items)
+    %Sourcepos{start: start, end: stop}
   end
 
   defp join_texts([], nodes), do: nodes
@@ -740,6 +772,40 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   defp join_texts(texts, nodes), do: texts ++ nodes
+
+  defp task_texts([], _post, _task, nodes), do: {nil, nodes}
+
+  defp task_texts(texts, {relaxed, escaped_pipes} = post, {kind, relaxed_matching}, nodes) do
+    {literal, items} = joined(texts, escaped_pipes)
+
+    with {stop, <<_::utf8>> = symbol} <- Scanners.tasklist(literal),
+         true <- relaxed_matching or symbol in [" ", "x", "X"],
+         true <- :binary.at(literal, stop - 1) != ?] or match?([], nodes) or match?([%break{} | _] when break in [SoftBreak, LineBreak], nodes),
+         true <- Spx.literal?(items, 0, stop) do
+      marker = if symbol == " ", do: "", else: symbol
+      task_item(kind, marker, literal, items, stop, relaxed, nodes) || {nil, post_texts(texts, post, nodes)}
+    else
+      _ -> {nil, post_texts(texts, post, nodes)}
+    end
+  end
+
+  defp task_item(:cell, marker, literal, items, stop, _relaxed, []) when stop == byte_size(literal),
+    do: {nil, [%MDExPure.TaskItem{checked: marker != "", marker: marker, sourcepos: joined_sourcepos(items)}]}
+
+  defp task_item(:cell, _marker, _literal, _items, _stop, _relaxed, _nodes), do: nil
+
+  defp task_item(:item, marker, literal, items, stop, relaxed, nodes) do
+    %Sourcepos{end: {_line, end_column}} = joined_sourcepos(items)
+    {consumed_column, items} = Spx.consume(items, stop)
+    adjust = consumed_column + 1
+
+    if end_column < adjust and nodes == [] do
+      {{:task, marker, nil}, []}
+    else
+      rest = binary_part(literal, stop, byte_size(literal) - stop)
+      {{:task, marker, adjust}, join_texts(text_or_emails(rest, items, relaxed), nodes)}
+    end
+  end
 
   defp push_bracket(%{brackets: brackets, depth: depth} = subject, image, opener, pos, tokens) do
     brackets =
@@ -847,7 +913,7 @@ defmodule MDExPure.Parser.Inlines do
          pos
        ) do
     {:text, %{start: start}, _literal} = opener
-    nodes = process_emphasis(flatten(tokens, []), nil)
+    nodes = process_emphasis(flatten(tokens, []), nil, nil)
     # From the opening bracket to the last byte of the destination or label.
     sourcepos = %Sourcepos{start: start, end: {subject.line, pos + subject.column_offset + subject.line_offset}}
 

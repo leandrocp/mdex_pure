@@ -81,7 +81,18 @@ defmodule MDExPure.DifferentialTest do
     {"| a |\n| - |\n| a\\|b@c.dd x@y.zz \\| e@f.gg |\n", extension: [autolink: true, table: true]},
     {"| a |\n| - |\n| x@y.zz ''--\\|a&#64;b.cc\\.c@d.ee *''--\\|a&#64;b.cc\\|www.a.b* |\n",
      extension: [autolink: true, table: true], parse: [smart: true]},
-    {"a\\|b@c.dd ''--\\|a&#64;b.cc\nq\\|www.a.b\\|c\n| a |\n| - |\n", extension: [autolink: true, table: true], parse: [smart: true]}
+    {"a\\|b@c.dd ''--\\|a&#64;b.cc\nq\\|www.a.b\\|c\n| a |\n| - |\n", extension: [autolink: true, table: true], parse: [smart: true]},
+    {"- [x] a\n- [ ] b\n- [X]\n- [x]\n  c\n- [ ]*d*\n- [x]e\n- [~] f\n- [xx] g\n1. [x] h\n\n   [ ] i\n",
+     extension: [tasklist: true], render: [sourcepos: true]},
+    {"- [~] a\n- [é] b\n- [\t] c\n- [*] d\n- [_] e_\n",
+     extension: [tasklist: true], parse: [relaxed_tasklist_matching: true], render: [tasklist_classes: true]},
+    {"- \\[x] a\n- [x]\\. b\n- [x] \\. c\n- [&#120;] d\n- [x] [x] e\n- [r]: /u\n  [x] f\n",
+     extension: [tasklist: true], parse: [leave_link_reference_definitions: true]},
+    {"- [x] a@b.cc\n- [ ] www.a.b x@y.zz\n- [x]\n  c@d.ee\n", extension: [tasklist: true, autolink: true], render: [sourcepos: true]},
+    {"| [x] | [ ] | [~] |\n| - | - | - |\n| [x] a | *[x]* | [ ]\\| |\n| [X] |  [ ]  | \\[x] |\n",
+     extension: [tasklist: true, table: true], parse: [tasklist_in_table: true], render: [sourcepos: true, tasklist_classes: true]},
+    {"| [x] |\n| - |\n| [ ] |\n", extension: [tasklist: true, table: true]},
+    {"- [x] a\\|b\n  | h |\n  | - |\n> - [ ] c\n>   - [x] d\n", extension: [tasklist: true, table: true], render: [sourcepos: true]}
   ]
 
   test "documents and HTML of hand-written documents" do

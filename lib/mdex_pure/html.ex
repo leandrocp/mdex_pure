@@ -27,7 +27,8 @@ defmodule MDExPure.Html do
       compact: Map.get(render, :compact_html, false),
       escaped_char_spans: Map.get(render, :escaped_char_spans, false),
       figure_with_caption: Map.get(render, :figure_with_caption, false),
-      relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false)
+      relaxed_autolinks: Map.get(options.parse, :relaxed_autolinks, false),
+      tasklist_classes: Map.get(options.render, :tasklist_classes, false)
     }
 
     {html, _lf} = render_nodes(nodes, {[], true}, context, false, nil)
@@ -65,7 +66,8 @@ defmodule MDExPure.Html do
         %{start: start} -> {"ol", [" start=\"", Integer.to_string(start), "\""]}
       end
 
-    out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(node, context) |> write([start, ">"]) |> lf(context)
+    class = if node.is_task_list and context.tasklist_classes, do: " class=\"contains-task-list\"", else: []
+    out = out |> cr(context) |> write(["<", tag, class]) |> render_sourcepos(node, context) |> write([start, ">"]) |> lf(context)
     # Each item hands the list's tightness to its own children.
     node.nodes |> render_nodes(out, context, node.tight, MDExPure.List) |> write(["</", tag, ">"]) |> lf(context)
   end
@@ -73,6 +75,16 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.ListItem{} = node, out, context, env) do
     out = out |> cr(context) |> write("<li") |> render_sourcepos(node, context) |> write(">")
     node.nodes |> render_nodes(out, context, env.tight, MDExPure.ListItem) |> write("</li>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.TaskItem{} = node, out, context, %{parent: MDExPure.List} = env) do
+    class = if context.tasklist_classes, do: " class=\"task-list-item\"", else: []
+    out = out |> cr(context) |> write(["<li", class]) |> render_sourcepos(node, context) |> write(">") |> write_checkbox(node, context, false)
+    node.nodes |> render_nodes(out, context, env.tight, MDExPure.ListItem) |> write("</li>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.TaskItem{} = node, out, context, _env) do
+    node.nodes |> render_nodes(write_checkbox(out, node, context, true), context, false, MDExPure.TaskItem)
   end
 
   defp format_node(%MDExPure.Paragraph{} = node, out, context, %{tight: true, parent: MDExPure.ListItem} = env) do
@@ -296,6 +308,14 @@ defmodule MDExPure.Html do
   end
 
   defp render_sourcepos(out, _node, _context), do: out
+
+  defp write_checkbox(out, node, context, sourcepos?) do
+    out = write(out, "<input type=\"checkbox\"")
+    out = if sourcepos?, do: render_sourcepos(out, node, context), else: out
+    class = if context.tasklist_classes, do: " class=\"task-list-item-checkbox\"", else: []
+    checked = if node.marker == "", do: [], else: " checked=\"\""
+    write(out, [class, checked, " disabled=\"\" /> "])
+  end
 
   defp sourcepos(%{sourcepos: %{start: {start_line, start_column}, end: {end_line, end_column}}}) do
     "#{start_line}:#{start_column}-#{end_line}:#{end_column}"

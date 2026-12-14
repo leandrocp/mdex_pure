@@ -4,11 +4,11 @@
 # it is removed from here, so this file only gets shorter.
 %{
   html: %{
-    "gfm/extensions.txt" => [23..25, 28..30],
+    "gfm/extensions.txt" => [23..25],
     "gfm/regression.txt" => [13, 20..22],
     "docs/extensions/alerts.md" => [1..3, 5, 8, 10..28, 30..33, 35..37],
     "docs/extensions/attributes.md" => [1..3, 5..6, 8..17, 19..20, 23..27, 29..35, 37..48],
-    "docs/extensions/autolink.md" => [42, 44],
+    "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/cjk-friendly-emphasis.md" => [1..3, 5],
     "docs/extensions/description-lists.md" => [1..3, 5, 8..10, 13..35, 38..40, 43..47],
@@ -29,7 +29,7 @@
     "docs/extensions/subtext.md" => [1],
     "docs/extensions/superscript-subscript.md" => [1..3, 6, 8..15, 18..32],
     "docs/extensions/table.md" => [43..47],
-    "docs/extensions/tasklist.md" => [1..2, 4, 7..9, 18, 24..35, 37..38, 41, 43..44, 46..50, 52, 54..55],
+    "docs/extensions/tasklist.md" => [50],
     "docs/extensions/underline.md" => [1..2],
     "docs/extensions/wikilinks.md" => [1..11, 13..15, 17..19, 21..29, 31..38],
     "docs/options/alert-style.md" => [1..2],
@@ -40,24 +40,20 @@
     "docs/options/front-matter-delimiter.md" => [2..4, 9..14, 16],
     "docs/options/full-info-string.md" => [7..9],
     "docs/options/gemoji.md" => [2..3, 5..9, 11, 13..15],
-    "docs/options/gfm.md" => [2],
     "docs/options/github-pre-lang.md" => [8..9],
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
-    "docs/options/hardbreaks.md" => [11..13],
+    "docs/options/hardbreaks.md" => [12..13],
     "docs/options/header-id-prefix-in-href.md" => [1..2],
     "docs/options/header-id-prefix.md" => [2..16, 18..21],
-    "docs/options/relaxed-tasklist-character.md" => [1..2],
-    "docs/options/sourcepos.md" => [3],
-    "docs/options/tasklist-classes.md" => [1..2],
-    "docs/options/tasklist-in-table.md" => [2]
+    "docs/options/sourcepos.md" => [3]
   },
   ast: %{
-    "gfm/extensions.txt" => [23..25, 28..30],
+    "gfm/extensions.txt" => [23..25],
     "gfm/regression.txt" => [13, 20..22],
     "docs/extensions/alerts.md" => [1..3, 5, 8, 10..28, 30..33, 35..37],
     "docs/extensions/attributes.md" => [1..3, 5..6, 8..17, 19..20, 23..27, 29..35, 37..48],
-    "docs/extensions/autolink.md" => [42, 44],
+    "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/cjk-friendly-emphasis.md" => [1..3, 5],
     "docs/extensions/description-lists.md" => [1..3, 5, 8..10, 13..35, 38..40, 43..47],
@@ -78,7 +74,7 @@
     "docs/extensions/subtext.md" => [1],
     "docs/extensions/superscript-subscript.md" => [1..3, 5..6, 8..15, 18..32],
     "docs/extensions/table.md" => [43..47],
-    "docs/extensions/tasklist.md" => [1..2, 4, 7..9, 18, 24..35, 37..38, 41, 43..44, 46..50, 52, 54..55],
+    "docs/extensions/tasklist.md" => [50],
     "docs/extensions/underline.md" => [1..2],
     "docs/extensions/wikilinks.md" => [1..11, 13..15, 17..19, 21..29, 31..38],
     "docs/options/alert-style.md" => [1..2],
@@ -88,15 +84,11 @@
     "docs/options/front-matter-delimiter.md" => [2..4, 9..14, 16],
     "docs/options/full-info-string.md" => [8..9],
     "docs/options/gemoji.md" => [2..3, 5..9, 11, 13..15],
-    "docs/options/gfm.md" => [2],
     "docs/options/github-pre-lang.md" => [9],
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
-    "docs/options/hardbreaks.md" => [11..13],
+    "docs/options/hardbreaks.md" => [12..13],
     "docs/options/header-id-prefix.md" => [11, 13, 18, 20..21],
-    "docs/options/relaxed-tasklist-character.md" => [1..2],
-    "docs/options/sourcepos.md" => [3],
-    "docs/options/tasklist-classes.md" => [1..2],
-    "docs/options/tasklist-in-table.md" => [2]
+    "docs/options/sourcepos.md" => [3]
   }
 }

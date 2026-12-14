@@ -63,7 +63,10 @@ defmodule MDExPure.ScalingTest do
     :autolink_emails_in_table_cell,
     :relaxed_autolink_url_dead_zone,
     :relaxed_autolink_www_dead_zone,
-    :relaxed_autolink_failing_domains
+    :relaxed_autolink_failing_domains,
+    :task_items,
+    :task_nested_items,
+    :task_table_cells
   ]
 
   @table_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "table_"))
@@ -97,6 +100,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:tables | @table_inputs], do: [extension: [table: true], render: [sourcepos: true]]
   defp options(input) when input in @autolink_inputs, do: [extension: [autolink: true, table: true], parse: [smart: true], render: [sourcepos: true]]
   defp options(input) when input in @relaxed_autolink_inputs, do: [extension: [autolink: true], parse: [relaxed_autolinks: true]]
+
+  defp options(input) when input in [:task_items, :task_nested_items, :task_table_cells],
+    do: [extension: [tasklist: true, table: true, autolink: true], parse: [tasklist_in_table: true], render: [sourcepos: true]]
+
   defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
@@ -155,4 +162,7 @@ defmodule MDExPure.ScalingTest do
   defp input(:relaxed_autolink_url_dead_zone, n), do: String.duplicate("://a", n) <> "]("
   defp input(:relaxed_autolink_www_dead_zone, n), do: String.duplicate("~www.a", n) <> "]("
   defp input(:relaxed_autolink_failing_domains, n), do: String.duplicate("a://_", n)
+  defp input(:task_items, n), do: String.duplicate("- [x] a\n- [ ] b@c.dd\n- [x]\n", n)
+  defp input(:task_nested_items, n), do: Enum.map_join(0..n, "\n", &(String.duplicate("  ", rem(&1, 40)) <> "- [x] a")) <> "\n"
+  defp input(:task_table_cells, n), do: "a|b\n-|-\n" <> String.duplicate("[x]|[ ]\n", n)
 end

@@ -834,7 +834,16 @@ defmodule MDExPure.Parser.Blocks do
         do: document |> insert_link_ref_defs() |> elem(0),
         else: document
 
-    {node, _refmap} = to_node(document, p.refmap, %{inline_options: Inlines.options(p.options), crlf_lines: p.crlf_lines})
+    tasklist = option(p, :extension, :tasklist)
+
+    context = %{
+      inline_options: Inlines.options(p.options),
+      crlf_lines: p.crlf_lines,
+      item_task: if(tasklist, do: :item),
+      cell_task: if(tasklist and option(p, :parse, :tasklist_in_table), do: :cell)
+    }
+
+    {node, _refmap} = to_node(document, p.refmap, context)
     node
   end
 
@@ -1140,7 +1149,32 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :list} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {struct!(MDExPure.List, list_fields(block.list, nodes, block)), refmap}
+    list = %{block.list | is_task_list: Enum.any?(nodes, &is_struct(&1, MDExPure.TaskItem))}
+    {struct!(MDExPure.List, list_fields(list, nodes, block)), refmap}
+  end
+
+  defp to_node(%{type: :item} = block, refmap, %{item_task: :item} = context) do
+    with [%{type: :paragraph} = paragraph | children] <- Enum.reverse(block.children),
+         {[{:task, marker, adjust} | inlines], refmap} <- parse_inlines(paragraph, refmap, context, :item) do
+      {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
+      {line, _column} = paragraph.start
+      paragraph = %MDExPure.Paragraph{nodes: restore(inlines, paragraph), sourcepos: %MDExPure.Sourcepos{start: {line, adjust}, end: paragraph.end}}
+      nodes = if adjust, do: [paragraph | nodes], else: nodes
+      {%MDExPure.TaskItem{nodes: nodes, checked: marker != "", marker: marker, sourcepos: sourcepos(block)}, refmap}
+    else
+      [] ->
+        {struct!(MDExPure.ListItem, list_fields(block.list, [], block)), refmap}
+
+      [_block | _] = children ->
+        {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
+        {struct!(MDExPure.ListItem, list_fields(block.list, nodes, block)), refmap}
+
+      {inlines, refmap} ->
+        [paragraph | children] = Enum.reverse(block.children)
+        {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
+        paragraph = %MDExPure.Paragraph{nodes: restore(inlines, paragraph), sourcepos: sourcepos(paragraph)}
+        {struct!(MDExPure.ListItem, list_fields(block.list, [paragraph | nodes], block)), refmap}
+    end
   end
 
   defp to_node(%{type: :item} = block, refmap, context) do
@@ -1149,8 +1183,8 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp to_node(%{type: :paragraph} = block, refmap, context) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
-    {%MDExPure.Paragraph{nodes: Table.restore(nodes, Map.get(block, :escaped_pipes, [])), sourcepos: sourcepos(block)}, refmap}
+    {nodes, refmap} = parse_inlines(block, refmap, context, nil)
+    {%MDExPure.Paragraph{nodes: restore(nodes, block), sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :table} = block, refmap, context) do
@@ -1174,12 +1208,12 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp to_node(%{type: :table_cell} = block, refmap, context) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
-    {%MDExPure.TableCell{nodes: Table.restore(nodes, block.escaped_pipes), sourcepos: sourcepos(block)}, refmap}
+    {nodes, refmap} = parse_inlines(block, refmap, context, context.cell_task)
+    {%MDExPure.TableCell{nodes: restore(nodes, block), sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :heading} = block, refmap, context) do
-    {nodes, refmap} = Inlines.parse_inlines(content(block), refmap, inline_position(block, context), context.inline_options)
+    {nodes, refmap} = parse_inlines(block, refmap, context, nil)
     {%MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
@@ -1214,15 +1248,19 @@ defmodule MDExPure.Parser.Blocks do
     children |> Enum.reverse() |> Enum.map_reduce(refmap, &to_node(&1, &2, context))
   end
 
-  # Where the content of a block is in the document, for the source positions of its inlines.
-  defp inline_position(%{start: {line, _column}, offsets: offsets} = block, context) do
-    %{
+  defp parse_inlines(%{start: {line, _column}, offsets: offsets} = block, refmap, context, task) do
+    position = %{
       line: line,
       offsets: offsets |> Enum.reverse() |> List.to_tuple(),
       crlf_lines: context.crlf_lines,
-      escaped_pipes: Map.get(block, :escaped_pipes, [])
+      escaped_pipes: Map.get(block, :escaped_pipes, []),
+      task: task
     }
+
+    Inlines.parse_inlines(content(block), refmap, position, context.inline_options)
   end
+
+  defp restore(nodes, block), do: Table.restore(nodes, Map.get(block, :escaped_pipes, []))
 
   defp list_fields(list, nodes, block) do
     bullet_char = if list.bullet_char == 0, do: "", else: <<list.bullet_char>>

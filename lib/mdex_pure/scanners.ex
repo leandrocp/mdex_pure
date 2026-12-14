@@ -201,6 +201,25 @@ defmodule MDExPure.Scanners do
 
   ## Inlines
 
+  @doc """
+  comrak's `tasklist`: the bytes a task list marker takes at the start of `s`,
+  with the space or tab after it, and what is between its brackets.
+  """
+  def tasklist(<<?[, rest::binary>>) do
+    with {size, 1} when size > 0 <- :binary.match(rest, ["]", "\r", "\n"]),
+         <<matched::binary-size(size), ?], after_bracket::binary>> <- rest do
+      case after_bracket do
+        <<byte, _::binary>> when byte == ?\s or byte == ?\t -> {size + 3, matched}
+        <<>> -> {size + 2, matched}
+        _ -> nil
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  def tasklist(_s), do: nil
+
   # scheme [:][^\x01-\x20\xff<>]*[>], scheme = [A-Za-z][A-Za-z0-9.+-]{1,31}
   defparsecp(
     :scan_autolink_uri,

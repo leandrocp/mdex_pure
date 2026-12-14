@@ -4,6 +4,7 @@ defmodule MDExPure.Parser.Autolink do
   import MDExPure.Strings, only: [isalnum: 1, isalpha: 1, ispunct: 1, isspace: 1, is_whitespace: 1]
 
   alias MDExPure.{Link, Sourcepos, Text, Unicode}
+  alias MDExPure.Parser.Spx
 
   @max_domain_dots 10
   @schemes ~w(http https ftp)
@@ -263,9 +264,9 @@ defmodule MDExPure.Parser.Autolink do
   end
 
   defp email_nodes(original, offset, {before_len, skip, url}, %Sourcepos{start: start, end: {line, initial_end_column}}, items, relaxed, first, nodes) do
-    {end_column, items} = consume(items, before_len)
+    {end_column, items} = Spx.consume(items, before_len)
     [{%Sourcepos{start: {_, link_start}}, _} | _] = items
-    {link_end, items} = consume(items, skip)
+    {link_end, items} = Spx.consume(items, skip)
 
     before = binary_part(original, offset, before_len)
     before_sourcepos = %Sourcepos{start: start, end: {line, end_column}}
@@ -300,14 +301,6 @@ defmodule MDExPure.Parser.Autolink do
     end
   end
 
-  defp consume([{%Sourcepos{start: {line, start_column}, end: {_, end_column} = stop}, size} | items], count) do
-    cond do
-      count > size -> consume(items, count - size)
-      count == size -> {end_column, items}
-      true -> {start_column + count - 1, [{%Sourcepos{start: {line, start_column + count}, end: stop}, size - count} | items]}
-    end
-  end
-
   defp find_email(original, offset, relaxed, items) do
     contents = binary_part(original, offset, byte_size(original) - offset)
 
@@ -338,24 +331,13 @@ defmodule MDExPure.Parser.Autolink do
         find_email(contents, index + 1, pattern, relaxed, bracket_opening, items, items_pos)
 
       {rewind, link_end, url} ->
-        {items, items_pos} = skip_items(items, items_pos, index - rewind)
+        {items, items_pos} = Spx.skip(items, items_pos, index - rewind)
 
-        if literal?(items, items_pos, index + link_end),
+        if Spx.literal?(items, items_pos, index + link_end),
           do: {index - rewind, rewind + link_end, url},
           else: find_email(contents, index + 1, pattern, relaxed, bracket_opening, items, items_pos)
     end
   end
-
-  defp skip_items([{_sourcepos, size} | items], pos, start) when pos + size <= start, do: skip_items(items, pos + size, start)
-  defp skip_items(items, pos, _start), do: {items, pos}
-
-  defp literal?(_items, pos, stop) when pos >= stop, do: true
-
-  defp literal?([{%Sourcepos{start: {line, start_column}, end: {line, end_column}}, size} | items], pos, stop)
-       when end_column - start_column + 1 == size,
-       do: literal?(items, pos + size, stop)
-
-  defp literal?([_item | _items], _pos, _stop), do: false
 
   defp email_match(contents, index, relaxed) do
     size = byte_size(contents)

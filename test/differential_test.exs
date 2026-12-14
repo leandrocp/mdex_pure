@@ -586,6 +586,26 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
+  test "sanitize: is refused until the sanitizer is ported" do
+    markdown = "<script>attack()</script>"
+    refused = {:error, %MDExPure.NotImplementedError{function: {:safe_html, 2}}}
+    {:ok, document} = MDExPure.parse_document(markdown)
+
+    for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
+      assert MDExPure.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
+      assert MDExPure.document_to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
+    end
+
+    options = [render: [unsafe: true], sanitize: nil]
+    assert MDExNative.Comrak.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
+
+    for sanitize <- [nil, false] do
+      options = [render: [unsafe: true], sanitize: sanitize]
+      assert MDExPure.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
+      assert MDExPure.document_to_html(document, options) == {:ok, "<script>attack()</script>\n"}
+    end
+  end
+
   test "document_to_html/2 writes a Raw node as it is" do
     nodes = fn namespace ->
       raw = &struct!(Module.concat(namespace, Raw), literal: &1)

@@ -19,7 +19,6 @@ defmodule MDExPure.MixProject do
     ]
   end
 
-  # `mix fuzz` comes from ex_fuzz, a test-only dependency.
   def cli do
     [preferred_envs: [fuzz: :test]]
   end
@@ -37,7 +36,7 @@ defmodule MDExPure.MixProject do
     [
       maintainers: ["Leandro Pereira"],
       licenses: ["MIT"],
-      links: %{GitHub: @source_url, comrak: "https://crates.io/crates/comrak"},
+      links: %{GitHub: @source_url, Site: "https://mdelixir.dev", comrak: "https://crates.io/crates/comrak"},
       files: ~w[lib priv mix.exs README.md LICENSE.md]
     ]
   end

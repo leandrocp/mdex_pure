@@ -96,13 +96,17 @@ defmodule MDExPure.PropertyTest do
                      "> [!NOTE]\n> - a\n>\n> b"
                    ] ++
                    ["# h {#a .b c=d}", "# h {#a}{.b}", "h {.x}\n===", "# h{#no}", "# {#only}", "# a {#fn-a} #", "# b {#a} ", "## c {.k}\t{#a"] ++
-                   ["```rs {#c .d k=\"v w\"}", "~~~ {.x lang=q data-sourcepos=1}", "``` rs x {#c}", "```{#c}", "```"]
+                   ["```rs {#c .d k=\"v w\"}", "~~~ {.x lang=q data-sourcepos=1}", "``` rs x {#c}", "```{#c}", "```"] ++
+                   ["<.a>", "</.a>", "<.a b={c}>", "<A.B x=\"y\"/>", "<%= @a %>", "<% a", "%>", "<%!-- m", "--%>", "{@a}", "{a", "b}"] ++
+                   ["<code>{x}", "</code>", "`{c}` {d}", "<pre><code>", "<textarea>{t}", "<script>{s}</script>", "<title x=><code>{q}"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
   # For `parse: [smart: true]`.
   # For the extensions.
   @inline_pieces ~w(* * * _ _ ** __ *** [ [ ] ] \( \) ! ![ ` ` `` ``` \\ \\ < > & " ' : / ; # - = ? @ . a b c foo é £ „ ¡ € 　) ++
+                   ["{@a}", "{\"}\"}", "<.a>", "</.a>", "<A.b c={d} />", "<%= e %>", "<%", "%>", "<code>", "</code>", "<CODE x='{'>"] ++
+                   ["&lbrace;", "&amp;rbrace;", "<title x=>", "<svg>", "<select>", "<script>", "</script>"] ++
                    [" ", " ", " ", "\n", "\n", "  \n", "\\\n", " \n ", "\r\n", "  \r\n", "\\\r\n", "\n\t", "\n> ", "\u00A0", "\0", "&amp;"] ++
                    ["&#35;", "&#x22;", "&copy", "&nbsp;", "&ThisIsNotDefined;", "http://x.y", "<http://x.y>", "<a@b.c>", "<!--", "-->", "<!-->"] ++
                    ["<!--->", "<![CDATA[", "]]>", "<?", "?>", "<!X ", "<a href=\"x\">", "<a b='c'", "</a>", "<b>", "[foo]", "[bar]", "[Foo]"] ++
@@ -185,7 +189,7 @@ defmodule MDExPure.PropertyTest do
 
   # The extensions that are ported, each on in one document out of two.
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
-                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes]
+                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -306,6 +310,106 @@ defmodule MDExPure.PropertyTest do
           ) do
       preface = if preface == "", do: "", else: preface <> indent
       assert_same_as_reference(IO.iodata_to_binary([container, preface, header, header_ending, indent, delimiter, "\n", lines]), options)
+    end
+  end
+
+  @heex_names [".a", ".a", ".button", "A", "A", "A.B", "A.b", "Mod.Sub.fun", ".a-b", ".é", "A.", ".A", "a", "div", ":slot", ".a.b", "Aé"]
+  @heex_attributes ["", "", "", " x", " x=\"y\"", " x='>'", " x={@y}", " x={%{a: \"}\"}}", " x=\"\\\"\"", " y='it''s'", "\n  for={@f}", " {@rest}"] ++
+                     [" x=\"/>\"", " -", " %"]
+  @heex_expressions ["{@a}", "{a}", "{", "}", "{{a}}", "{\"}\"}", "{'}'}", "{a\nb}", "{\"\\\"}\"}", "{ %{a: 1} }", "{a > b}", "{-}", "{%}"]
+  @heex_directives ["<%= @a %>", "<% a %>", "<%", "%>", "<%# c %>", "<%#", "<%!-- m --%>", "<%!--", "--%>", "<%!", "<%!-", "<%= \"%>\" %>"] ++
+                     ["<%= if a do %>", "<% end %>", "<%=\n a\n%>", "<%-", "<%%", "<%>", "<%# a\nb %>", "<%!-- a\n\nb --%>", "-%>", "--", "-"]
+  @heex_text ["text", "a", " ", " ", "*e*", "`c {x}`", "[l](/u)", "<b>", "<a@b.c>", "<http://x.y>", "\\{", "\\<", "&lt;", "é", "\"", "'", ">", "<"] ++
+               ["<<", "\\", "|", "www.a.b", "![i](/s)", "<code>", "</code>", "<pre>{p}</pre>", "&amp;lbrace;"]
+  @heex_line_starts ["", "", "", "", "  ", "\t", " \t", "    ", "> ", "- ", "  - ", "# ", "1. ", "\uFEFF"]
+  @heex_line_endings ["\n", "\n", "\n", "\n\n", "\r\n", " \n", "  \n", "\\\n"]
+  @heex_other_lines [
+                      "\n",
+                      "text\n",
+                      "  indented\n",
+                      "\ttab\n",
+                      "| a | {b} |\n| - | - |\n| <.c> | <%= d %> |\n",
+                      "```\n{x}\n```\n",
+                      "- item\n",
+                      "> quote\n"
+                    ] ++
+                      ["===\n", "---\n", "<div>\n", "[r]: /u\n"]
+
+  property "HEEx templates" do
+    opening =
+      gen all(
+            name <- member_of(@heex_names),
+            attributes <- list_of(member_of(@heex_attributes), length: 2),
+            ending <- member_of([">", ">", ">", "/>", " />", "", "\n>"])
+          ) do
+        IO.iodata_to_binary(["<", name, attributes, ending])
+      end
+
+    closing = gen(all(name <- member_of(@heex_names), ending <- member_of([">", ">", ">", "", " >"]), do: "</" <> name <> ending))
+    piece = one_of([opening, closing, member_of(@heex_expressions), member_of(@heex_directives), member_of(@heex_text)])
+
+    line =
+      gen all(
+            start <- member_of(@heex_line_starts),
+            pieces <- list_of(piece, min_length: 1, max_length: 5),
+            separator <- member_of(["", "", " "]),
+            ending <- member_of(@heex_line_endings)
+          ) do
+        start <> Enum.join(pieces, separator) <> ending
+      end
+
+    check all(
+            lines <- list_of(frequency([{4, line}, {1, member_of(@heex_other_lines)}]), min_length: 1, max_length: 7),
+            options <- options(),
+            phoenix_heex <- frequency([{9, constant(true)}, {1, constant(false)}]),
+            max_runs: 1_000
+          ) do
+      assert_same_as_reference(Enum.join(lines), put_in(options, [:extension, :phoenix_heex], phoenix_heex))
+    end
+  end
+
+  @html_names ~w(code CODE Code pre b a div span li br img input select textarea title plaintext script style iframe xmp noembed noframes) ++
+                ~w(noscript svg math desc foreignObject mi mo annotation-xml font p template frameset keygen option code7 x-y table)
+  @html_attributes ["", "", "", " x", " x=", " x=>", " x=1", " x='a>{b}'", " x=\"{q}\"", " color=red", " SIZE", " encoding=text/html", " encoding"] ++
+                     [" encoding='application/xhtml+xml'", "/", " /", " x/", " =", " a b", " a = b", " a='", " x=y/"]
+  @html_text ["{a}", "}", "{", " ", "t", "&amp;lbrace;", "&amp;rbrace;", "&lbrace;", "\n", "-", "--", "!", ">", "<", "</", "<!", "<?", "]]>", "]"] ++
+               ["\"", "'", "=", "/", "<!--", "-->", "--!>", "<!-->", "<!--->", "<![CDATA[", "<!DOCTYPE html>", "<!doctype", "<?php", "</>", "</ x>"] ++
+               ["<script", "</script", "<!--<script>", "</script >", "</script/>", "</SCRIPT>", "</title>", "</textarea>", "</style>", "</tit"] ++
+               [
+                 "</code>",
+                 "</code",
+                 "<code>",
+                 "<code",
+                 "<code >",
+                 "<code/>",
+                 "<svg><desc>",
+                 "<math><mi>",
+                 "<xmp x=>",
+                 "<script x=>",
+                 "<plaintext x=>"
+               ]
+
+  property "braces of code elements in raw HTML under phoenix_heex" do
+    start_tag =
+      gen all(name <- member_of(@html_names), attributes <- member_of(@html_attributes), ending <- member_of([">", ">", ">", "", " "])) do
+        "<" <> name <> attributes <> ending
+      end
+
+    end_tag =
+      gen all(name <- member_of(@html_names), attributes <- member_of(["", "", " ", " x", "/"]), ending <- member_of([">", ">", ">", ""])) do
+        "</" <> name <> attributes <> ending
+      end
+
+    check all(
+            pieces <- list_of(frequency([{3, start_tag}, {2, end_tag}, {4, member_of(@html_text)}]), min_length: 1, max_length: 24),
+            phoenix_heex <- frequency([{9, constant(true)}, {1, constant(false)}]),
+            max_runs: 2_000
+          ) do
+      html = Enum.join(pieces)
+      options = [extension: [phoenix_heex: phoenix_heex]]
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: [%MDExNative.Comrak.Raw{literal: html}]}, options)
+
+      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, options)} == {html, reference}
     end
   end
 

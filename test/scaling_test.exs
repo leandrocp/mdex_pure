@@ -63,6 +63,22 @@ defmodule MDExPure.ScalingTest do
     :attribute_unclosed_quotes,
     :attribute_code_spans,
     :attribute_fence_lines,
+    :heex_open_braces,
+    :heex_unclosed_expressions,
+    :heex_unclosed_directives,
+    :heex_unclosed_comments,
+    :heex_tag_openers,
+    :heex_tag_quotes,
+    :heex_nested_tags,
+    :heex_tag_lines,
+    :heex_blocks,
+    :heex_inlines,
+    :heex_code_braces,
+    :heex_code_unclosed_tags,
+    :heex_code_unmatched_end_tags,
+    :heex_code_script,
+    :heex_code_declarations,
+    :heex_code_raw_text_end_tags,
     :long_line_in_characters,
     :table_rows,
     :table_columns,
@@ -102,6 +118,7 @@ defmodule MDExPure.ScalingTest do
   @footnote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "footnote_"))
   @heading_id_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heading_ids_"))
   @attribute_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "attribute_"))
+  @heex_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heex_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -150,6 +167,7 @@ defmodule MDExPure.ScalingTest do
     ]
   end
 
+  defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
   defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
@@ -168,6 +186,22 @@ defmodule MDExPure.ScalingTest do
   defp input(:attribute_unclosed_quotes, n), do: String.duplicate("`c`{a=\" ", n) <> "\n"
   defp input(:attribute_code_spans, n), do: String.duplicate("`c`{#i .k a=b} [l](/u){.m} ", n) <> "\n"
   defp input(:attribute_fence_lines, n), do: String.duplicate("``` rs {#c .d}\nx\n```\n", n)
+  defp input(:heex_open_braces, n), do: String.duplicate("{", n) <> "\n"
+  defp input(:heex_unclosed_expressions, n), do: String.duplicate("a {b \"c ", n) <> "\n"
+  defp input(:heex_unclosed_directives, n), do: String.duplicate("a <% b ", n) <> "\n"
+  defp input(:heex_unclosed_comments, n), do: "a " <> String.duplicate("<%!-- -", n) <> "\n"
+  defp input(:heex_tag_openers, n), do: String.duplicate("a <.b c ", n) <> "\n"
+  defp input(:heex_tag_quotes, n), do: String.duplicate("a <.b c=\" d={ ", n) <> "\n"
+  defp input(:heex_nested_tags, n), do: String.duplicate("<.a>\n", n) <> String.duplicate("</.a>\n", n)
+  defp input(:heex_tag_lines, n), do: "<.a>\n" <> String.duplicate("<.b> </.a\n", n)
+  defp input(:heex_blocks, n), do: String.duplicate("<.a b={c}>\n\n</.a>\n\n<%= d %>\n\n{e}\n\n", n)
+  defp input(:heex_inlines, n), do: String.duplicate("a {b} <.c d={e}>f</.c> <%= g %> ", n) <> "\n"
+  defp input(:heex_code_braces, n), do: String.duplicate("`{a}` <code>{b}</code> {c} ", n) <> "\n"
+  defp input(:heex_code_unclosed_tags, n), do: String.duplicate("<a><code>{", n) <> "\n"
+  defp input(:heex_code_unmatched_end_tags, n), do: "<code>" <> String.duplicate("<a>", n) <> String.duplicate("</b>{", n) <> "\n"
+  defp input(:heex_code_script, n), do: "<code><script>" <> String.duplicate("<!--<script>{</script>-->", n) <> "\n"
+  defp input(:heex_code_declarations, n), do: "<code>" <> String.duplicate("<!-{</<?", n) <> "\n"
+  defp input(:heex_code_raw_text_end_tags, n), do: "<code><title>" <> String.duplicate("{</titl</", n) <> "\n"
   defp input(:shortcode_colons, n), do: String.duplicate(":", n) <> "\n"
   defp input(:shortcode_unclosed_names, n), do: String.duplicate(":a", n) <> "\n"
   defp input(:shortcode_unknown_names, n), do: String.duplicate(":" <> String.duplicate("a", 50) <> ": ", n) <> "\n"

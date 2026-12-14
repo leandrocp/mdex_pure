@@ -16,6 +16,7 @@ defmodule MDExPure.Parser.Blocks do
   alias MDExPure.Parser.Attributes
   alias MDExPure.Parser.Footnotes
   alias MDExPure.Parser.Inlines
+  alias MDExPure.Parser.PhoenixHeex
   alias MDExPure.Parser.Table
   alias MDExPure.Scanners
   alias MDExPure.Strings
@@ -52,6 +53,8 @@ defmodule MDExPure.Parser.Blocks do
       curline_len: 0,
       curline_end_col: 0,
       marker_run: nil,
+      phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
+      heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
       refmap: Inlines.new_refmap(max(size, @max_ref_size_floor)),
@@ -300,7 +303,7 @@ defmodule MDExPure.Parser.Blocks do
   defp open_new_blocks(p, all_matched, maybe_lazy) do
     container = container(p)
 
-    if container.type in [:code_block, :html_block] do
+    if container.type in [:code_block, :html_block, :heex_block] do
       p
     else
       p = find_first_nonspace(p)
@@ -322,7 +325,8 @@ defmodule MDExPure.Parser.Blocks do
       else
         p = marker_run(p)
 
-        handle_alert(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_code_fence(p) || handle_html_block(p, container) ||
+        handle_alert(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_code_fence(p) || handle_heex(p, container) ||
+          handle_html_block(p, container) ||
           handle_setext_heading(p, container)
       end
 
@@ -433,6 +437,39 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  defp handle_heex(%{phoenix_heex: false}, _container), do: nil
+
+  defp handle_heex(%{line: line, first_nonspace: first_nonspace} = p, container) do
+    rest = rest(line, first_nonspace)
+    after_blank = blank_until?(line, 0, first_nonspace)
+
+    in_paragraph = container.type == :paragraph
+
+    node =
+      cond do
+        after_blank and match?("<%" <> _, rest) and not (in_paragraph and PhoenixHeex.directive_end?(rest)) ->
+          case rest do
+            "<%!-" <> _ -> "multiline_comment"
+            "<%#" <> _ -> "comment"
+            _ -> "directive"
+          end
+
+        after_blank and match?("{" <> _, rest) and not (in_paragraph and PhoenixHeex.expression_end?(rest)) ->
+          "expression"
+
+        name_len = PhoenixHeex.opens_tag_block(rest) ->
+          binary_part(rest, 1, name_len)
+
+        true ->
+          nil
+      end
+
+    if node, do: add_child(%{p | heex_block_depth: 0}, :heex_block, first_nonspace + 1, %{node: node, literal: ""})
+  end
+
+  defp blank_until?(_line, pos, stop) when pos >= stop, do: true
+  defp blank_until?(line, pos, stop), do: :binary.at(line, pos) in [?\s, ?\t, ?\r, ?\n] and blank_until?(line, pos + 1, stop)
+
   defp handle_html_block(p, container) do
     line = rest(p.line, p.first_nonspace)
 
@@ -453,7 +490,10 @@ defmodule MDExPure.Parser.Blocks do
         heading = Map.merge(paragraph, %{type: :heading, level: setext_level(setext), setext: true, closed: false})
         advance_offset(%{p | stack: [heading | below]}, p.curline_end_col - p.offset, false)
       else
-        %{p | stack: [paragraph | below]}
+        {defs, paragraph} = Map.pop(paragraph, :link_ref_defs, [])
+        [parent | ancestors] = below
+        parent = if defs == [], do: parent, else: anchor_link_ref_defs(parent, defs)
+        %{p | stack: [paragraph, parent | ancestors]}
       end
     end
   end
@@ -787,7 +827,7 @@ defmodule MDExPure.Parser.Blocks do
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
 
-  defp accepts_lines?(type), do: type in [:paragraph, :heading, :code_block]
+  defp accepts_lines?(type), do: type in [:paragraph, :heading, :code_block, :heex_block]
 
   defp close_unmatched_blocks(%{unmatched: 0} = p), do: p
   defp close_unmatched_blocks(p), do: p |> close_top() |> close_unmatched_blocks()
@@ -883,6 +923,12 @@ defmodule MDExPure.Parser.Blocks do
     if ends?, do: close_top(p), else: p
   end
 
+  defp add_text(%{stack: [%{type: :heex_block, node: node} | _]} = p) do
+    {ends?, depth} = PhoenixHeex.ends_block(node, rest(p.line, p.first_nonspace), p.heex_block_depth)
+    p = add_line(%{p | heex_block_depth: depth}, p.line)
+    if ends?, do: close_top(p), else: p
+  end
+
   defp add_text(%{blank: true} = p), do: p
 
   defp add_text(%{stack: [%{type: :heading, setext: false} = heading | below]} = p) do
@@ -891,6 +937,11 @@ defmodule MDExPure.Parser.Blocks do
 
     # `###     ###` chops to `###`, which is shorter than first_nonspace: no text to add.
     if p.first_nonspace <= byte_size(line), do: p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(line), else: p
+  end
+
+  defp add_text(%{stack: [%{type: :paragraph, heex_unclosed: true} | _]} = p) do
+    p = if p.partially_consumed_tab, do: advance_offset(p, 1, false), else: p
+    add_line(p, p.line)
   end
 
   defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:paragraph, :heading] do
@@ -903,7 +954,11 @@ defmodule MDExPure.Parser.Blocks do
 
   defp add_line(%{stack: [block | below]} = p, line) do
     # Keep the end column of the line as written, before a tab is expanded.
-    block = if not p.blank and block.type in [:code_block, :html_block], do: %{block | end: {p.line_number, p.curline_end_col}}, else: block
+    block =
+      if not p.blank and block.type in [:code_block, :html_block, :heex_block], do: %{block | end: {p.line_number, p.curline_end_col}}, else: block
+
+    block =
+      if p.phoenix_heex and block.type == :paragraph, do: Map.put(block, :heex_unclosed, heex_unclosed?(block, rest(line, p.offset))), else: block
 
     {block, p} =
       if p.partially_consumed_tab do
@@ -923,6 +978,17 @@ defmodule MDExPure.Parser.Blocks do
       end
 
     %{p | stack: [block | below]}
+  end
+
+  defp heex_unclosed?(paragraph, added) do
+    case :binary.matches(added, "<%") do
+      [] ->
+        Map.get(paragraph, :heex_unclosed, false) and :binary.match(added, "%>") == :nomatch
+
+      opens ->
+        {open, 2} = List.last(opens)
+        :binary.match(added, "%>", scope: {open + 2, byte_size(added) - open - 2}) == :nomatch
+    end
   end
 
   defp line_text(text) do
@@ -1115,8 +1181,8 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  defp finalize(p, %{type: :html_block} = html_block, last_content_end) do
-    {%{html_block | end: last_content_end, literal: content(html_block)}, p}
+  defp finalize(p, %{type: type} = block, last_content_end) when type in [:html_block, :heex_block] do
+    {%{block | end: last_content_end, literal: content(block)}, p}
   end
 
   defp finalize(p, %{type: :list} = list, _last_content_end) do
@@ -1388,6 +1454,10 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :front_matter} = block, refmap, _context) do
     {%MDExPure.FrontMatter{literal: block.literal, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :heex_block} = block, refmap, _context) do
+    {%MDExPure.HeexBlock{node: block.node, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :html_block} = block, refmap, _context) do

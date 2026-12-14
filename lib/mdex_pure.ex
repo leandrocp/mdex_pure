@@ -9,10 +9,11 @@ defmodule MDExPure do
   Ported so far: CommonMark, with the parse and render options that apply to it,
   the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`),
   the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
-  the extensions `alerts` and `shortcodes`, and the four attribute options, as `parse_document/2`,
+  the extensions `alerts`, `shortcodes` and `phoenix_heex`, and the four attribute options, as `parse_document/2`,
   `markdown_to_html/2` and `document_to_html/2`. The README lists the options
   that are read; the others, which includes the other extensions, are ignored.
-  The remaining functions report `MDExPure.NotImplementedError`.
+  `anchorize/1` and `dangerous_url?/1` work; the remaining functions report
+  `MDExPure.NotImplementedError`.
   """
 
   alias MDExPure.Html
@@ -59,7 +60,7 @@ defmodule MDExPure do
   def anchorize(text) when is_binary(text), do: MDExPure.Anchorizer.new() |> MDExPure.Anchorizer.anchorize(text) |> elem(0)
 
   @spec dangerous_url?(String.t()) :: boolean()
-  def dangerous_url?(url) when is_binary(url), do: raise(NotImplementedError, function: {:dangerous_url?, 1})
+  def dangerous_url?(url) when is_binary(url), do: Html.dangerous_url(url)
 
   @spec safe_html(html(), keyword()) :: html()
   def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, function: {:safe_html, 2})

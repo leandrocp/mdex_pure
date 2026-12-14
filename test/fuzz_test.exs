@@ -9,7 +9,7 @@ defmodule MDExPure.FuzzTest do
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes]
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
-                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes]
+                [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -40,7 +40,9 @@ defmodule MDExPure.FuzzTest do
          {"# :tada: a :+1::-1: ![:rocket:](/u) *:x:* :smile:http://a.b:100: :nope: ::\n\n| :e-mail: |\n|-|\n| www.a.b:t-rex: |\n", @all, nil, nil,
           ""},
          {"# h {#a .b k=v}\n\n`c`{#i\n.j} [l](/u){target=_blank title=x}{.z} ![i](/s 't'){k=\"q \\\" r\" e=&amp;}\n\n```rs {#f lang=q}\nx\n```\n\n## a {k={ x\n",
-          @all, nil, nil, ""}
+          @all, nil, nil, ""},
+         {"<.a b={c} d=\"e\">\n\n*x* {@y} <%= z %> `{c}` <code>{d}</code>\n\n</.a>\n\n<%!-- m\n\n--%>\n\n{a\n\nb}\n\n<% if q do\n    r %>\n", @all,
+          nil, nil, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

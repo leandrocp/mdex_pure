@@ -29,9 +29,26 @@ defmodule MDExPure.Parser.Inlines do
   import Bitwise, only: [>>>: 2]
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
-  alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strikethrough, Strings, Strong}
+  alias MDExPure.{
+    Code,
+    Emph,
+    Entity,
+    Escaped,
+    HeexInline,
+    HtmlInline,
+    Image,
+    LineBreak,
+    Link,
+    Scanners,
+    SoftBreak,
+    Sourcepos,
+    Strikethrough,
+    Strings,
+    Strong
+  }
+
   alias MDExPure.{ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Attributes, Autolink, Shortcodes, Spx, Table}
+  alias MDExPure.Parser.{Attributes, Autolink, PhoenixHeex, Shortcodes, Spx, Table}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -62,6 +79,8 @@ defmodule MDExPure.Parser.Inlines do
     strikethrough: false,
     autolink: false,
     shortcodes: false,
+    phoenix_heex: false,
+    heex_marks: nil,
     inline_code_attributes: false,
     link_attributes: false,
     rejected_attribute_openers: MapSet.new(),
@@ -116,16 +135,19 @@ defmodule MDExPure.Parser.Inlines do
     strikethrough = Map.get(extension, :strikethrough, false)
     autolink = Map.get(extension, :autolink, false)
     shortcodes = Map.get(extension, :shortcodes, false)
+    phoenix_heex = Map.get(extension, :phoenix_heex, false)
 
     special =
       ~c"\n_*\"`\\&<[]!" ++
         if(smart, do: ~c"'.->", else: []) ++
         if(strikethrough, do: ~c"~", else: []) ++
-        if(shortcodes, do: ~c":", else: [])
+        if(shortcodes, do: ~c":", else: []) ++
+        if(phoenix_heex, do: ~c"{", else: [])
 
     %{
       special: :binary.compile_pattern(for(byte <- special, do: <<byte>>) ++ if(autolink, do: ["www.", "://"], else: [])),
       shortcodes: shortcodes,
+      phoenix_heex: phoenix_heex,
       inline_code_attributes: Map.get(extension, :inline_code_attributes, false),
       link_attributes: Map.get(extension, :link_attributes, false),
       smart: smart,
@@ -166,6 +188,7 @@ defmodule MDExPure.Parser.Inlines do
       strikethrough: options.strikethrough,
       autolink: options.autolink,
       shortcodes: options.shortcodes,
+      phoenix_heex: options.phoenix_heex,
       inline_code_attributes: options.inline_code_attributes,
       link_attributes: options.link_attributes,
       relaxed_autolinks: options.relaxed_autolinks,
@@ -207,6 +230,7 @@ defmodule MDExPure.Parser.Inlines do
         byte when byte == ?* or byte == ?_ -> handle_delim(subject, pos, tokens, byte)
         byte when smart and (byte == ?" or byte == ?') -> handle_quote(subject, pos, tokens, byte)
         ?~ when subject.strikethrough -> handle_delim(subject, pos, tokens, ?~)
+        ?{ when subject.phoenix_heex -> handle_heex_inline(subject, pos, tokens, &handle_byte/3)
         ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "", &handle_shortcodes_colon/3)
         ?: when subject.shortcodes -> handle_shortcodes_colon(subject, pos, tokens)
         ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/4, "http://", &handle_byte/3)
@@ -368,7 +392,12 @@ defmodule MDExPure.Parser.Inlines do
     {subject, startpos + 2, [{:text, sourcepos(subject, startpos, startpos + 1), "\u00AB"} | tokens]}
   end
 
-  defp handle_pointy_brace(%{input: input, len: len} = subject, startpos, tokens) do
+  defp handle_pointy_brace(%{phoenix_heex: true} = subject, startpos, tokens),
+    do: handle_heex_inline(subject, startpos, tokens, &handle_html_or_autolink/3)
+
+  defp handle_pointy_brace(subject, startpos, tokens), do: handle_html_or_autolink(subject, startpos, tokens)
+
+  defp handle_html_or_autolink(%{input: input, len: len} = subject, startpos, tokens) do
     pos = startpos + 1
     rest = binary_part(input, pos, len - pos)
 
@@ -390,6 +419,18 @@ defmodule MDExPure.Parser.Inlines do
             {subject, html} = adjust_node_newlines(subject, html, endpos, matchlen, 1)
             {subject, endpos, [{:node, html} | tokens]}
         end
+    end
+  end
+
+  defp handle_heex_inline(%{input: input} = subject, startpos, tokens, otherwise) do
+    case PhoenixHeex.inline_end(input, startpos, subject.heex_marks) do
+      {nil, marks} ->
+        otherwise.(%{subject | heex_marks: marks}, startpos, tokens)
+
+      {endpos, marks} ->
+        heex = %HeexInline{literal: binary_part(input, startpos, endpos - startpos), sourcepos: sourcepos(subject, startpos, endpos - 1)}
+        {subject, heex} = adjust_node_newlines(%{subject | heex_marks: marks}, heex, endpos, endpos - startpos, 0)
+        {subject, endpos, [{:node, heex} | tokens]}
     end
   end
 

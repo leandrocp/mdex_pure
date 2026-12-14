@@ -510,6 +510,26 @@ defmodule MDExPure.Scanners do
 
   def table_row_end(s), do: matched(scan_table_row_end(s))
 
+  phoenix_name_char = ascii_char(for byte <- ~c"-<>{}!\"'/= \t\r\n\v\f.", do: {:not, byte})
+  phoenix_function_component = ascii_char([?.]) |> ascii_char([?a..?z]) |> repeat(phoenix_name_char)
+
+  phoenix_module_component =
+    ascii_char([?A..?Z])
+    |> repeat(phoenix_name_char)
+    |> repeat(ascii_char([?.]) |> ascii_char([?A..?Z]) |> repeat(phoenix_name_char))
+    |> optional(ascii_char([?.]) |> ascii_char([?a..?z]) |> repeat(phoenix_name_char))
+
+  phoenix_block_tag = choice([phoenix_function_component, phoenix_module_component])
+
+  defparsecp(:scan_phoenix_opening_tag, ignore(ascii_char([?<]) |> concat(phoenix_block_tag)))
+  defparsecp(:scan_phoenix_block_closing_tag, ignore(string("</") |> concat(phoenix_block_tag) |> ascii_char([?>])))
+
+  @spec phoenix_opening_tag(binary()) :: pos_integer() | nil
+  def phoenix_opening_tag(s), do: with(matched when matched != nil <- matched(scan_phoenix_opening_tag(s)), do: matched - 1)
+
+  @spec phoenix_block_closing_tag(binary()) :: pos_integer() | nil
+  def phoenix_block_closing_tag(s), do: with(matched when matched != nil <- matched(scan_phoenix_block_closing_tag(s)), do: matched - 3)
+
   defparsecp(
     :scan_alert_type,
     choice(for type <- [:note, :tip, :important, :warning, :caution], do: replace(istring.("[!#{type}]"), type))

@@ -6,6 +6,7 @@ defmodule MDExPure.Html do
   # what comrak's `cr` reads before it starts a block on a new line.
 
   alias MDExPure.Anchorizer
+  alias MDExPure.CodeBraces
   alias MDExPure.Scanners
   alias MDExPure.Strings
 
@@ -40,7 +41,9 @@ defmodule MDExPure.Html do
 
     anchorizer = if context.header_id_prefix, do: reserve_written_ids(nodes, context)
     {html, _lf, _state} = nodes |> render_nodes({[], true, {0, 0, anchorizer}}, context, false, nil) |> finish(context)
-    IO.iodata_to_binary(html)
+    html = IO.iodata_to_binary(html)
+    html = if Map.get(options.extension, :phoenix_heex, false), do: CodeBraces.escape(html), else: html
+    CodeBraces.unescape_entities(html)
   end
 
   # `tight` says whether a paragraph among `nodes` is written without its tags,
@@ -254,6 +257,12 @@ defmodule MDExPure.Html do
     do: if(filtered_tag?(tag), do: write(out, "&lt;" <> tag), else: write(out, literal))
 
   defp format_node(%MDExPure.HtmlInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
+  defp format_node(%MDExPure.HeexInline{literal: literal}, out, _context, _env), do: write(out, literal)
+  defp format_node(%MDExPure.Raw{literal: literal}, out, _context, _env), do: write(out, literal)
+
+  defp format_node(%MDExPure.HeexBlock{literal: literal}, out, context, env) do
+    out |> cr_beside(env.previous, context, env) |> write(literal) |> cr_beside(env.next, context, env)
+  end
 
   defp format_node(%MDExPure.SoftBreak{} = node, out, %{hardbreaks: true} = context, _env) do
     out |> write("<br") |> render_sourcepos(node, context) |> write(" />") |> lf(context)

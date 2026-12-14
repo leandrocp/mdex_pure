@@ -107,6 +107,23 @@ defmodule MDExPure.PropertyTest do
                    ["[]", "[foo][bar]", "(/u)", "(/u \"t\")", "(</u v> 't')", "(/u (t))", "](", "](<", "\\]", "\\[", "\\*", "\\\"", "\\(", "\\)"] ++
                    ["[ẞ]", "[ss]", "]: /u\n", "[x]: <y> 'z'\n"] ++
                    ["\"", "'", "'", "--", "---", "..", "...", "<<", ">>", "\\'", "\\-"] ++
+                   [
+                     ":+1:",
+                     ":rocket:",
+                     ":tada:",
+                     ":-1:",
+                     ":e-mail:",
+                     ":t-rex:",
+                     ":TADA:",
+                     ":tada",
+                     "tada:",
+                     "::",
+                     ":x:",
+                     ":smile:http://x.y",
+                     "http://x.y:100:",
+                     ":100",
+                     "+1:"
+                   ] ++
                    ["~", "~", "~~", "~~", "~~~", "\\~"] ++
                    ["\v", "\f", " \v", "\f ", "\v\n", "\n\f", "(\v/u)", "(/u\f't')", "<a\vb='c'>", "[\vfoo\f]"] ++
                    ["www.", "www.a.b", "http", "ftp", "://", "//", "x.y", "a@b.cc", "x@y.zz", "@", "@", ".", "mailto:", "xmpp:", "+", "{", "}", ","] ++
@@ -155,7 +172,7 @@ defmodule MDExPure.PropertyTest do
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++

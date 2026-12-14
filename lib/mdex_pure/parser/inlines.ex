@@ -30,8 +30,8 @@ defmodule MDExPure.Parser.Inlines do
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
   alias MDExPure.{Code, Emph, Entity, Escaped, HtmlInline, Image, LineBreak, Link, Scanners, SoftBreak, Sourcepos, Strikethrough, Strings, Strong}
-  alias MDExPure.{Text, Unicode}
-  alias MDExPure.Parser.{Autolink, Spx, Table}
+  alias MDExPure.{ShortCode, Text, Unicode}
+  alias MDExPure.Parser.{Autolink, Shortcodes, Spx, Table}
 
   @maxbackticks 80
   @max_link_label_length 1000
@@ -61,6 +61,7 @@ defmodule MDExPure.Parser.Inlines do
     ignore_empty_links: false,
     strikethrough: false,
     autolink: false,
+    shortcodes: false,
     relaxed_autolinks: false,
     autolink_state: nil,
     post: false,
@@ -111,14 +112,17 @@ defmodule MDExPure.Parser.Inlines do
     smart = Map.get(parse, :smart, false)
     strikethrough = Map.get(extension, :strikethrough, false)
     autolink = Map.get(extension, :autolink, false)
+    shortcodes = Map.get(extension, :shortcodes, false)
 
     special =
       ~c"\n_*\"`\\&<[]!" ++
         if(smart, do: ~c"'.->", else: []) ++
-        if(strikethrough, do: ~c"~", else: [])
+        if(strikethrough, do: ~c"~", else: []) ++
+        if(shortcodes, do: ~c":", else: [])
 
     %{
       special: :binary.compile_pattern(for(byte <- special, do: <<byte>>) ++ if(autolink, do: ["www.", "://"], else: [])),
+      shortcodes: shortcodes,
       smart: smart,
       strikethrough: strikethrough,
       autolink: autolink,
@@ -156,6 +160,7 @@ defmodule MDExPure.Parser.Inlines do
       special: options.special,
       strikethrough: options.strikethrough,
       autolink: options.autolink,
+      shortcodes: options.shortcodes,
       relaxed_autolinks: options.relaxed_autolinks,
       autolink_state: Autolink.new(),
       footnotes: Map.get(options, :footnotes),
@@ -195,8 +200,9 @@ defmodule MDExPure.Parser.Inlines do
         byte when byte == ?* or byte == ?_ -> handle_delim(subject, pos, tokens, byte)
         byte when smart and (byte == ?" or byte == ?') -> handle_quote(subject, pos, tokens, byte)
         ?~ when subject.strikethrough -> handle_delim(subject, pos, tokens, ?~)
-        ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "")
-        ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/4, "http://")
+        ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "", &handle_shortcodes_colon/3)
+        ?: when subject.shortcodes -> handle_shortcodes_colon(subject, pos, tokens)
+        ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/4, "http://", &handle_byte/3)
         ?- when smart -> handle_hyphen(subject, pos, tokens)
         ?. when smart -> handle_period(subject, pos, tokens)
         ?> when smart -> handle_guillemet_close(subject, pos, tokens)
@@ -218,12 +224,13 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  defp handle_autolink(%{brackets: [_ | _], relaxed_autolinks: false} = subject, pos, tokens, _match, _prefix), do: handle_byte(subject, pos, tokens)
+  defp handle_autolink(%{brackets: [_ | _], relaxed_autolinks: false} = subject, pos, tokens, _match, _prefix, otherwise),
+    do: otherwise.(subject, pos, tokens)
 
-  defp handle_autolink(%{input: input, relaxed_autolinks: relaxed} = subject, pos, tokens, match, prefix) do
+  defp handle_autolink(%{input: input, relaxed_autolinks: relaxed} = subject, pos, tokens, match, prefix, otherwise) do
     case match.(input, pos, relaxed, subject.autolink_state) do
       {nil, state} ->
-        handle_byte(%{subject | autolink_state: state}, pos, tokens)
+        otherwise.(%{subject | autolink_state: state}, pos, tokens)
 
       {{rewind, link_end}, state} ->
         literal = binary_part(input, pos - rewind, rewind + link_end)
@@ -232,6 +239,20 @@ defmodule MDExPure.Parser.Inlines do
         {%{subject | autolink_state: state}, pos + link_end, [{:node, link} | rewind_text(tokens, rewind)]}
     end
   end
+
+  defp handle_shortcodes_colon(%{shortcodes: true, input: input} = subject, pos, tokens) do
+    len = Shortcodes.name_len(input, pos + 1)
+    code = binary_part(input, pos + 1, len)
+
+    with true <- pos + 1 + len < subject.len and :binary.at(input, pos + 1 + len) == ?:,
+         emoji when is_binary(emoji) <- Shortcodes.emoji(code) do
+      {subject, pos + len + 2, [{:node, %ShortCode{code: code, emoji: emoji, sourcepos: sourcepos(subject, pos, pos + len + 1)}} | tokens]}
+    else
+      _ -> handle_byte(subject, pos, tokens)
+    end
+  end
+
+  defp handle_shortcodes_colon(subject, pos, tokens), do: handle_byte(subject, pos, tokens)
 
   defp handle_byte(%{input: input} = subject, pos, tokens),
     do: {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), binary_part(input, pos, 1)} | tokens]}

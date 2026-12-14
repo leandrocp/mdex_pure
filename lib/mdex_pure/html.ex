@@ -236,6 +236,7 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.FrontMatter{}, out, _context, _env), do: out
 
   defp format_node(%MDExPure.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
+  defp format_node(%MDExPure.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
 
   defp format_node(%MDExPure.Code{literal: literal} = node, out, context, _env) do
     out |> write("<code") |> render_sourcepos(node, context) |> write(">") |> escape(literal) |> write("</code>")
@@ -353,6 +354,7 @@ defmodule MDExPure.Html do
     Enum.reduce(nodes, out, fn
       %module{literal: literal}, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline] -> escape(out, literal)
       %module{}, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] -> write(out, " ")
+      %MDExPure.ShortCode{emoji: emoji}, out -> escape(out, emoji)
       %{nodes: nodes}, out -> plain(nodes, out)
       _node, out -> out
     end)

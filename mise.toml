@@ -151,6 +151,27 @@ case_ignorable = write_ranges.("case_ignorable.txt", property_ranges.(properties
 IO.puts("priv/unicode: #{punctuation} punctuation and #{anchor} anchor ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}, #{length(lowercases)} lowercase mappings, #{cased} cased and #{case_ignorable} case-ignorable ranges of Unicode #{lowercase}")
 '''
 
+[tasks.vendor-emojis]
+description = "Write priv/emoji_shortcodes.tsv from the emojis crate"
+usage = '''
+arg "<version>" help="The version of the emojis crate in comrak's Cargo.lock, such as 0.9.0"
+'''
+run = '''
+#!/usr/bin/env elixir
+version = System.fetch_env!("usage_version")
+{crate, 0} = System.cmd("curl", ["--fail", "--silent", "--show-error", "--location", "https://crates.io/api/v1/crates/emojis/#{version}/download"])
+{:ok, [{_name, source}]} = :erl_tar.extract({:binary, crate}, [:compressed, :memory, files: [~c"emojis-#{version}/src/gen/mod.rs"]])
+
+rows =
+  for line <- String.split(source, "\n"),
+      [_line, emoji, shortcodes] <- [Regex.run(~r/^\s*Emoji \{ emoji: "([^"]+)", .* shortcodes: Some\(&\[([^\]]*)\]\) \},$/, line)],
+      [_quoted, shortcode] <- Regex.scan(~r/"([^"]+)"/, shortcodes),
+      do: {shortcode, emoji}
+
+File.write!("priv/emoji_shortcodes.tsv", for({shortcode, emoji} <- Enum.sort(rows), do: [shortcode, "\t", emoji, "\n"]))
+IO.puts("priv/emoji_shortcodes.tsv: #{length(rows)} shortcodes of emojis #{version}")
+'''
+
 [tasks.fuzz]
 description = "Fuzz test/fuzz_test.exs against mdex_native until an input fails"
 usage = '''

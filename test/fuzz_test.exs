@@ -8,7 +8,7 @@ defmodule MDExPure.FuzzTest do
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -35,7 +35,8 @@ defmodule MDExPure.FuzzTest do
          {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u\n", @none, nil, nil, nil},
          {"---\na: b\n[r]: /u\n---\n\n# h [r]\n\n---\n", @none, nil, "---", nil},
          {"# A b\n\n## a-b\n\na b\n===\n\n# ΑΣ [^a] `c`\n\n# fn-a\n\n#\n\n[^a]: n\n", @all, nil, nil, "fn-"},
-         {"> [!NOTE]\n> a\n\n>> [!tip] T &amp; \\*\n>> b\nlazy\n\n>\t[!Warning]\n- > [!caution]\n\n>>> [!important]\n", @all, nil, nil, nil}
+         {"> [!NOTE]\n> a\n\n>> [!tip] T &amp; \\*\n>> b\nlazy\n\n>\t[!Warning]\n- > [!caution]\n\n>>> [!important]\n", @all, nil, nil, nil},
+         {"# :tada: a :+1::-1: ![:rocket:](/u) *:x:* :smile:http://a.b:100: :nope: ::\n\n| :e-mail: |\n|-|\n| www.a.b:t-rex: |\n", @all, nil, nil, ""}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

@@ -51,6 +51,10 @@ defmodule MDExPure.ScalingTest do
     :alert_marker_run,
     :alert_lines,
     :alert_spaces_before_type,
+    :shortcode_colons,
+    :shortcode_unclosed_names,
+    :shortcode_unknown_names,
+    :shortcodes,
     :long_line_in_characters,
     :table_rows,
     :table_columns,
@@ -127,6 +131,9 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:alert_marker_run, :alert_lines, :alert_spaces_before_type],
     do: [extension: [alerts: true], render: [sourcepos: true]]
 
+  defp options(input) when input in [:shortcode_colons, :shortcode_unclosed_names, :shortcode_unknown_names, :shortcodes],
+    do: [extension: [shortcodes: true, autolink: true], render: [sourcepos: true]]
+
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
   defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
@@ -137,6 +144,10 @@ defmodule MDExPure.ScalingTest do
   defp input(:alert_marker_run, n), do: String.duplicate(">", n) <> " [!NOTE] t\n"
   defp input(:alert_lines, n), do: String.duplicate("> [!NOTE] t\n> a\n\n", n)
   defp input(:alert_spaces_before_type, n), do: String.duplicate(">" <> String.duplicate(" ", 50) <> "[!NOTE]\n", n)
+  defp input(:shortcode_colons, n), do: String.duplicate(":", n) <> "\n"
+  defp input(:shortcode_unclosed_names, n), do: String.duplicate(":a", n) <> "\n"
+  defp input(:shortcode_unknown_names, n), do: String.duplicate(":" <> String.duplicate("a", 50) <> ": ", n) <> "\n"
+  defp input(:shortcodes, n), do: String.duplicate(":tada::+1: ", n) <> "\n"
   defp input(:heading_ids_equal, n), do: String.duplicate("# a\n", n)
   defp input(:heading_ids_taken_suffixes, n), do: Enum.map_join(1..n, &"# a-#{&1}\n") <> String.duplicate("# a\n", n)
   defp input(:heading_ids_reserved_by_footnotes, n), do: Enum.map_join(1..n, &"[^a-#{&1}]: n\n") <> Enum.map_join(1..n, &"# a [^a-#{&1}]\n")

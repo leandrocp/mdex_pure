@@ -150,7 +150,18 @@ defmodule MDExPure.DifferentialTest do
     {"> [!note]x\n\n> [!note\n\n> [! note]\n\n> [!NOTE]]\n\n> ![!note]\n\n> [!info]\n\n> [!ΝΟΤΕ]\n\n> [!noteſ]\n", extension: [alerts: true]},
     {"> [!note]\n\n\n> a\n\n> [!tip]\n>\n> b\n\n- a\n\n  > [!note]\n\n- b\n", extension: [alerts: true]},
     {"> [!note]\r\n> a\r\n\r> [!tip] T\r> b", extension: [alerts: true], render: [sourcepos: true]},
-    {"> [!note]\n> a\n", []}
+    {"> [!note]\n> a\n", []},
+    {"a :tada: b:+1::-1:c ::tada:: :tada :tada:x: :TADA: :ta da: :: : :nope: :é:\n:rocket:\n",
+     extension: [shortcodes: true], render: [sourcepos: true]},
+    {"![:tada: <&> *:x:*](/u \":x:\") [:tada:](/:tada:) `:tada:` <a:tada:> \\:tada: :tada\\: &#58;tada: *:tada:* **a:tada:**\n",
+     extension: [shortcodes: true]},
+    {"# :tada: Party :x:\n\n# :tada:\n\n# :tada:\n", extension: [shortcodes: true, header_id_prefix: ""]},
+    {"http://a.b:tada: :tada:http://a.b x:tada:://a.b www.a.b:100: a@b.cc:x: :x:a@b.cc mailto:a@b.cc:x: [http://a.b:x:] [:x:http://a.b]\n",
+     extension: [shortcodes: true, autolink: true], render: [sourcepos: true]},
+    {"[a:tada:](/u) [http://a.b:tada:c](/u)\n", extension: [shortcodes: true, autolink: true], parse: [relaxed_autolinks: true]},
+    {"| :tada: | a\\|:x: |\n|-|-|\n| ~~:+1:~~ | \":x:\" -- :x:... |\n\n- [ ] :x:\n\n:x:[^a]\n\n[^a]: :x:\n",
+     extension: [shortcodes: true, table: true, strikethrough: true, tasklist: true, footnotes: true], parse: [smart: true], render: [sourcepos: true]},
+    {"a :tada: b ![:x:](/u)\n", []}
   ]
 
   test "documents and HTML of hand-written documents" do
@@ -196,6 +207,17 @@ defmodule MDExPure.DifferentialTest do
 
     assert html == reference_html
     assert length(String.split(html, "<a ")) == 100
+  end
+
+  test "every shortcode of priv/emoji_shortcodes.tsv" do
+    shortcodes = for line <- File.stream!("priv/emoji_shortcodes.tsv"), do: line |> String.split("\t") |> hd()
+    markdown = Enum.map_join(shortcodes, &"a :#{&1}: ![:#{&1}:](/u) :#{&1}x: :#{String.upcase(&1)}:\n\n")
+    options = [extension: [shortcodes: true], render: [sourcepos: true]]
+    {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+
+    assert length(shortcodes) > 1_900
+    assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, options)
+    assert MDExPure.parse_document(markdown, options) == {:ok, Fixtures.to_pure(reference_document)}
   end
 
   test "anchorize/1 returns the first id comrak gives a heading" do

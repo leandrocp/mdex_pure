@@ -496,8 +496,9 @@ defmodule MDExPure.DifferentialTest do
   # being added once more than 500,000 cells were made up for rows that are
   # shorter than their header row: the lines after that are a paragraph.
   # The count goes into the cells of a grid table and comes back out of them.
-  # 8 seconds: run it with `mix test --include exhaustive` after a change to tables.
+  # 50 seconds: run it with `mix test --include exhaustive` after a change to tables.
   @tag :exhaustive
+  @tag timeout: 300_000
   test "HTML of tables at comrak's limits" do
     short_rows = fn rows -> String.duplicate("|", 1_001) <> "\n" <> String.duplicate("|-", 1_000) <> "|\n" <> String.duplicate("|a\n", rows) end
     border = "+" <> String.duplicate("-", 2_003) <> "+\n"

@@ -88,3 +88,18 @@ File.write!(Path.join(dest, "case_folding.txt"), foldings)
 
 IO.puts("priv/unicode: #{length(ranges)} ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}")
 '''
+
+[tasks.fuzz]
+description = "Fuzz test/fuzz_test.exs against mdex_native until an input fails"
+usage = '''
+flag "--minutes <minutes>" help="Stop after this many minutes without a failure"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+if [ -n "${usage_minutes:-}" ]; then
+  args=(--max-time "$((usage_minutes * 60 * 1000))")
+fi
+exec mix fuzz "test/fuzz_test.exs:fuzz mdex_pure matches mdex_native" "${args[@]}"
+'''

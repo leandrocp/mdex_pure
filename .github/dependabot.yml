@@ -1,5 +1,3 @@
-# Bumps the actions in .github/workflows/ and regenerates their entries in
-# .github/workflows/actions.lock in the same pull request.
 version: 2
 updates:
   - package-ecosystem: github-actions

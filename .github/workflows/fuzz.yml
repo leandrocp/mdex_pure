@@ -1,11 +1,5 @@
 name: Fuzz
 
-# Fuzzes test/fuzz_test.exs every night: ex_fuzz mutates Markdown toward the parser
-# branches earlier inputs did not reach, and the run fails at the first document mdex_pure
-# renders or builds differently from mdex_native, or that takes longer than the test's timeout.
-# The failing input is uploaded as an artifact; copy its file to test/fixtures/fuzz/ and
-# `mix test` replays it until the bug is fixed.
-
 on:
   schedule:
     - cron: "0 7 * * *"
@@ -34,14 +28,12 @@ jobs:
       - name: Set up Elixir
         uses: erlef/setup-beam@v1.24.1
         with:
-          # ex_fuzz needs Elixir 1.16 and OTP 26.
           elixir-version: "1.19"
           otp-version: "28"
 
       - name: Install dependencies
         run: mix deps.get
 
-      # Inputs that reached new code in earlier runs, so each run continues from the last.
       - name: Restore corpus
         uses: actions/cache/restore@v6.1.0
         with:

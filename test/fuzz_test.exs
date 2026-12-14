@@ -1,15 +1,9 @@
 defmodule MDExPure.FuzzTest do
-  # Coverage-guided fuzzing: `mix fuzz test/fuzz_test.exs:"fuzz mdex_pure matches mdex_native"`
-  # mutates Markdown toward the branches of the parser that earlier inputs did not reach, and
-  # stops at the first document mdex_pure renders or builds differently from mdex_native, or
-  # that takes longer than the timeout. It saves that input to test/fixtures/fuzz/, which
-  # `mix test` replays with the seeds below.
   use ExUnit.Case, async: true
   use ExFuzz
 
   alias MDExPure.Test.Fixtures
 
-  # The options test/property_test.exs varies.
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption]

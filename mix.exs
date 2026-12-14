@@ -8,7 +8,7 @@ defmodule MDExPure.MixProject do
     [
       app: :mdex_pure,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.16",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       package: package(),
@@ -47,12 +47,8 @@ defmodule MDExPure.MixProject do
       {:nimble_parsec, "~> 1.0"},
       # The reference implementation every test compares against: comrak 1.4.0.
       {:mdex_native, "== 0.3.7", only: [:dev, :test]},
-      {:stream_data, "~> 1.0", only: :test}
-    ] ++ fuzz_deps()
-  end
-
-  # ex_fuzz needs Elixir 1.16, so on Elixir 1.15 test/fuzz_test.exs is skipped.
-  defp fuzz_deps do
-    if Version.match?(System.version(), ">= 1.16.0"), do: [{:ex_fuzz, "~> 0.2", only: :test}], else: []
+      {:stream_data, "~> 1.0", only: :test},
+      {:ex_fuzz, "~> 0.2", only: :test}
+    ]
   end
 end

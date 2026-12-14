@@ -4,7 +4,7 @@
 # it is removed from here, so this file only gets shorter.
 %{
   html: %{
-    "docs/extensions/alerts.md" => [22..27, 31, 35..37],
+    "docs/extensions/alerts.md" => [35],
     "docs/extensions/attributes.md" => [41..43],
     "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
@@ -13,7 +13,6 @@
     "docs/extensions/grid-table.md" => [1..2, 6, 8..9, 11..13, 15..32, 34, 36, 39, 41..50, 52..54],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/math.md" => [1..2, 7..10, 12..15, 19..23, 25..26, 31..33, 35, 37..42, 45..47, 49..52, 56..57, 60..65, 68, 70..72, 74],
-    "docs/extensions/multiline-block-quotes.md" => [1..6, 8..15, 17],
     "docs/extensions/ofm-block-ids.md" => [1..6],
     "docs/extensions/ofm-callouts.md" => [1..2, 4, 7, 9..25, 27, 30],
     "docs/extensions/ofm-comments.md" => [1..4, 6..10, 12..13, 16..20],
@@ -34,7 +33,7 @@
     "docs/options/header-id-prefix.md" => [21]
   },
   ast: %{
-    "docs/extensions/alerts.md" => [22..27, 31, 35..37],
+    "docs/extensions/alerts.md" => [35],
     "docs/extensions/attributes.md" => [41, 43],
     "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
@@ -43,7 +42,6 @@
     "docs/extensions/grid-table.md" => [1..2, 6, 8..9, 11..13, 15..32, 34, 36, 39, 41..50, 52..54],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/math.md" => [1..2, 7..10, 12..15, 19..23, 25..26, 31..33, 35, 37..42, 45..47, 49..52, 62..65, 68, 70..72, 74],
-    "docs/extensions/multiline-block-quotes.md" => [1..6, 8..15, 17],
     "docs/extensions/ofm-block-ids.md" => [1..6],
     "docs/extensions/ofm-callouts.md" => [1..2, 4, 7, 9..25, 27, 30],
     "docs/extensions/ofm-comments.md" => [1..4, 6..10, 12..13, 16..20],

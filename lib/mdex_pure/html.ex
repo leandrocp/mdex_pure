@@ -64,9 +64,9 @@ defmodule MDExPure.Html do
 
   defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
 
-  defp format_node(%MDExPure.BlockQuote{} = node, out, context, _env) do
+  defp format_node(%module{} = node, out, context, _env) when module in [MDExPure.BlockQuote, MDExPure.MultilineBlockQuote] do
     out = out |> cr(context) |> write("<blockquote") |> render_sourcepos(node, context) |> write(">") |> lf(context)
-    node.nodes |> render_nodes(out, context, false, MDExPure.BlockQuote) |> cr(context) |> write("</blockquote>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, module) |> cr(context) |> write("</blockquote>") |> lf(context)
   end
 
   defp format_node(%MDExPure.Alert{alert_type: alert_type, title: title} = node, out, context, _env) do

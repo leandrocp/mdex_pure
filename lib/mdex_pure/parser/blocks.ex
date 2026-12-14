@@ -56,6 +56,8 @@ defmodule MDExPure.Parser.Blocks do
       phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
       spoiler: Map.get(options.extension, :spoiler, false),
       greentext: Map.get(options.extension, :greentext, false),
+      alerts: Map.get(options.extension, :alerts, false),
+      multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
@@ -214,6 +216,8 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
+  defp continues(p, %{type: :multiline_block_quote} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
+  defp continues(p, %{type: :alert, multiline: true} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
   defp continues(p, %{type: type}, _rest) when type in [:block_quote, :alert], do: parse_block_quote_prefix(p)
   defp continues(%{indent: indent} = p, %{type: :footnote_definition}, _rest) when indent >= 4, do: {true, advance_offset(p, 4, true)}
   defp continues(p, %{type: :footnote_definition}, _rest), do: {p.blank, p}
@@ -257,6 +261,26 @@ defmodule MDExPure.Parser.Blocks do
       {true, if(space_or_tab?(byte_at(p.line, p.offset)), do: advance_offset(p, 1, true), else: p)}
     else
       {false, p}
+    end
+  end
+
+  defp parse_multiline_block_quote_prefix(p, %{fence_length: fence_length, fence_offset: fence_offset}, deeper) do
+    p = marker_run(p)
+
+    matched =
+      case p.marker_run do
+        {start, stop, true, _alert} when p.indent <= 3 and p.first_nonspace >= start and p.first_nonspace < stop -> stop - p.first_nonspace
+        _ -> 0
+      end
+
+    if matched >= fence_length do
+      p = advance_offset(p, matched, false)
+      p = Enum.reduce(deeper, p, fn _block, p -> close_top(p) end)
+      %{stack: [parent | below]} = p = close_top(p)
+      parent = update_in(parent.children, fn [block | children] -> [%{block | end: {p.line_number, p.curline_end_col}} | children] end)
+      {:done, %{p | stack: [parent | below]}}
+    else
+      {true, skip_fence_offset(p, fence_offset)}
     end
   end
 
@@ -327,7 +351,8 @@ defmodule MDExPure.Parser.Blocks do
       else
         p = marker_run(p)
 
-        handle_alert(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_atx_subtext(p) || handle_code_fence(p) || handle_heex(p, container) ||
+        handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_atx_subtext(p) ||
+          handle_code_fence(p) || handle_heex(p, container) ||
           handle_html_block(p, container) ||
           handle_setext_heading(p, container)
       end
@@ -353,37 +378,65 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  defp marker_run(%{marker_run: {start, stop, _alert}, first_nonspace: pos} = p) when pos >= start and pos < stop, do: p
+  defp marker_run(%{marker_run: {start, stop, _blank_after, _alert}, first_nonspace: pos} = p) when pos >= start and pos < stop, do: p
 
   defp marker_run(%{line: line, first_nonspace: start} = p) do
-    if option(p, :extension, :alerts) and byte_at(line, start) == ?> do
+    if (p.alerts or p.multiline_block_quotes) and byte_at(line, start) == ?> do
       stop = start + count_byte(line, start, ?>, 0)
       content_column = p.first_nonspace_column + stop - start
       {pos, column} = skip_spaces(line, stop, content_column, @tab_stop - rem(content_column, @tab_stop))
 
       alert =
-        with true <- column - content_column <= @code_indent,
+        with true <- p.alerts and column - content_column <= @code_indent,
              {alert_type, matched} <- Scanners.alert_type(rest(line, pos)) do
           {alert_type, pos + matched}
         else
           _ -> nil
         end
 
-      %{p | marker_run: {start, stop, alert}}
+      %{p | marker_run: {start, stop, line_end?(byte_at(line, pos)), alert}}
     else
       p
     end
   end
 
-  defp handle_alert(%{marker_run: {_start, stop, {alert_type, title_start}}, first_nonspace: first_nonspace} = p) when stop - first_nonspace == 1 do
-    title = p.line |> rest(title_start) |> Entity.unescape_html() |> Strings.trim_slice() |> Strings.unescape()
+  defp handle_alert(%{marker_run: {start, stop, _blank_after, {alert_type, title_start}}, first_nonspace: first_nonspace} = p)
+       when first_nonspace >= start and first_nonspace < stop do
+    fence_length = stop - first_nonspace
 
-    p
-    |> advance_offset(p.curline_end_col - p.offset, false)
-    |> add_child(:alert, first_nonspace + 1, %{alert_type: alert_type, title: if(title != "", do: title), fence_offset: p.indent})
+    if fence_length == 1 or (fence_length >= 3 and p.multiline_block_quotes and nesting_fits?(p)) do
+      title = p.line |> rest(title_start) |> Entity.unescape_html() |> Strings.trim_slice() |> Strings.unescape()
+
+      data = %{
+        alert_type: alert_type,
+        title: if(title != "", do: title),
+        multiline: fence_length >= 3,
+        fence_length: fence_length,
+        fence_offset: p.indent
+      }
+
+      p
+      |> advance_offset(p.curline_end_col - p.offset, false)
+      |> add_child(:alert, first_nonspace + 1, data)
+    end
   end
 
   defp handle_alert(_p), do: nil
+
+  defp handle_multiline_blockquote(%{marker_run: {start, stop, true, _alert}, first_nonspace: first_nonspace, multiline_block_quotes: true} = p)
+       when first_nonspace >= start and stop - first_nonspace >= 3 do
+    if nesting_fits?(p) do
+      offset = p.offset
+
+      p
+      |> add_child(:multiline_block_quote, first_nonspace + 1, %{fence_length: stop - first_nonspace, fence_offset: p.indent})
+      |> advance_offset(stop - offset, false)
+    end
+  end
+
+  defp handle_multiline_blockquote(_p), do: nil
+
+  defp nesting_fits?(p), do: length(p.stack) - p.unmatched <= @max_nesting_depth
 
   defp handle_blockquote(p) do
     if byte_at(p.line, p.first_nonspace) == ?> and not (p.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))) do
@@ -398,7 +451,7 @@ defmodule MDExPure.Parser.Blocks do
     with ?[ <- byte_at(line, first_nonspace),
          true <- option(p, :extension, :footnotes),
          matched when matched != nil <- Scanners.footnote_definition(rest(line, first_nonspace)),
-         true <- length(p.stack) - p.unmatched <= @max_nesting_depth do
+         true <- nesting_fits?(p) do
       [name | _] = :binary.split(binary_part(line, first_nonspace + 2, matched - 2), "]")
 
       p
@@ -546,7 +599,7 @@ defmodule MDExPure.Parser.Blocks do
   defp handle_list(p, container, indented) do
     with true <- (not indented or container.type == :list) and p.indent < 4,
          {matched, list} <- parse_list_marker(p.line, p.first_nonspace, container.type == :paragraph),
-         true <- length(p.stack) - p.unmatched <= @max_nesting_depth do
+         true <- nesting_fits?(p) do
       first_nonspace = p.first_nonspace
       p = advance_offset(p, first_nonspace + matched - p.offset, false)
       {padding, p} = marker_padding(p, matched)
@@ -831,7 +884,9 @@ defmodule MDExPure.Parser.Blocks do
     if can_contain?(hd(p.stack).type, type), do: p, else: p |> close_top() |> make_room(type)
   end
 
-  defp can_contain?(parent, child) when parent in [:document, :block_quote, :alert, :item, :footnote_definition], do: child != :item
+  defp can_contain?(parent, child) when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition],
+    do: child != :item
+
   defp can_contain?(:list, child), do: child == :item
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
@@ -895,7 +950,7 @@ defmodule MDExPure.Parser.Blocks do
     last_line_blank =
       p.blank and
         case container.type do
-          type when type in [:block_quote, :alert, :heading, :subtext, :thematic_break] -> false
+          type when type in [:block_quote, :multiline_block_quote, :alert, :heading, :subtext, :thematic_break] -> false
           :code_block -> not container.fenced
           :item -> container.children != [] or unmatched != [] or elem(container.start, 0) != p.line_number
           _ -> true
@@ -1131,7 +1186,7 @@ defmodule MDExPure.Parser.Blocks do
         block.type in [:thematic_break, :table, :table_row] ->
           block.end
 
-        block.type in [:list, :item, :footnote_definition] ->
+        block.type in [:list, :item, :footnote_definition, :multiline_block_quote] or (block.type == :alert and block.multiline) ->
           case block.children do
             [last_child | _] -> last_child.end
             [] -> max(last_content_end, p.last_content_line_end)
@@ -1353,6 +1408,19 @@ defmodule MDExPure.Parser.Blocks do
     {%MDExPure.BlockQuote{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
+  defp to_node(%{type: :multiline_block_quote} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+
+    node = %MDExPure.MultilineBlockQuote{
+      nodes: nodes,
+      fence_length: block.fence_length,
+      fence_offset: block.fence_offset,
+      sourcepos: sourcepos(block)
+    }
+
+    {node, refmap}
+  end
+
   defp to_node(%{type: :alert} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
@@ -1360,8 +1428,8 @@ defmodule MDExPure.Parser.Blocks do
       nodes: nodes,
       alert_type: block.alert_type,
       title: block.title,
-      multiline: false,
-      fence_length: 1,
+      multiline: block.multiline,
+      fence_length: block.fence_length,
       fence_offset: block.fence_offset,
       sourcepos: sourcepos(block)
     }

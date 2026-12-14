@@ -72,6 +72,11 @@ defmodule MDExPure.ScalingTest do
     :delimiter_skipped_run,
     :delimiter_spoiler_table_cells,
     :delimiter_cjk_variation_selectors,
+    :multiline_quote_pairs,
+    :multiline_quote_long_fence,
+    :multiline_quote_alerts,
+    :multiline_quote_closing_over_open_blocks,
+    :multiline_quote_unclosed_in_items,
     :greentext_lines,
     :greentext_marker_run,
     :subtext_lines,
@@ -185,6 +190,9 @@ defmodule MDExPure.ScalingTest do
     [extension: for(key <- extension, do: {key, true}), render: [sourcepos: true]]
   end
 
+  @multiline_quote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "multiline_quote_"))
+  defp options(input) when input in @multiline_quote_inputs, do: [extension: [multiline_block_quotes: true, alerts: true], render: [sourcepos: true]]
+
   defp options(input) when input in [:greentext_lines, :greentext_marker_run, :subtext_lines],
     do: [extension: [greentext: true, subtext: true], render: [sourcepos: true]]
 
@@ -216,6 +224,14 @@ defmodule MDExPure.ScalingTest do
   defp input(:delimiter_skipped_run, n), do: "a" <> String.duplicate("~=+", n) <> "*b*" <> String.duplicate("+=~", n) <> "\n"
   defp input(:delimiter_spoiler_table_cells, n), do: "| a |\n| - |\n" <> String.duplicate("| ||b|c|| '|d' |\n", n)
   defp input(:delimiter_cjk_variation_selectors, n), do: String.duplicate("好\uFE00**.a** \u2018\uFE01__.b__ ", n) <> "\n"
+  defp input(:multiline_quote_pairs, n), do: String.duplicate(">>>\na\n>>>\n", n)
+
+  defp input(:multiline_quote_long_fence, n),
+    do: String.duplicate(">", n) <> "\na\n" <> String.duplicate(">", n - 1) <> "\n" <> String.duplicate(">", n) <> "\n"
+
+  defp input(:multiline_quote_alerts, n), do: String.duplicate(">>> [!NOTE] t\na\n>>>\n", n)
+  defp input(:multiline_quote_closing_over_open_blocks, n), do: String.duplicate(">>>>\n- > - >>>\n>>>>\n", n)
+  defp input(:multiline_quote_unclosed_in_items, n), do: String.duplicate("- >>>\n  a\n", n)
   defp input(:greentext_lines, n), do: String.duplicate(">a\n> b\nc\n", n)
   defp input(:greentext_marker_run, n), do: String.duplicate(">", n) <> "a\n" <> String.duplicate("> ", n) <> "b\n"
   defp input(:subtext_lines, n), do: String.duplicate("-# a *b*\n-#\n", n)

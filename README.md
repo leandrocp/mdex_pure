@@ -11,9 +11,9 @@ config :mdex, parser: MDExPure
 mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the parse and render options that apply to it, and the first extensions.
 
 - `MDExPure.parse_document/2`, `MDExPure.markdown_to_html/2` and `MDExPure.document_to_html/2` work. All 652 examples of the CommonMark spec render the HTML the spec expects, and the documents equal the ones `mdex_native` builds, with the `sourcepos` of every node.
-- `parse:` reads `smart`, `default_info_string`, `ignore_setext`, `leave_link_reference_definitions`, `escaped_char_spans`, `sourcepos_chars` and `relaxed_autolinks` (only for how `[` and `]` are escaped in `href`).
+- `parse:` reads `smart`, `default_info_string`, `ignore_setext`, `leave_link_reference_definitions`, `escaped_char_spans`, `sourcepos_chars` and `relaxed_autolinks`.
 - `render:` reads `unsafe`, `escape`, `hardbreaks`, `sourcepos`, `github_pre_lang`, `full_info_string`, `gfm_quirks`, `compact_html`, `escaped_char_spans`, `ignore_empty_links` and `figure_with_caption`.
-- `extension:` reads `strikethrough` and `table`. A table cell is not read with the rule of `spoiler` (`||text||`) yet, so a `|` inside a spoiler ends the cell.
+- `extension:` reads `strikethrough`, `table` and `autolink`. The 669 examples comrak runs from the GFM spec render the HTML the spec expects. A table cell is not read with the rule of `spoiler` (`||text||`) yet, so a `|` inside a spoiler ends the cell.
 - Every other option is ignored without an error, so a document that needs another extension renders without it. That covers the rest of `extension:` and the options that belong to an extension, such as `relaxed_tasklist_matching` and `tasklist_classes`.
 - `markdown_to_xml/2`, `document_to_xml/2`, `document_to_commonmark/2`, `anchorize/1`, `dangerous_url?/1` and `safe_html/2` report `MDExPure.NotImplementedError`.
 

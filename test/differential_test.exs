@@ -70,7 +70,18 @@ defmodule MDExPure.DifferentialTest do
     # A row with fewer cells than the header row is filled, one with more is cut, and another block ends the table.
     {"| a | b | c |\n|:-|-:|:-:|\n| 1\n| 1 | 2 | 3 | 4 |\n> q\n| not | a | row |\n", extension: [table: true], render: [sourcepos: true]},
     {"- | a | b |\n  | - | - |\n  | c | d |\n | e |\nf\n", extension: [table: true], render: [sourcepos: true]},
-    {"| a |\r\n| - |\r\n| b |\r\n\r\n|x|\n|-|-|\n", extension: [table: true], parse: [sourcepos_chars: true]}
+    {"| a |\r\n| - |\r\n| b |\r\n\r\n|x|\n|-|-|\n", extension: [table: true], parse: [sourcepos_chars: true]},
+    {"www.a.b(c) www.a.b(c)) (www.a.b) http://a.b/c_(d)_e. http://a.b&amp;. www.a.b&x;; www.a.b\u2069.\n", extension: [autolink: true]},
+    {"http://a_b.c http://a.b_c hTTp://é.b ws://a.b ://a.b www._a.b www.a.b.c.d.e.f.g.h.i.j.k_.l awww.a.b\n", extension: [autolink: true]},
+    {"[www.a.b] [http://a.b](x) http://a.b](c) www.a.b{c}] ws://a.b ://a.b\n", extension: [autolink: true], parse: [relaxed_autolinks: true]},
+    {"mailto:a@b.cc x.mailto:a@b.cc xmailto:a@b.cc xmpp:a@b.cc/d/e. a@b.cc+d@e.ff a@b.c1 [a@b.cc] ]x@y.zz\n", extension: [autolink: true]},
+    {"a\\.b@c.dd \\.a@b.cc\\. \\.\\.a@b.cc\\.\\.x *\\.a@b.cc* [\\.a@b.cc](/u)\n", extension: [autolink: true]},
+    {"a\\.b@c.dd \\.a@b.cc\\.\n", extension: [autolink: true], parse: [escaped_char_spans: true]},
+    {"x@y.zz ''a&#64;b.cc ''c&#64;d.ee q@r.ss ''''e&#64;f.gg&#64;\n", extension: [autolink: true], parse: [smart: true]},
+    {"| a |\n| - |\n| a\\|b@c.dd x@y.zz \\| e@f.gg |\n", extension: [autolink: true, table: true]},
+    {"| a |\n| - |\n| x@y.zz ''--\\|a&#64;b.cc\\.c@d.ee *''--\\|a&#64;b.cc\\|www.a.b* |\n",
+     extension: [autolink: true, table: true], parse: [smart: true]},
+    {"a\\|b@c.dd ''--\\|a&#64;b.cc\nq\\|www.a.b\\|c\n| a |\n| - |\n", extension: [autolink: true, table: true], parse: [smart: true]}
   ]
 
   test "documents and HTML of hand-written documents" do

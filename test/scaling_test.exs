@@ -51,10 +51,24 @@ defmodule MDExPure.ScalingTest do
     :table_after_long_paragraph,
     :table_escaped_pipes_cell,
     :table_escaped_pipes_inlines,
-    :table_escaped_pipes_paragraph
+    :table_escaped_pipes_paragraph,
+    :autolink_urls,
+    :autolink_url_failing_domains,
+    :autolink_www_failing_domains,
+    :autolink_www_trailing_punctuation_unreached,
+    :autolink_emails,
+    :autolink_email_non_literal,
+    :autolink_email_after_escapes,
+    :autolink_email_revisits,
+    :autolink_emails_in_table_cell,
+    :relaxed_autolink_url_dead_zone,
+    :relaxed_autolink_www_dead_zone,
+    :relaxed_autolink_failing_domains
   ]
 
   @table_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "table_"))
+  @autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "autolink_"))
+  @relaxed_autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "relaxed_autolink_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -81,6 +95,8 @@ defmodule MDExPure.ScalingTest do
   defp options(:long_line_in_characters), do: [parse: [sourcepos_chars: true], render: [sourcepos: true]]
   defp options(input) when input in [:kept_definitions, :kept_definitions_in_items], do: [parse: [leave_link_reference_definitions: true]]
   defp options(input) when input in [:tables | @table_inputs], do: [extension: [table: true], render: [sourcepos: true]]
+  defp options(input) when input in @autolink_inputs, do: [extension: [autolink: true, table: true], parse: [smart: true], render: [sourcepos: true]]
+  defp options(input) when input in @relaxed_autolink_inputs, do: [extension: [autolink: true], parse: [relaxed_autolinks: true]]
   defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
@@ -127,4 +143,16 @@ defmodule MDExPure.ScalingTest do
   defp input(:table_escaped_pipes_cell, n), do: "a|b\n-|-\n" <> String.duplicate("\\|ä", n) <> "|x\n"
   defp input(:table_escaped_pipes_inlines, n), do: "a|b\n-|-\n" <> String.duplicate("*e*\\|", n) <> "|x\n"
   defp input(:table_escaped_pipes_paragraph, n), do: String.duplicate("x\\|y\n", n) <> "a|b\n-|-\n"
+  defp input(:autolink_urls, n), do: String.duplicate("http://a.com<", n)
+  defp input(:autolink_url_failing_domains, n), do: String.duplicate("http://a_", n)
+  defp input(:autolink_www_failing_domains, n), do: String.duplicate("*www.", n)
+  defp input(:autolink_www_trailing_punctuation_unreached, n), do: String.duplicate("*www.a.b_*/", n)
+  defp input(:autolink_emails, n), do: String.duplicate("a@b.cc ", n)
+  defp input(:autolink_email_non_literal, n), do: String.duplicate("a&#64;b.c ", n)
+  defp input(:autolink_email_after_escapes, n), do: String.duplicate("\\.a@b.cc", n)
+  defp input(:autolink_email_revisits, n), do: String.duplicate("x@y.zz ''a&#64;b.cc ", n)
+  defp input(:autolink_emails_in_table_cell, n), do: "a|b\n-|-\n" <> String.duplicate("x@y.zz\\|", n) <> "|x\n"
+  defp input(:relaxed_autolink_url_dead_zone, n), do: String.duplicate("://a", n) <> "]("
+  defp input(:relaxed_autolink_www_dead_zone, n), do: String.duplicate("~www.a", n) <> "]("
+  defp input(:relaxed_autolink_failing_domains, n), do: String.duplicate("a://_", n)
 end

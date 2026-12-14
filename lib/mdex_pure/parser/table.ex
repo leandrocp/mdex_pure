@@ -210,9 +210,39 @@ defmodule MDExPure.Parser.Table do
   def restore(nodes, []), do: nodes
   def restore(nodes, positions), do: restore_nodes(nodes, List.to_tuple(positions))
 
+  @doc """
+  What `EscapedPipes::restore` makes of the texts that `postprocess_text_nodes`
+  then joins, as the `{sourcepos, bytes}` of each: a text is split in front of
+  each pipe that had a backslash.
+  """
+  def restore_items(items, {}), do: items
+  def restore_items(items, positions), do: Enum.flat_map(items, &restore_item(&1, positions))
+
+  defp restore_item({%Sourcepos{start: {line, start_column} = start, end: {line, end_column} = stop}, size}, positions)
+       when size == end_column - start_column + 1 do
+    from = partition_point(positions, &(&1 <= start))
+    to = partition_point(positions, &(&1 <= stop))
+    escaped = for index <- from..(to - 1)//1, do: elem(positions, index)
+    stops = for({line, column} <- escaped, do: {line, column - 1}) ++ [stop]
+
+    for {{_, first} = start, {_, last} = stop} <- Enum.zip([start | escaped], stops) do
+      {%Sourcepos{start: restore_position(positions, start), end: restore_position(positions, stop)}, last - first + 1}
+    end
+  end
+
+  defp restore_item({%Sourcepos{start: start, end: stop}, size}, positions),
+    do: [{%Sourcepos{start: restore_position(positions, start), end: restore_position(positions, stop)}, size}]
+
   defp restore_nodes(nodes, positions), do: Enum.map(nodes, &restore_node(&1, positions))
 
-  defp restore_node(%{sourcepos: %Sourcepos{start: start, end: stop}} = node, positions) do
+  @doc """
+  `restore/2` for one node, with the positions as a tuple. A `{:restored, node}`
+  is a node the inline phase has moved already.
+  """
+  def restore_node(node, {}), do: node
+  def restore_node({:restored, node}, _positions), do: node
+
+  def restore_node(%{sourcepos: %Sourcepos{start: start, end: stop}} = node, positions) do
     node = %{node | sourcepos: %Sourcepos{start: restore_position(positions, start), end: restore_position(positions, stop)}}
 
     case node do
@@ -221,9 +251,13 @@ defmodule MDExPure.Parser.Table do
     end
   end
 
-  # A position moves by the pipes in front of it on its line. A position on a
-  # pipe moves once more, past the backslash of that pipe.
-  defp restore_position(positions, {line, column} = position) do
+  @doc """
+  `restore/2` for one `{line, column}`, with the positions as a tuple: it moves
+  by the pipes in front of it on its line, and once more when it is on a pipe.
+  """
+  def restore_position({}, position), do: position
+
+  def restore_position(positions, {line, column} = position) do
     before = partition_point(positions, &(&1 < position))
     on_earlier_lines = partition_point(positions, fn {escaped_line, _column} -> escaped_line < line end)
     at_pipe = before < tuple_size(positions) and elem(positions, before) == position

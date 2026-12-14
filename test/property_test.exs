@@ -39,7 +39,9 @@ defmodule MDExPure.PropertyTest do
                    ["[ẞ]", "[ss]", "]: /u\n", "[x]: <y> 'z'\n"] ++
                    ["\"", "'", "'", "--", "---", "..", "...", "<<", ">>", "\\'", "\\-"] ++
                    ["~", "~", "~~", "~~", "~~~", "\\~"] ++
-                   ["\v", "\f", " \v", "\f ", "\v\n", "\n\f", "(\v/u)", "(/u\f't')", "<a\vb='c'>", "[\vfoo\f]"]
+                   ["\v", "\f", " \v", "\f ", "\v\n", "\n\f", "(\v/u)", "(/u\f't')", "<a\vb='c'>", "[\vfoo\f]"] ++
+                   ["www.", "www.a.b", "http", "ftp", "://", "//", "x.y", "a@b.cc", "x@y.zz", "@", "@", ".", "mailto:", "xmpp:", "+", "{", "}", ","] ++
+                   ["&#64;", "&commat;", "\\.", "\u2069", "/p?q=1&r"]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++
@@ -51,11 +53,12 @@ defmodule MDExPure.PropertyTest do
                   [:ignore_empty_links, :figure_with_caption]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table]
+  @extensions [:strikethrough, :table, :autolink]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
-                 ["\t", "  ", "[r]", "é\\|é", "x\\|", "\\|\\|", "_e\\|_", "\\\\|", ":-", "---"]
+                 ["\t", "  ", "[r]", "é\\|é", "x\\|", "\\|\\|", "_e\\|_", "\\\\|", ":-", "---"] ++
+                 ["a@b.cc", "x\\|y@z.ww", "x@y.zz ''--\\|a&#64;b.cc", "www.a.b\\|c", "http://a.b\\|", "*a@b.cc\\|*", "\\.a@b.cc\\|c@d.ee"]
   @table_separators ["|", "|", " | ", " | ", "| ", " |", "||", "\t|", "|\t"]
   @table_delimiters ["-", "-", "--", "---", ":-", "-:", ":-:", " - ", " :-: ", "-\t"]
   @table_row_starts ["", "|", "| "]
@@ -143,7 +146,7 @@ defmodule MDExPure.PropertyTest do
     check all(
             columns <- integer(1..4),
             {container, indent} <- member_of([{"", ""}, {"", ""}, {"> ", "> "}, {"- ", "  "}, {"1. ", "   "}, {"  ", "  "}]),
-            preface <- member_of(["", "", "", "text\n", "a\\|b\n", "[r]: /u\n", "x | y\n", "c\\\\\n"]),
+            preface <- member_of(["", "", "", "text\n", "a\\|b\n", "[r]: /u\n", "x | y\n", "c\\\\\n", "a\\|b@c.dd ''--\\|a&#64;b.cc\n"]),
             header <- row.(@table_cells, columns),
             delimiter <- row.(@table_delimiters, columns),
             header_ending <- member_of(["\n", "\n", "\r\n", "\r"]),

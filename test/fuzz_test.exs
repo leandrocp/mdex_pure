@@ -7,7 +7,7 @@ defmodule MDExPure.FuzzTest do
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption]
-  @extensions [:strikethrough, :table]
+  @extensions [:strikethrough, :table, :autolink]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -24,7 +24,8 @@ defmodule MDExPure.FuzzTest do
          {"~~s~~ **x** `c` \"q\" -- ...\n- a\n\n  b\n", @all, nil},
          {"<div>\nx\n</div>\n&amp; a  \nb\\\nc\n", @all, nil},
          {"a\n===\n1. x\n2) y\n***\n", @none, " x y "},
-         {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil}
+         {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil},
+         {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

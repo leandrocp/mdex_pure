@@ -1215,8 +1215,13 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   # Where the content of a block is in the document, for the source positions of its inlines.
-  defp inline_position(%{start: {line, _column}, offsets: offsets}, context) do
-    %{line: line, offsets: offsets |> Enum.reverse() |> List.to_tuple(), crlf_lines: context.crlf_lines}
+  defp inline_position(%{start: {line, _column}, offsets: offsets} = block, context) do
+    %{
+      line: line,
+      offsets: offsets |> Enum.reverse() |> List.to_tuple(),
+      crlf_lines: context.crlf_lines,
+      escaped_pipes: Map.get(block, :escaped_pipes, [])
+    }
   end
 
   defp list_fields(list, nodes, block) do

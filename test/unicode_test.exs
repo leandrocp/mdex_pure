@@ -1,6 +1,4 @@
 defmodule MDExPure.UnicodeTest do
-  # The tables of priv/unicode give what comrak's crates give in mdex_native.
-  # script/vendor-unicode says where the tables come from.
   use ExUnit.Case, async: true
 
   # Every code point from U+0080. A function: as a module attribute, the list would be compiled into each test that uses it.
@@ -20,8 +18,6 @@ defmodule MDExPure.UnicodeTest do
     assert differing_next_to_delimiter_run(codepoints) == []
   end
 
-  # 30 seconds: run it with `mix test --include exhaustive` after
-  # script/vendor-unicode and after changing the mdex_native version.
   @tag :exhaustive
   @tag timeout: 300_000
   test "punctuation and whitespace next to a delimiter run, for every code point from U+0080" do

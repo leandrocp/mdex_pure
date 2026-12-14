@@ -33,7 +33,7 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 
 `test/fixtures/known_failures.exs` lists the examples mdex_pure does not pass yet. An example that starts passing fails its test until it is removed from the list. `MIX_ENV=test mix mdex_pure.known_failures` rewrites the list from the examples that fail now; the diff must only remove examples.
 
-`script/vendor-fixtures PATH_TO_COMRAK_CHECKOUT` copies the example files from a comrak release tag.
+The dev chores are [mise](https://mise.jdx.dev) tasks in `mise.toml`; `mise tasks` lists them. `mise run vendor-fixtures PATH_TO_COMRAK_CHECKOUT` copies the example files from a comrak checkout at a release tag, with the submodules `vendor/commonmark-spec` and `vendor/cmark-gfm` initialized, and makes the edits to the GFM files that comrak's `script/cibuild` makes.
 
 ## Data
 
@@ -44,4 +44,4 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 - `punctuation.txt`: the general categories P and S of Unicode 17.0.0, as in finl_unicode 1.4.0.
 - `case_folding.txt`: full case folding of Unicode 16.0.0, as in caseless 0.2.2.
 
-`script/vendor-unicode 17.0.0 16.0.0` writes both. Its comment says where to read the versions when comrak changes its crates.
+`mise run vendor-unicode 17.0.0 16.0.0` writes both. When comrak changes its crates, read the versions in comrak's `Cargo.lock` at the release mdex_pure matches: the first is the Unicode version of finl_unicode (its table is `src/data/characters.rs`), the second is `UNICODE_VERSION` in caseless's `src/case_folding_data.rs`. `mix test --include exhaustive` then compares both tables with `mdex_native` for every code point.

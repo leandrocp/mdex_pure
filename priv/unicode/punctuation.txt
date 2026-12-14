@@ -1,5 +1,3 @@
-# The code points of the general categories P (punctuation) and S (symbol), as FIRST..LAST.
-# Written by script/vendor-unicode from UnicodeData.txt of Unicode 17.0.0.
 0021..002F
 003A..0040
 005B..0060

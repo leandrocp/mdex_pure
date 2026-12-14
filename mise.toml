@@ -1,0 +1,90 @@
+[tasks.vendor-fixtures]
+description = "Copy comrak's example files into test/fixtures/comrak"
+usage = '''
+arg "<comrak>" help="A comrak checkout at a release tag, with the submodules vendor/commonmark-spec and vendor/cmark-gfm initialized"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+comrak="$(cd "$MISE_ORIGINAL_CWD" && cd "$usage_comrak" && pwd)"
+dest="$PWD/test/fixtures/comrak"
+tag="$(git -C "$comrak" describe --tags --exact-match)"
+gfm="$comrak/vendor/cmark-gfm/test"
+
+rm -rf "$dest"
+mkdir -p "$dest/commonmark" "$dest/gfm" "$dest/docs"
+
+cp "$comrak/vendor/commonmark-spec/spec.txt" "$dest/commonmark/spec.txt"
+cp "$gfm/smart_punct.txt" "$dest/gfm/smart_punct.txt"
+cp -R "$comrak/docs/extensions" "$comrak/docs/options" "$dest/docs/"
+
+sed 's/^\(`* example\) tagfilter$/\1 disabled/' "$gfm/spec.txt" >"$dest/gfm/spec.txt"
+awk '
+    /^## HTML tag filter$/ { s = 1 }
+    s && /^`+ example$/ { $0 = $0 " disabled"; s = 0 }
+    { print }
+' "$gfm/extensions.txt" >"$dest/gfm/extensions.txt"
+sed -e 's/^<p>|Tot\.\.\.\.\.\[^_a_\]|<\/p>$/<p>|Tot.....[^<em>a<\/em>]|<\/p>/' \
+	-e 's/^<p>\[^~~is~~1\]<\/p>$/<p>[^<del>is<\/del>1]<\/p>/' \
+	"$gfm/regression.txt" >"$dest/gfm/regression.txt"
+
+changed() { diff "$gfm/$1" "$dest/gfm/$1" | grep -c '^>' || true; }
+test "$(changed spec.txt)" = 1
+test "$(changed extensions.txt)" = 1
+test "$(changed regression.txt)" = 2
+
+echo "$tag" >"$dest/VERSION"
+echo "vendored comrak $tag into $dest"
+'''
+
+[tasks.vendor-unicode]
+description = "Write priv/unicode from the Unicode Character Database"
+usage = '''
+arg "<categories_version>" help="The Unicode version of finl_unicode in comrak's Cargo.lock, such as 17.0.0"
+arg "<case_folding_version>" help="The Unicode version of caseless in comrak's Cargo.lock, such as 16.0.0"
+'''
+run = '''
+#!/usr/bin/env elixir
+categories = System.fetch_env!("usage_categories_version")
+case_folding = System.fetch_env!("usage_case_folding_version")
+dest = "priv/unicode"
+
+download = fn version, file ->
+  {body, 0} = System.cmd("curl", ["--fail", "--silent", "--show-error", "--location", "https://www.unicode.org/Public/#{version}/ucd/#{file}"])
+  String.split(body, "\n", trim: true)
+end
+
+hex = &(&1 |> Integer.to_string(16) |> String.pad_leading(4, "0"))
+
+{ranges, nil} =
+  Enum.reduce(download.(categories, "UnicodeData.txt"), {[], nil}, fn line, {ranges, range_first} ->
+    [code, name, category | _] = String.split(line, ";")
+    code = String.to_integer(code, 16)
+
+    cond do
+      String.ends_with?(name, ", First>") -> {ranges, code}
+      String.first(category) not in ["P", "S"] -> {ranges, nil}
+      match?([{_first, last} | _] when last + 1 == code and range_first == nil, ranges) -> {[{ranges |> hd() |> elem(0), code} | tl(ranges)], nil}
+      true -> {[{range_first || code, code} | ranges], nil}
+    end
+  end)
+
+File.mkdir_p!(dest)
+
+File.write!(
+  Path.join(dest, "punctuation.txt"),
+  for({first, last} <- Enum.reverse(ranges), do: [hex.(first), "..", hex.(last), "\n"])
+)
+
+foldings =
+  for line <- download.(case_folding, "CaseFolding.txt"),
+      not String.starts_with?(line, "#"),
+      [code, status, folded | _] = String.split(line, "; "),
+      status in ["C", "F"],
+      do: [code, "; ", folded, "\n"]
+
+File.write!(Path.join(dest, "case_folding.txt"), foldings)
+
+IO.puts("priv/unicode: #{length(ranges)} ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}")
+'''

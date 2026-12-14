@@ -1,15 +1,6 @@
 defmodule MDExPure.Unicode do
   @moduledoc false
 
-  # The Unicode tables comrak 1.4.0 takes from crates, each at the Unicode
-  # version of its crate (see script/vendor-unicode, which writes priv/unicode):
-  #
-  #   * `punctuation?/1` is finl_unicode 1.4.0's `is_punctuation` or `is_symbol`, at Unicode 17.0.0.
-  #   * `case_fold/1` is caseless 0.2.2's `default_case_fold_str`, at Unicode 16.0.0.
-  #
-  # OTP and Elixir have both tables, at the Unicode version of the release
-  # that runs, so their answers change with the release and not with comrak.
-
   data = fn file ->
     path = Path.expand("../../priv/unicode/#{file}", __DIR__)
     lines = for line <- File.stream!(path), not String.starts_with?(line, "#"), do: String.trim(line)

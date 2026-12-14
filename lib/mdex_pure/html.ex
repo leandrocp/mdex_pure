@@ -33,7 +33,7 @@ defmodule MDExPure.Html do
       tagfilter: Map.get(options.extension, :tagfilter, false) and Map.get(render, :unsafe, false) and not Map.get(render, :escape, false)
     }
 
-    {html, _lf} = render_nodes(nodes, {[], true}, context, false, nil)
+    {html, _lf, _footnotes} = nodes |> render_nodes({[], true, {0, 0}}, context, false, nil) |> finish(context)
     IO.iodata_to_binary(html)
   end
 
@@ -94,9 +94,63 @@ defmodule MDExPure.Html do
     render_nodes(node.nodes, out, context, false, MDExPure.Paragraph)
   end
 
+  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{parent: MDExPure.FootnoteDefinition, next: nil}) do
+    out = out |> cr(context) |> write("<p") |> render_sourcepos(node, context) |> write(">")
+
+    {_written, out} =
+      node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write(" ") |> put_footnote_backref(context.footnote_definition, context)
+
+    out |> write("</p>") |> lf(context)
+  end
+
   defp format_node(%MDExPure.Paragraph{} = node, out, context, _env) do
     out = out |> cr(context) |> write("<p") |> render_sourcepos(node, context) |> write(">")
     node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write("</p>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.FootnoteDefinition{name: name} = node, {html, lf, {footnote_ix, written}}, context, _env) do
+    out = {html, lf, {footnote_ix + 1, written}}
+
+    out =
+      if footnote_ix == 0,
+        do:
+          out
+          |> write("<section")
+          |> render_sourcepos(node, context)
+          |> write(" class=\"footnotes\" data-footnotes>")
+          |> lf(context)
+          |> write("<ol>")
+          |> lf(context),
+        else: out
+
+    out =
+      out
+      |> write("<li")
+      |> render_sourcepos(node, context)
+      |> write(" id=\"fn-")
+      |> escape_href(name, context.relaxed_autolinks)
+      |> write("\">")
+      |> cr(context)
+
+    out = render_nodes(node.nodes, out, Map.put(context, :footnote_definition, node), false, MDExPure.FootnoteDefinition)
+
+    case put_footnote_backref(out, node, context) do
+      {true, out} -> out |> lf(context) |> write("</li>") |> lf(context)
+      {false, out} -> out |> write("</li>") |> lf(context)
+    end
+  end
+
+  defp format_node(%MDExPure.FootnoteReference{name: name, ref_num: ref_num, ix: ix} = node, out, context, _env) do
+    id = if is_integer(ref_num) and ref_num > 1, do: "fnref-#{name}-#{ref_num}", else: "fnref-#{name}"
+
+    out
+    |> write("<sup")
+    |> render_sourcepos(node, context)
+    |> write(" class=\"footnote-ref\"><a href=\"#fn-")
+    |> escape_href(name, context.relaxed_autolinks)
+    |> write("\" id=\"")
+    |> escape_href(id, context.relaxed_autolinks)
+    |> write(["\" data-footnote-ref>", Integer.to_string(ix || 0), "</a></sup>"])
   end
 
   defp format_node(%MDExPure.Heading{level: level} = node, out, context, _env) do
@@ -337,6 +391,31 @@ defmodule MDExPure.Html do
 
   defp render_sourcepos(out, _node, _context), do: out
 
+  defp put_footnote_backref({_html, _lf, {footnote_ix, written}} = out, _definition, _context) when written >= footnote_ix, do: {false, out}
+
+  defp put_footnote_backref({html, lf, {footnote_ix, _written}}, %{name: name, total_references: total_references}, context) do
+    out =
+      Enum.reduce(1..total_references//1, {html, lf, {footnote_ix, footnote_ix}}, fn ref_num, out ->
+        {space, suffix, superscript} =
+          if ref_num > 1, do: {" ", "-#{ref_num}", "<sup class=\"footnote-ref\">#{ref_num}</sup>"}, else: {"", "", ""}
+
+        out
+        |> write([space, "<a href=\"#fnref-"])
+        |> escape_href(name, context.relaxed_autolinks)
+        |> write([
+          suffix,
+          "\" class=\"footnote-backref\" data-footnote-backref data-footnote-backref-idx=\"#{footnote_ix}#{suffix}\" aria-label=\"Back to reference #{footnote_ix}#{suffix}\">↩",
+          superscript,
+          "</a>"
+        ])
+      end)
+
+    {true, out}
+  end
+
+  defp finish({_html, _lf, {0, _written}} = out, _context), do: out
+  defp finish(out, context), do: out |> write("</ol>") |> lf(context) |> write("</section>") |> lf(context)
+
   defp write_checkbox(out, node, context, sourcepos?) do
     out = write(out, "<input type=\"checkbox\"")
     out = if sourcepos?, do: render_sourcepos(out, node, context), else: out
@@ -357,20 +436,20 @@ defmodule MDExPure.Html do
   defp cr(out, _context), do: ensure_lf(out)
 
   defp lf(out, %{compact: true}), do: out
-  defp lf({html, _lf}, _context), do: {[html | "\n"], true}
+  defp lf({html, _lf, footnotes}, _context), do: {[html | "\n"], true, footnotes}
 
-  defp ensure_lf({_html, true} = out), do: out
-  defp ensure_lf({html, false}), do: {[html | "\n"], true}
+  defp ensure_lf({_html, true, _footnotes} = out), do: out
+  defp ensure_lf({html, false, footnotes}), do: {[html | "\n"], true, footnotes}
 
   # comrak's `cr_beside`: an HTML block keeps a line ending between it and a
   # paragraph written without its tags, also with `compact_html`.
   defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: MDExPure.ListItem}), do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
 
-  defp write({html, lf}, iodata) do
+  defp write({html, lf, footnotes}, iodata) do
     case IO.iodata_length(iodata) do
-      0 -> {html, lf}
-      _ -> {[html | iodata], last_byte(iodata) == ?\n}
+      0 -> {html, lf, footnotes}
+      _ -> {[html | iodata], last_byte(iodata) == ?\n, footnotes}
     end
   end
 
@@ -380,8 +459,8 @@ defmodule MDExPure.Html do
   @doc """
   Escapes text for HTML, as iodata.
   """
-  def escape({html, lf}, ""), do: {html, lf}
-  def escape({html, _lf}, text), do: {[html | escape(text)], :binary.last(text) == ?\n}
+  def escape({_html, _lf, _footnotes} = out, ""), do: out
+  def escape({html, _lf, footnotes}, text), do: {[html | escape(text)], :binary.last(text) == ?\n, footnotes}
 
   def escape(text) do
     case :binary.match(text, ["\"", "&", "<", ">", <<0>>]) do

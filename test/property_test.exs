@@ -43,7 +43,20 @@ defmodule MDExPure.PropertyTest do
                      "[ ] x\\|y"
                    ] ++
                    ["| [x] | [ ] |", "[&#120;] j", "[x] [x] k"] ++
-                   ["<title>", "</script>", "<xmp/>", "<style a='b'>", "<TEXTAREA>x</textarea><b><iframe>", "<plaintext", "a <noembed> <noframes/> b"]
+                   ["<title>", "</script>", "<xmp/>", "<style a='b'>", "<TEXTAREA>x</textarea><b><iframe>", "<plaintext", "a <noembed> <noframes/> b"] ++
+                   [
+                     "[^a]: n",
+                     "[^b]:",
+                     "[^a]: [^b] m",
+                     "[^A]:\to",
+                     "[^c d]: no",
+                     "[^é]: [^é]",
+                     "x[^a] y[^b]",
+                     "[^a][^a] [^é]",
+                     "    [^b]: nested",
+                     "    more [^a]"
+                   ] ++
+                   ["[^a]: | t |", "[^w]: www.a.b"]
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
@@ -61,20 +74,38 @@ defmodule MDExPure.PropertyTest do
                    ["www.", "www.a.b", "http", "ftp", "://", "//", "x.y", "a@b.cc", "x@y.zz", "@", "@", ".", "mailto:", "xmpp:", "+", "{", "}", ","] ++
                    ["&#64;", "&commat;", "\\.", "\u2069", "/p?q=1&r"] ++
                    ["[x]", "[ ]", "[x] ", "[~]\t", "[*]", "[_] "] ++
-                   ["<title>", "</title>", "<script src='x'>", "<xmp/>", "<Style>", "<iframe\n>", "<titles>", "<plaintext/ >"]
+                   ["<title>", "</title>", "<script src='x'>", "<xmp/>", "<Style>", "<iframe\n>", "<titles>", "<plaintext/ >"] ++
+                   [
+                     "[^a]",
+                     "[^a]",
+                     "[^b]",
+                     "[^B]",
+                     "[^c]",
+                     "![^a]",
+                     "[^a][b]",
+                     "[x][^a]",
+                     "[^a](/u)",
+                     "[[^a]]",
+                     "\\[^a]",
+                     "[^]",
+                     "[^ a]",
+                     "*[^b]*",
+                     "[^w]"
+                   ]
 
   # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts ["", "", "> ", "- ", "  ", "# ", "[foo]: /url 'title'\n\n", "[foo]: /url\n[bar]: <b ar> (ti\\)tle)\n\n"] ++
-                      ["[SS]: /sharp\n\n[fOO]: </first>\n[foo]: /second\n\n"]
+                      ["[SS]: /sharp\n\n[fOO]: </first>\n[foo]: /second\n\n"] ++
+                      ["[^a]: n\n\n", "[^a]: n [^b]\n[^b]: m [^a]\n[^w]: o\n\n", "[^b]: m\n    [^a]: nested\n[^b]: again\n\n", "[^a]: "]
 
   # The options that change how CommonMark is parsed and rendered, each on in one document out of four.
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
-                 [:relaxed_tasklist_matching, :tasklist_in_table]
+                 [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
 
   # The extensions that are ported, each on in one document out of two.
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++

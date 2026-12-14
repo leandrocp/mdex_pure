@@ -66,12 +66,19 @@ defmodule MDExPure.ScalingTest do
     :relaxed_autolink_failing_domains,
     :task_items,
     :task_nested_items,
-    :task_table_cells
+    :task_table_cells,
+    :footnote_definitions,
+    :footnote_references,
+    :footnote_references_to_one_definition,
+    :footnote_nested_definitions,
+    :footnote_duplicate_definitions,
+    :footnote_definitions_left
   ]
 
   @table_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "table_"))
   @autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "autolink_"))
   @relaxed_autolink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "relaxed_autolink_"))
+  @footnote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "footnote_"))
 
   for input <- @inputs do
     test "#{input} takes linear work" do
@@ -104,6 +111,8 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in [:task_items, :task_nested_items, :task_table_cells],
     do: [extension: [tasklist: true, table: true, autolink: true], parse: [tasklist_in_table: true], render: [sourcepos: true]]
 
+  defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
+  defp options(input) when input in @footnote_inputs, do: [extension: [footnotes: true], render: [sourcepos: true]]
   defp options(_input), do: [render: [unsafe: true]]
 
   defp input(:nested_block_quotes, n), do: String.duplicate("> ", n) <> "a\n"
@@ -165,4 +174,10 @@ defmodule MDExPure.ScalingTest do
   defp input(:task_items, n), do: String.duplicate("- [x] a\n- [ ] b@c.dd\n- [x]\n", n)
   defp input(:task_nested_items, n), do: Enum.map_join(0..n, "\n", &(String.duplicate("  ", rem(&1, 40)) <> "- [x] a")) <> "\n"
   defp input(:task_table_cells, n), do: "a|b\n-|-\n" <> String.duplicate("[x]|[ ]\n", n)
+  defp input(:footnote_definitions, n), do: Enum.map_join(1..n, &"[^#{&1}]: n\n") <> "\n" <> Enum.map_join(n..1//-1, &"[^#{&1}] ")
+  defp input(:footnote_references, n), do: Enum.map_join(1..n, &"x[^#{&1}] [^missing#{&1}]\n\n[^#{&1}]: n [^#{rem(&1, 7) + 1}]\n\n")
+  defp input(:footnote_references_to_one_definition, n), do: String.duplicate("[^a] ", n) <> "\n\n[^a]: n\n"
+  defp input(:footnote_nested_definitions, n), do: Enum.map_join(1..n, &"[^#{&1}]: [^#{&1}]\n    [^n#{&1}]: [^#{&1}][^n#{&1}]\n")
+  defp input(:footnote_duplicate_definitions, n), do: String.duplicate("[^a]: n [^a]\n", n) <> "\n[^a]\n"
+  defp input(:footnote_definitions_left, n), do: Enum.map_join(1..n, &"[^#{&1}]: n [^#{&1 + 1}]\n\n") <> "[^#{div(n, 2)}]\n"
 end

@@ -99,7 +99,23 @@ defmodule MDExPure.DifferentialTest do
      extension: [tagfilter: true], render: [unsafe: true]},
     {"- a\n  <script>\n- <title>\n  b\n", extension: [tagfilter: true], render: [unsafe: true, compact_html: true]},
     {"<title> a\n\n<script>\n", extension: [tagfilter: true]},
-    {"<title> a\n\n<script>\n", extension: [tagfilter: true], render: [unsafe: true, escape: true]}
+    {"<title> a\n\n<script>\n", extension: [tagfilter: true], render: [unsafe: true, escape: true]},
+    {"a[^1] b[^x] c[^1] d[^X]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u [^x]\n[^1]: dup\n",
+     extension: [footnotes: true], render: [sourcepos: true]},
+    {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u [^x]\n[^1]: dup\n",
+     extension: [footnotes: true], parse: [leave_footnote_definitions: true]},
+    {"![^a] [^a][b] [x][^a] \\[^a] [^A] [[^a]] [^a](/u) *[^a]* [^] [^ a] [^b]\n\n[b]: /u\n[^a]: d\n",
+     extension: [footnotes: true], render: [sourcepos: true]},
+    {"[^a]: [^b]\n[^b]: [^a]\n    [^c]: nested [^c]\n[^b]: x\n    [^d]: in a duplicate\n\nx[^b] y[^d]\n", extension: [footnotes: true]},
+    {"[^a]: [^b]\n[^b]: [^a]\n    [^c]: nested [^c]\n[^b]: x\n    [^d]: in a duplicate\n\nx[^b] y[^d]\n",
+     extension: [footnotes: true], parse: [leave_footnote_definitions: true]},
+    {"> [^q]: quoted\n\n- [^i]: in an item\n\n   [^s]: three spaces\n    [^n]: indented\n\nx[^q][^i][^s][^n]\n\n[^t]:\ttab\n\n    ```\n    code\n    ```\n\n    - list\n\ny[^t]\n",
+     extension: [footnotes: true], render: [sourcepos: true]},
+    {"| a |\n| - |\n| f [^1] \\| [^w] |\n\n- [ ] t[^1]\n\n[^1]: n www.a.b c@d.ee\n[^w]: | t |\n    | - |\n",
+     extension: [footnotes: true, table: true, tasklist: true, autolink: true]},
+    {"x[^é] y[^a b] z[^<&\"]\n\n[^é]: e\n[^a b]: no\n[^<&\"]: escaped\n", extension: [footnotes: true], render: [compact_html: true]},
+    {"[^a]: x\n\n   three\n\n[^b]: y\n\n    four\n   - item\n\n[^c]: z\n     five\n\nt[^a][^b][^c]\n",
+     extension: [footnotes: true], render: [sourcepos: true]}
   ]
 
   test "documents and HTML of hand-written documents" do

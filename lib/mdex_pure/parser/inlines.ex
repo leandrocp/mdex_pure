@@ -64,6 +64,7 @@ defmodule MDExPure.Parser.Inlines do
     relaxed_autolinks: false,
     autolink_state: nil,
     post: false,
+    footnotes: nil,
     brackets: [],
     depth: 0,
     dead_link_openers: 0,
@@ -157,6 +158,7 @@ defmodule MDExPure.Parser.Inlines do
       autolink: options.autolink,
       relaxed_autolinks: options.relaxed_autolinks,
       autolink_state: Autolink.new(),
+      footnotes: Map.get(options, :footnotes),
       post: options.autolink or task != nil,
       smart: options.smart,
       keeps_escaped: options.keeps_escaped,
@@ -840,7 +842,7 @@ defmodule MDExPure.Parser.Inlines do
          true <- image or not subject.ignore_empty_links or Enum.any?(tokens, &non_blank?/1),
          nil <- inline_link(input, len, initial_pos),
          nil <- reference_link(subject, initial_pos, position, bracket_after) do
-      no_match(subject, pos, tokens)
+      footnote_reference(subject, pos, position, bracket_after) || no_match(subject, pos, tokens)
     else
       false -> no_match(subject, pos, tokens)
       {endpos, url, title, refmap} -> close_bracket_match(%{subject | refmap: refmap}, tokens, url, title, initial_pos, endpos)
@@ -856,6 +858,29 @@ defmodule MDExPure.Parser.Inlines do
   defp blank_to_line_end?(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: blank_to_line_end?(rest)
   defp blank_to_line_end?(<<byte, _::binary>>) when byte == ?\n or byte == ?\r, do: true
   defp blank_to_line_end?(rest), do: rest == <<>>
+
+  defp footnote_reference(%{footnotes: footnotes, input: input} = subject, pos, position, false) when footnotes != nil do
+    with <<?^, label::binary>> <- binary_part(input, position, pos - position),
+         true <- MapSet.member?(footnotes, Strings.normalize_label(label)) do
+      %{brackets: [{_image, _position, _bracket_after, {:text, %Sourcepos{start: start}, _literal}, outer} | brackets], depth: depth} = subject
+      %Sourcepos{end: stop} = sourcepos(subject, pos, pos)
+
+      reference = %MDExPure.FootnoteReference{
+        name: label,
+        texts: [{"^" <> label, byte_size(label) + 1}],
+        ref_num: 0,
+        ix: 0,
+        sourcepos: %Sourcepos{start: start, end: stop}
+      }
+
+      subject = %{subject | brackets: brackets, depth: depth - 1, dead_link_openers: min(subject.dead_link_openers, depth - 1)}
+      {subject, pos + 1, [{:node, reference} | outer]}
+    else
+      _ -> nil
+    end
+  end
+
+  defp footnote_reference(_subject, _pos, _position, _bracket_after), do: nil
 
   defp no_match(subject, pos, tokens) do
     {subject, tokens} = pop_bracket(subject, tokens)

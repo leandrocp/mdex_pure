@@ -199,6 +199,23 @@ defmodule MDExPure.Scanners do
     end
   end
 
+  @doc """
+  comrak's `footnote_definition`: the bytes the `[^name]:` at the start of `s` takes, with the spaces and tabs after it.
+  """
+  def footnote_definition(<<"[^", rest::binary>>) do
+    with {size, 1} when size > 0 <- :binary.match(rest, ["]", " ", "\t", "\r", "\n"]),
+         <<_name::binary-size(size), "]:", after_colon::binary>> <- rest do
+      size + 4 + byte_size(after_colon) - byte_size(trim_leading_blanks(after_colon))
+    else
+      _ -> nil
+    end
+  end
+
+  def footnote_definition(_s), do: nil
+
+  defp trim_leading_blanks(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: trim_leading_blanks(rest)
+  defp trim_leading_blanks(rest), do: rest
+
   ## Inlines
 
   @doc """

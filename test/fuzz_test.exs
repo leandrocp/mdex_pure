@@ -5,10 +5,10 @@ defmodule MDExPure.FuzzTest do
   alias MDExPure.Test.Fixtures
 
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
-                 [:relaxed_tasklist_matching, :tasklist_in_table]
+                 [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes]
-  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter]
+  @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -28,7 +28,9 @@ defmodule MDExPure.FuzzTest do
          {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil},
          {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil},
          {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil},
-         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil}
+         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil},
+         {"a[^1] b[^x] c[^1] ![^1]\n\n[^x]: X[^1]\n    [^n]: nested[^x]\n\n[^1]: one\n\n    two\n[^1]: dup\n> [^q]: q\n", @all, nil},
+         {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u\n", @none, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

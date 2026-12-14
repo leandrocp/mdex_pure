@@ -1,0 +1,145 @@
+defmodule MDExPure.Parser.Footnotes do
+  @moduledoc false
+
+  alias MDExPure.{FootnoteDefinition, FootnoteReference, Strings}
+
+  @doc """
+  comrak's `define_footnote_labels`: the normalized name of every footnote definition under `blocks`.
+  """
+  def labels(blocks), do: labels(blocks, MapSet.new())
+
+  defp labels(blocks, labels) do
+    Enum.reduce(blocks, labels, fn
+      %{type: :footnote_definition, name: name, children: children}, labels -> labels(children, MapSet.put(labels, Strings.normalize_label(name)))
+      %{children: children}, labels -> labels(children, labels)
+    end)
+  end
+
+  @doc """
+  comrak's `process_footnotes`: numbers the references in the order their
+  definitions are first referenced and, unless `leave` is set, moves the
+  referenced definitions to the end of the document in that order and drops
+  the other ones.
+  """
+  def process(%MDExPure.Document{nodes: nodes} = document, leave) do
+    {definitions, in_document_order} = collect(nodes, {%{}, []})
+    state = %{definitions: definitions, order: [], count: 0, pending: :queue.new(), walked: %{}}
+    {nodes, state} = number(nodes, state)
+    state = walk_definitions(state, Enum.reverse(in_document_order), leave)
+
+    if leave do
+      %{document | nodes: resolve(nodes, state, true)}
+    else
+      moved = for label <- Enum.reverse(state.order), do: definition(label, state, false)
+      %{document | nodes: resolve(nodes, state, false) ++ moved}
+    end
+  end
+
+  defp collect(nodes, acc) do
+    Enum.reduce(nodes, acc, fn
+      %FootnoteDefinition{name: name, nodes: nodes} = node, {definitions, order} ->
+        label = Strings.normalize_label(name)
+
+        acc =
+          if is_map_key(definitions, label),
+            do: {definitions, order},
+            else:
+              {Map.put(definitions, label, %{node: node, ix: nil, total_references: 0, name: Strings.normalize_label(name, :preserve)}),
+               [label | order]}
+
+        collect(nodes, acc)
+
+      %{nodes: nodes}, acc ->
+        collect(nodes, acc)
+
+      _leaf, acc ->
+        acc
+    end)
+  end
+
+  defp walk_definitions(state, in_document_order, leave) do
+    case :queue.out(state.pending) do
+      {{:value, label}, pending} ->
+        walk_definitions(walk_definition(%{state | pending: pending}, label), in_document_order, leave)
+
+      {:empty, _pending} ->
+        case leave && Enum.drop_while(in_document_order, &is_map_key(state.walked, &1)) do
+          [label | in_document_order] -> walk_definitions(walk_definition(state, label), in_document_order, leave)
+          _ -> state
+        end
+    end
+  end
+
+  defp walk_definition(state, label) do
+    state = put_in(state.walked[label], [])
+    {nodes, state} = number(state.definitions[label].node.nodes, state)
+    put_in(state.walked[label], nodes)
+  end
+
+  defp number(nodes, state), do: Enum.map_reduce(nodes, state, &number_node/2)
+
+  defp number_node(%FootnoteDefinition{name: name, sourcepos: sourcepos} = node, state) do
+    label = Strings.normalize_label(name)
+
+    case state.definitions do
+      %{^label => %{node: %{sourcepos: ^sourcepos}}} -> {{:definition, label}, state}
+      _ -> {{:duplicate, node}, state}
+    end
+  end
+
+  defp number_node(%FootnoteReference{name: name} = node, state) do
+    label = Strings.normalize_label(name)
+    definition = Map.fetch!(state.definitions, label)
+
+    {ix, state} =
+      case definition.ix do
+        nil -> {state.count + 1, %{state | order: [label | state.order], count: state.count + 1, pending: :queue.in(label, state.pending)}}
+        ix -> {ix, state}
+      end
+
+    total_references = definition.total_references + 1
+    state = put_in(state.definitions[label], %{definition | ix: ix, total_references: total_references})
+    {%{node | ix: ix, ref_num: total_references, name: definition.name}, state}
+  end
+
+  defp number_node(%{nodes: nodes} = node, state) do
+    {nodes, state} = number(nodes, state)
+    {%{node | nodes: nodes}, state}
+  end
+
+  defp number_node(node, state), do: {node, state}
+
+  defp resolve(nodes, state, leave) do
+    Enum.flat_map(nodes, fn
+      {:definition, label} -> if leave, do: [definition(label, state, true)], else: []
+      {:duplicate, node} -> if leave, do: [%{node | nodes: resolve_unwalked(node.nodes, state)}], else: []
+      %{nodes: nodes} = node -> [%{node | nodes: resolve(nodes, state, leave)}]
+      node -> [node]
+    end)
+  end
+
+  defp resolve_unwalked(nodes, state) do
+    Enum.map(nodes, fn
+      %FootnoteDefinition{} = node ->
+        case number_node(node, state) do
+          {{:definition, label}, _state} -> definition(label, state, true)
+          {{:duplicate, node}, _state} -> %{node | nodes: resolve_unwalked(node.nodes, state)}
+        end
+
+      %{nodes: nodes} = node ->
+        %{node | nodes: resolve_unwalked(nodes, state)}
+
+      node ->
+        node
+    end)
+  end
+
+  defp definition(label, state, leave) do
+    %{node: node, ix: ix, name: name, total_references: total_references} = Map.fetch!(state.definitions, label)
+    nodes = resolve(Map.get(state.walked, label, node.nodes), state, leave)
+
+    if ix,
+      do: %{node | nodes: nodes, name: name, total_references: total_references},
+      else: %{node | nodes: nodes}
+  end
+end

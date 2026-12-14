@@ -4,15 +4,13 @@
 # it is removed from here, so this file only gets shorter.
 %{
   html: %{
-    "gfm/extensions.txt" => [23..25],
-    "gfm/regression.txt" => [13, 20..22],
     "docs/extensions/alerts.md" => [1..3, 5, 8, 10..28, 30..33, 35..37],
     "docs/extensions/attributes.md" => [1..3, 5..6, 8..17, 19..20, 23..27, 29..35, 37..48],
     "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/cjk-friendly-emphasis.md" => [1..3, 5],
     "docs/extensions/description-lists.md" => [1..3, 5, 8..10, 13..35, 38..40, 43..47],
-    "docs/extensions/footnotes.md" => [1..2, 5..14, 16..17, 19, 21..27, 29..34, 36],
+    "docs/extensions/footnotes.md" => [29..30],
     "docs/extensions/greentext.md" => [1..3, 5..6],
     "docs/extensions/grid-table.md" => [1..2, 6, 8..9, 11..13, 15..32, 34, 36, 39, 41..50, 52..54],
     "docs/extensions/highlight.md" => [1..2],
@@ -28,7 +26,7 @@
     "docs/extensions/strikethrough.md" => [21..22, 24, 26],
     "docs/extensions/subtext.md" => [1],
     "docs/extensions/superscript-subscript.md" => [1..3, 6, 8..15, 18..32],
-    "docs/extensions/table.md" => [43..47],
+    "docs/extensions/table.md" => [43..45, 47],
     "docs/extensions/tasklist.md" => [50],
     "docs/extensions/underline.md" => [1..2],
     "docs/extensions/wikilinks.md" => [1..11, 13..15, 17..19, 21..29, 31..38],
@@ -49,15 +47,13 @@
     "docs/options/sourcepos.md" => [3]
   },
   ast: %{
-    "gfm/extensions.txt" => [23..25],
-    "gfm/regression.txt" => [13, 20..22],
     "docs/extensions/alerts.md" => [1..3, 5, 8, 10..28, 30..33, 35..37],
     "docs/extensions/attributes.md" => [1..3, 5..6, 8..17, 19..20, 23..27, 29..35, 37..48],
     "docs/extensions/autolink.md" => [44],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/cjk-friendly-emphasis.md" => [1..3, 5],
     "docs/extensions/description-lists.md" => [1..3, 5, 8..10, 13..35, 38..40, 43..47],
-    "docs/extensions/footnotes.md" => [1..2, 5..14, 16..17, 19, 21..27, 29..34, 36],
+    "docs/extensions/footnotes.md" => [29..30],
     "docs/extensions/greentext.md" => [1..3, 5..6],
     "docs/extensions/grid-table.md" => [1..2, 6, 8..9, 11..13, 15..32, 34, 36, 39, 41..50, 52..54],
     "docs/extensions/highlight.md" => [1..2],
@@ -73,7 +69,7 @@
     "docs/extensions/strikethrough.md" => [21..22, 24, 26],
     "docs/extensions/subtext.md" => [1],
     "docs/extensions/superscript-subscript.md" => [1..3, 5..6, 8..15, 18..32],
-    "docs/extensions/table.md" => [43..47],
+    "docs/extensions/table.md" => [43..45, 47],
     "docs/extensions/tasklist.md" => [50],
     "docs/extensions/underline.md" => [1..2],
     "docs/extensions/wikilinks.md" => [1..11, 13..15, 17..19, 21..29, 31..38],
@@ -88,7 +84,7 @@
     "docs/options/grid-table-width-unit.md" => [1..2],
     "docs/options/grid-table-widths.md" => [1..2],
     "docs/options/hardbreaks.md" => [12..13],
-    "docs/options/header-id-prefix.md" => [11, 13, 18, 20..21],
+    "docs/options/header-id-prefix.md" => [18, 20..21],
     "docs/options/sourcepos.md" => [3]
   }
 }

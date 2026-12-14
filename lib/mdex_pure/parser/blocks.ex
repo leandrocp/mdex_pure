@@ -13,6 +13,7 @@ defmodule MDExPure.Parser.Blocks do
   import MDExPure.Strings, only: [isspace: 1]
 
   alias MDExPure.Entity
+  alias MDExPure.Parser.Footnotes
   alias MDExPure.Parser.Inlines
   alias MDExPure.Parser.Table
   alias MDExPure.Scanners
@@ -141,6 +142,8 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp continues(p, %{type: :block_quote}, _rest), do: parse_block_quote_prefix(p)
+  defp continues(%{indent: indent} = p, %{type: :footnote_definition}, _rest) when indent >= 4, do: {true, advance_offset(p, 4, true)}
+  defp continues(p, %{type: :footnote_definition}, _rest), do: {p.blank, p}
   defp continues(p, %{type: :item} = item, rest), do: parse_node_item_prefix(p, item, rest)
   defp continues(p, %{type: :code_block} = code_block, _rest), do: parse_code_block_prefix(p, code_block)
   defp continues(p, %{type: :html_block, block_type: type}, _rest), do: {type <= 5 or not p.blank, p}
@@ -263,7 +266,9 @@ defmodule MDExPure.Parser.Blocks do
         found ->
           {true, p}
 
-        opened = handle_list(p, container, indented) || handle_code_block(p, indented, maybe_lazy) || handle_table(p, container, indented) ->
+        opened =
+            (not indented && handle_footnote(p)) || handle_list(p, container, indented) || handle_code_block(p, indented, maybe_lazy) ||
+              handle_table(p, container, indented) ->
           {true, opened}
 
         true ->
@@ -278,6 +283,21 @@ defmodule MDExPure.Parser.Blocks do
       p = advance_offset(p, p.first_nonspace + 1 - p.offset, false)
       p = if space_or_tab?(byte_at(p.line, p.offset)), do: advance_offset(p, 1, true), else: p
       add_child(p, :block_quote, startpos + 1)
+    end
+  end
+
+  defp handle_footnote(%{line: line, first_nonspace: first_nonspace} = p) do
+    with ?[ <- byte_at(line, first_nonspace),
+         true <- option(p, :extension, :footnotes),
+         matched when matched != nil <- Scanners.footnote_definition(rest(line, first_nonspace)),
+         true <- length(p.stack) - p.unmatched <= @max_nesting_depth do
+      [name | _] = :binary.split(binary_part(line, first_nonspace + 2, matched - 2), "]")
+
+      p
+      |> advance_offset(first_nonspace + matched - p.offset, false)
+      |> add_child(:footnote_definition, first_nonspace + 1, %{name: name})
+    else
+      _ -> nil
     end
   end
 
@@ -660,7 +680,7 @@ defmodule MDExPure.Parser.Blocks do
     if can_contain?(hd(p.stack).type, type), do: p, else: p |> close_top() |> make_room(type)
   end
 
-  defp can_contain?(parent, child) when parent in [:document, :block_quote, :item], do: child != :item
+  defp can_contain?(parent, child) when parent in [:document, :block_quote, :item, :footnote_definition], do: child != :item
   defp can_contain?(:list, child), do: child == :item
   defp can_contain?(:table, child), do: child == :table_row
   defp can_contain?(_parent, _child), do: false
@@ -835,16 +855,17 @@ defmodule MDExPure.Parser.Blocks do
         else: document
 
     tasklist = option(p, :extension, :tasklist)
+    footnotes = if option(p, :extension, :footnotes), do: Footnotes.labels(document.children)
 
     context = %{
-      inline_options: Inlines.options(p.options),
+      inline_options: Map.put(Inlines.options(p.options), :footnotes, footnotes),
       crlf_lines: p.crlf_lines,
       item_task: if(tasklist, do: :item),
       cell_task: if(tasklist and option(p, :parse, :tasklist_in_table), do: :cell)
     }
 
     {node, _refmap} = to_node(document, p.refmap, context)
-    node
+    if footnotes, do: Footnotes.process(node, option(p, :parse, :leave_footnote_definitions)), else: node
   end
 
   # With `parse: [sourcepos_chars: true]`, the columns of every `sourcepos`
@@ -933,7 +954,7 @@ defmodule MDExPure.Parser.Blocks do
         block.type in [:thematic_break, :table, :table_row] ->
           block.end
 
-        block.type in [:list, :item] ->
+        block.type in [:list, :item, :footnote_definition] ->
           case block.children do
             [last_child | _] -> last_child.end
             [] -> max(last_content_end, p.last_content_line_end)
@@ -1145,6 +1166,11 @@ defmodule MDExPure.Parser.Blocks do
   defp to_node(%{type: :block_quote} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
     {%MDExPure.BlockQuote{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :footnote_definition} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.FootnoteDefinition{nodes: nodes, name: block.name, total_references: 0, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :list} = block, refmap, context) do

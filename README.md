@@ -38,6 +38,24 @@ mdex_pure is not on Hex and is not complete. Ported so far: CommonMark, with the
 
 The dev chores are [mise](https://mise.jdx.dev) tasks in `mise.toml`; `mise tasks` lists them. `mise run vendor-fixtures PATH_TO_COMRAK_CHECKOUT` copies the example files from a comrak checkout at a release tag, with the submodules `vendor/commonmark-spec` and `vendor/cmark-gfm` initialized, and makes the edits to the GFM files that comrak's `script/cibuild` makes.
 
+## Laws
+
+`laws/` is a second Mix project that proves properties of mdex_pure's functions for every input, with [Lynx](https://hex.pm/packages/lynx). Lynx translates the compiled functions to Lean 4, and Lean's kernel checks the proof written next to each law. It needs Elixir 1.18 or later and [Elan](https://github.com/leanprover/elan) with `lake` on `PATH`, so it is not part of the root project: the root `mix test` runs on Elixir 1.16 and never compiles Lynx.
+
+```sh
+cd laws
+mix deps.get
+mix test --only laws
+```
+
+The first run builds Lynx's Lean library, which takes about three minutes. The Laws workflow runs the same command on every push to `main` that changes `lib/`, `priv/` or `laws/`, on Elixir 1.20.5, OTP 28 and Lean 4.36.0. A law holds for the code those versions compile.
+
+Proven so far, in `laws/test/`:
+
+- `MDExPure.Parser.Cjk.cjk?/1` and `MDExPure.Unicode.punctuation?/1` return `true` or `false` for every integer.
+- `MDExPure.Strings.trim_slice/1` and `MDExPure.Strings.unescape/1` return, for every binary, a binary that is not longer than the input.
+- `MDExPure.Html.escape/1` returns, for every binary, iodata without a `<`, `>`, `"` or NUL byte.
+
 ## Data
 
 `priv/entities.tsv` holds the named character references of the HTML Standard, from https://html.spec.whatwg.org/entities.json (CC BY 4.0), as `entity<TAB>code points`. `MDExPure.Entity` compiles it into function clauses.

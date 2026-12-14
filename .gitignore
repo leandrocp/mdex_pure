@@ -7,5 +7,8 @@ erl_crash.dump
 *.ez
 mdex_pure-*.tar
 /tmp/
+/laws/_build/
+/laws/deps/
+/laws/tmp/
 /.elixir_ls/
 /.lexical/

@@ -1,0 +1,66 @@
+name: Laws
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "priv/**"
+      - "laws/**"
+      - "mix.exs"
+      - "mix.lock"
+      - ".github/workflows/laws.yml"
+  workflow_dispatch:
+
+jobs:
+  laws:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: laws
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1.24.1
+        with:
+          elixir-version: "1.20.5"
+          otp-version: "28"
+
+      - name: Restore Lean
+        id: lean
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.elan
+          key: elan-${{ hashFiles('laws/lean-toolchain') }}
+
+      - name: Install Lean
+        if: steps.lean.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --silent --show-error --location https://elan.lean-lang.org/elan-init.sh --output elan-init.sh
+          sh elan-init.sh -y --default-toolchain none --no-modify-path
+          rm elan-init.sh
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      - name: Put Lean on PATH
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Restore Lynx
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            laws/deps
+            laws/_build
+          key: lynx-${{ hashFiles('laws/mix.lock', 'laws/lean-toolchain') }}
+
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Verify the laws
+        env:
+          LYNX_DEBUG: lean
+        run: mix test --only laws

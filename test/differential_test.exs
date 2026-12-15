@@ -3,21 +3,17 @@ defmodule MDExPure.DifferentialTest do
   use ExUnit.Case, async: true
 
   alias MDExPure.Test.Fixtures
+  alias MDExPure.Test.Reference
 
   @known_failures Fixtures.known_failures()
 
   test "MDExPure defines every struct MDExNative.Comrak defines, with the same fields and defaults" do
-    natives =
-      for module <- Application.spec(:mdex_native, :modules),
-          match?(["MDExNative", "Comrak", _name], Module.split(module)),
-          Code.ensure_loaded?(module) and function_exported?(module, :__struct__, 0),
-          do: module
+    structs = Reference.structs()
 
-    assert length(natives) == 61
+    assert length(structs) == 61
 
-    for native <- natives do
-      assert %pure{} = converted = Fixtures.to_pure(native.__struct__())
-      assert pure.__struct__() == converted
+    for %pure{} = struct <- structs do
+      assert pure.__struct__() == struct
     end
   end
 
@@ -797,14 +793,14 @@ defmodule MDExPure.DifferentialTest do
 
   test "documents, HTML, XML and CommonMark of hand-written documents" do
     for {markdown, options} <- @documents do
-      {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+      {:ok, reference_document} = Reference.parse_document(markdown, options)
 
-      assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, Fixtures.to_pure(reference_document)}}
-      assert {markdown, MDExPure.markdown_to_html(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_html(markdown, options)}
-      assert {markdown, MDExPure.markdown_to_xml(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_xml(markdown, options)}
+      assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, reference_document}}
+      assert {markdown, MDExPure.markdown_to_html(markdown, options)} == {markdown, Reference.markdown_to_html(markdown, options)}
+      assert {markdown, MDExPure.markdown_to_xml(markdown, options)} == {markdown, Reference.markdown_to_xml(markdown, options)}
 
-      assert {markdown, MDExPure.document_to_commonmark(Fixtures.to_pure(reference_document), options)} ==
-               {markdown, MDExNative.Comrak.document_to_commonmark(reference_document, options)}
+      assert {markdown, MDExPure.document_to_commonmark(reference_document, options)} ==
+               {markdown, Reference.document_to_commonmark(reference_document, options)}
     end
   end
 
@@ -835,10 +831,7 @@ defmodule MDExPure.DifferentialTest do
 
     for markdown <- documents do
       options = [extension: [table: true, grid_table: true, front_matter_delimiter: "---"], render: [sourcepos: true]]
-      {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
-      {:ok, html} = MDExPure.markdown_to_html(markdown, options)
-
-      assert html == reference_html
+      assert Reference.same?(:markdown_to_html, [[markdown, options]], [MDExPure.markdown_to_html(markdown, options)])
     end
   end
 
@@ -854,10 +847,12 @@ defmodule MDExPure.DifferentialTest do
     for chunk <- Enum.chunk_every(chars, 64) do
       rows = for char <- chunk, do: ["|", <<char::utf8>>, String.duplicate(" ", 4 - MDExPure.Unicode.width(char)), "|\n"]
       markdown = IO.iodata_to_binary(["+----+\n", rows, "+----+\n"])
-      {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+      {:ok, html} = MDExPure.markdown_to_html(markdown, options)
 
-      assert String.starts_with?(reference_html, "<table"), "a character from #{hd(chunk)} to #{List.last(chunk)} has another width in comrak"
-      assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
+      assert String.starts_with?(html, "<table")
+
+      assert Reference.same?(:markdown_to_html, [[markdown, options]], [{:ok, html}]),
+             "a character from #{hd(chunk)} to #{List.last(chunk)} has another width in comrak"
     end
   end
 
@@ -867,7 +862,7 @@ defmodule MDExPure.DifferentialTest do
     markdown = separator <> String.duplicate("|" <> String.duplicate("a|", 200) <> "\n" <> separator, 200)
     options = [extension: [grid_table: true]]
 
-    assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, options)
+    assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, options)
   end
 
   test "reference expansion limit counts the bytes after the front matter" do
@@ -875,7 +870,7 @@ defmodule MDExPure.DifferentialTest do
       "---\n" <> String.duplicate("a", 200_000) <> "\n---\n[a]: /" <> String.duplicate("u", 1_000) <> "\n\n" <> String.duplicate("[a] ", 150) <> "\n"
 
     options = [extension: [front_matter_delimiter: "---"]]
-    {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+    {:ok, reference_html} = Reference.markdown_to_html(markdown, options)
     {:ok, html} = MDExPure.markdown_to_html(markdown, options)
 
     assert html == reference_html
@@ -909,7 +904,7 @@ defmodule MDExPure.DifferentialTest do
     for render <- [[attributes: true, unsafe: true], [unsafe: true], [attributes: true], [attributes: true, unsafe: true, sourcepos: true]],
         extension <- [[], [header_id_prefix: "p-"]] do
       options = [render: render, extension: extension]
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1156,21 +1151,21 @@ defmodule MDExPure.DifferentialTest do
   test "document_to_html/2 escapes the braces lol_html reads as text of a code element" do
     for html <- @raw_html, extension <- [[phoenix_heex: true], []] do
       reference =
-        MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: [%MDExNative.Comrak.Raw{literal: html}]}, extension: extension)
+        Reference.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, extension: extension)
 
       assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, extension: extension)} == {html, reference}
     end
   end
 
   test "every shortcode of priv/emoji_shortcodes.tsv" do
-    shortcodes = for line <- File.stream!("priv/emoji_shortcodes.tsv"), do: line |> String.split("\t") |> hd()
+    shortcodes = for line <- File.stream!(Path.expand("../priv/emoji_shortcodes.tsv", __DIR__)), do: line |> String.split("\t") |> hd()
     markdown = Enum.map_join(shortcodes, &"a :#{&1}: ![:#{&1}:](/u) :#{&1}x: :#{String.upcase(&1)}:\n\n")
     options = [extension: [shortcodes: true], render: [sourcepos: true]]
-    {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+    {:ok, reference_document} = Reference.parse_document(markdown, options)
 
     assert length(shortcodes) > 1_900
-    assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, options)
-    assert MDExPure.parse_document(markdown, options) == {:ok, Fixtures.to_pure(reference_document)}
+    assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, options)
+    assert MDExPure.parse_document(markdown, options) == {:ok, reference_document}
   end
 
   test "dangerous_url?/1 is comrak's dangerous_url" do
@@ -1180,7 +1175,7 @@ defmodule MDExPure.DifferentialTest do
         ["", " javascript:x", "java script:x", "mailto:a@b.cc", "javascript", "é"]
 
     for url <- urls do
-      assert {url, MDExPure.dangerous_url?(url)} == {url, MDExNative.Comrak.dangerous_url?(url)}
+      assert {url, MDExPure.dangerous_url?(url)} == {url, Reference.dangerous_url?(url)}
     end
   end
 
@@ -1195,7 +1190,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     options = [render: [unsafe: true], sanitize: nil]
-    assert MDExNative.Comrak.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
+    assert Reference.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
 
     for sanitize <- [nil, false] do
       options = [render: [unsafe: true], sanitize: sanitize]
@@ -1226,7 +1221,7 @@ defmodule MDExPure.DifferentialTest do
           [render: [ol_width: -1]],
           %{extension: %{tagfilter: "yes"}, render: %{unsafe: true}}
         ] do
-      assert catch_error(MDExNative.Comrak.markdown_to_html("no link here", options))
+      assert catch_error(Reference.markdown_to_html("no link here", options))
 
       for result <- [
             MDExPure.parse_document("no link here", options),
@@ -1246,7 +1241,7 @@ defmodule MDExPure.DifferentialTest do
           [budget: [parse_time: 2 ** 64]],
           [syntax_highlight: [engine: :bogus]]
         ] do
-      assert catch_error(MDExNative.Comrak.markdown_to_html("x", options))
+      assert catch_error(Reference.markdown_to_html("x", options))
       assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.markdown_to_html("x", options)}
     end
 
@@ -1279,25 +1274,25 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for markdown <- inputs, function <- functions, options <- [[], [sanitize: :default], [budget: [parse_time: 5]]] do
-      assert {:error, %{reason: :invalid_utf8}} = apply(MDExNative.Comrak, function, [markdown, options])
+      assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, options])
 
       assert {markdown, function, options, {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}} ==
                {markdown, function, options, apply(MDExPure, function, [markdown, options])}
     end
 
     for function <- functions do
-      assert catch_error(apply(MDExNative.Comrak, function, [<<255>>, [extension: [table: 1]]]))
+      assert catch_error(apply(Reference, function, [<<255>>, [extension: [table: 1]]]))
       assert {:error, %NimbleOptions.ValidationError{}} = apply(MDExPure, function, [<<255>>, [extension: [table: 1]]])
     end
 
     assert Exception.message(%MDExPure.InvalidInputError{reason: :invalid_utf8}) ==
-             Exception.message(%MDExNative.InvalidInputError{reason: :invalid_utf8})
+             Reference.invalid_input_message(:invalid_utf8)
 
     assert Exception.message(%MDExPure.InvalidInputError{reason: :invalid_document}) ==
-             Exception.message(%MDExNative.InvalidInputError{reason: :invalid_document})
+             Reference.invalid_input_message(:invalid_document)
 
     for markdown <- ["\uFFFF", "\u{10FFFF}", "\uFEFF", <<0>>] do
-      assert {:ok, _html} = MDExNative.Comrak.markdown_to_html(markdown, [])
+      assert {:ok, _html} = Reference.markdown_to_html(markdown, [])
       assert {:ok, _html} = MDExPure.markdown_to_html(markdown, [])
     end
   end
@@ -1313,7 +1308,7 @@ defmodule MDExPure.DifferentialTest do
           [extension: nil, parse: nil, render: nil],
           %{extension: nil, parse: %{smart: true}, render: nil}
         ] do
-      assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, MDExNative.Comrak.markdown_to_html(markdown, options)}
+      assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, Reference.markdown_to_html(markdown, options)}
     end
   end
 
@@ -1335,11 +1330,11 @@ defmodule MDExPure.DifferentialTest do
     markdown = "a www.b.c `d`{.e}\n\n1. f\n"
 
     for options <- [[], %{}, [extension: [], parse: [], render: []], %{extension: %{}, parse: %{}, render: %{}}] do
-      assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, [])
+      assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, [])
     end
 
     options = %{extension: %{table: true, autolink: true}, render: %{sourcepos: true}}
-    assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, options)
+    assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, options)
   end
 
   test "document_to_html/2 writes a Raw node as it is" do
@@ -1357,7 +1352,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escape: true]], [extension: [tagfilter: true, phoenix_heex: true], render: [unsafe: true]]] do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1385,7 +1380,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true]], [render: [compact_html: true, escape: true]]] do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1429,7 +1424,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true, unsafe: true]]] do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1453,7 +1448,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true]]] do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1540,7 +1535,7 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- option_sets do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1616,17 +1611,17 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escaped_char_spans: true]], [extension: [math_code: true]]] do
-      reference = MDExNative.Comrak.document_to_xml(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_xml(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_xml(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
 
     for options <- [[], [extension: [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]]],
-        {pure, native} <- Enum.zip(nodes.(MDExPure), nodes.(MDExNative.Comrak)),
-        native.__struct__ not in [MDExNative.Comrak.TableRow, MDExNative.Comrak.GridTable] do
-      reference = MDExNative.Comrak.document_to_commonmark(%MDExNative.Comrak.Document{nodes: [native]}, options)
+        %module{} = node <- nodes.(MDExPure),
+        module not in [MDExPure.TableRow, MDExPure.GridTable] do
+      reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: [node]}, options)
 
-      assert {options, native, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: [pure]}, options)} == {options, native, reference}
+      assert {options, node, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: [node]}, options)} == {options, node, reference}
     end
   end
 
@@ -1683,7 +1678,7 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- [[], all, Keyword.put(all, :render, width: 8, list_style: :plus, gfm_quirks: true)] do
-      reference = MDExNative.Comrak.document_to_commonmark(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1705,7 +1700,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, compact_html: true]], [extension: [ofm_block_ids: true]]] do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1730,7 +1725,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [parse: [relaxed_autolinks: true]], [parse: [relaxed_autolinks: true], render: [sourcepos: true, ignore_empty_links: true]]] do
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
@@ -1738,7 +1733,7 @@ defmodule MDExPure.DifferentialTest do
 
   test "anchorize/1 returns the first id comrak gives a heading" do
     for text <- ["Hello World", "", " ", "Ticks aren't in", "ΟΔΥΣΣΕΎΣ ΑΣ. Σ", "a-b_c 1²½ é́ 好", "İstanbul ǅ ẞ", "<b> &amp; \t\n"] do
-      assert {text, MDExPure.anchorize(text)} == {text, MDExNative.Comrak.anchorize(text)}
+      assert {text, MDExPure.anchorize(text)} == {text, Reference.anchorize(text)}
     end
   end
 

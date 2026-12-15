@@ -137,7 +137,7 @@ defmodule MDExPure.Test.Fixtures do
   def expected_html(%{expect: :reference} = example, options), do: html(example, reference_html(example, options))
 
   def reference_html(example, options) do
-    {:ok, html} = MDExNative.Comrak.markdown_to_html(example.markdown, options)
+    {:ok, html} = MDExPure.Test.Reference.markdown_to_html(example.markdown, options)
     html
   end
 
@@ -215,9 +215,9 @@ defmodule MDExPure.Test.Fixtures do
   mdex_pure's document for an example and mdex_native's, for `check/4`.
   """
   def ast_result(example, options) do
-    {:ok, native} = MDExNative.Comrak.parse_document(example.markdown, options)
+    {:ok, reference} = MDExPure.Test.Reference.parse_document(example.markdown, options)
     actual = with {:ok, document} <- MDExPure.parse_document(example.markdown, options), do: document
-    {actual, to_pure(native)}
+    {actual, reference}
   end
 
   @doc """

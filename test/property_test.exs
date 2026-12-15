@@ -8,7 +8,9 @@ defmodule MDExPure.PropertyTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias MDExPure.Test.Fixtures
+  alias MDExPure.Test.Reference
+
+  @seed 1
 
   @line_starts ["", " ", "  ", "   ", "    ", "\t", "> ", ">", ">  ", " > ", ">\t", "- ", "* ", "+ ", "-\t", "  - ", "    - ", "1. ", "2) ", "10. "] ++
                  ["1.  ", "   1. ", "- > ", "> - "] ++
@@ -286,7 +288,8 @@ defmodule MDExPure.PropertyTest do
     check all(
             lines <- list_of(line, min_length: 1, max_length: 9),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       assert_same_as_reference(Enum.join(lines), options)
     end
@@ -298,7 +301,8 @@ defmodule MDExPure.PropertyTest do
             pieces <- list_of(member_of(@inline_pieces ++ @math_pieces), min_length: 1, max_length: 30),
             ending <- member_of(["", "\n"]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       assert_same_as_reference(IO.iodata_to_binary([start, pieces, ending]), options)
     end
@@ -337,7 +341,8 @@ defmodule MDExPure.PropertyTest do
                 max_length: 6
               ),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       preface = if preface == "", do: "", else: preface <> indent
       assert_same_as_reference(IO.iodata_to_binary([container, preface, header, header_ending, indent, delimiter, "\n", lines]), options)
@@ -384,7 +389,8 @@ defmodule MDExPure.PropertyTest do
             enabled <-
               fixed_list(for key <- @delimiter_extensions, do: tuple({constant(key), frequency([{1, constant(false)}, {3, constant(true)}])})),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &Keyword.merge(&1, enabled))
       assert_same_as_reference(IO.iodata_to_binary([start, first, ending]), options)
@@ -418,7 +424,8 @@ defmodule MDExPure.PropertyTest do
             lines <- list_of(frequency([{4, line}, {1, member_of(@heex_other_lines)}]), min_length: 1, max_length: 7),
             options <- options(),
             phoenix_heex <- frequency([{9, constant(true)}, {1, constant(false)}]),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       assert_same_as_reference(Enum.join(lines), put_in(options, [:extension, :phoenix_heex], phoenix_heex))
     end
@@ -459,11 +466,12 @@ defmodule MDExPure.PropertyTest do
     check all(
             pieces <- list_of(frequency([{3, start_tag}, {2, end_tag}, {4, member_of(@html_text)}]), min_length: 1, max_length: 24),
             phoenix_heex <- frequency([{9, constant(true)}, {1, constant(false)}]),
-            max_runs: 2_000
+            max_runs: 2_000,
+            initial_seed: @seed
           ) do
       html = Enum.join(pieces)
       options = [extension: [phoenix_heex: phoenix_heex]]
-      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: [%MDExNative.Comrak.Raw{literal: html}]}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, options)
 
       assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, options)} == {html, reference}
     end
@@ -642,7 +650,8 @@ defmodule MDExPure.PropertyTest do
             ending <- member_of(["\n", "\n", "\n", "\n", "\r\n", "\r"]),
             enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       tables =
         for [top | lines] <- tables do
@@ -792,7 +801,8 @@ defmodule MDExPure.PropertyTest do
                     do: tuple({constant(key), frequency([{2, constant(false)}, {3, constant(true)}])})
               ),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &Keyword.merge(&1, enabled))
       assert_same_as_reference([start, body, ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending), options)
@@ -856,7 +866,8 @@ defmodule MDExPure.PropertyTest do
             line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
             enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &Keyword.put(&1, :ofm_callouts, enabled))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
@@ -953,7 +964,8 @@ defmodule MDExPure.PropertyTest do
             line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
             enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &Keyword.put(&1, :ofm_comments, enabled))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
@@ -996,7 +1008,8 @@ defmodule MDExPure.PropertyTest do
             line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
             enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &(&1 |> Keyword.put(:inline_footnotes, enabled) |> Keyword.put(:footnotes, true)))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
@@ -1113,7 +1126,8 @@ defmodule MDExPure.PropertyTest do
             line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
             enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &Keyword.put(&1, :block_directive, enabled))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
@@ -1140,7 +1154,8 @@ defmodule MDExPure.PropertyTest do
             enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
             prefix <- member_of([nil, nil, "", "^", "h-", "^a"]),
             options <- options(),
-            max_runs: 1_000
+            max_runs: 1_000,
+            initial_seed: @seed
           ) do
       options = Keyword.update!(options, :extension, &(&1 |> Keyword.put(:ofm_block_ids, enabled) |> Keyword.put(:header_id_prefix, prefix)))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
@@ -1152,7 +1167,8 @@ defmodule MDExPure.PropertyTest do
   property "Markdown of random bytes is refused or parsed as in mdex_native" do
     check all(
             parts <-
-              list_of(one_of([string(:printable, max_length: 6), binary(max_length: 4), member_of(["*", "\n", "[", "`", "<"])]), max_length: 12)
+              list_of(one_of([string(:printable, max_length: 6), binary(max_length: 4), member_of(["*", "\n", "[", "`", "<"])]), max_length: 12),
+            initial_seed: @seed
           ) do
       markdown = IO.iodata_to_binary(parts)
 
@@ -1160,7 +1176,7 @@ defmodule MDExPure.PropertyTest do
         assert_same_as_reference(markdown, [])
       else
         for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
-          assert {:error, %{reason: :invalid_utf8}} = apply(MDExNative.Comrak, function, [markdown, []])
+          assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, []])
           assert {markdown, {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}} == {markdown, apply(MDExPure, function, [markdown, []])}
         end
       end
@@ -1182,14 +1198,14 @@ defmodule MDExPure.PropertyTest do
   end
 
   defp assert_same_as_reference(markdown, options) do
-    {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
-    {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+    {:ok, reference_html} = Reference.markdown_to_html(markdown, options)
+    {:ok, reference_document} = Reference.parse_document(markdown, options)
 
     assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
     assert {:ok, document} = MDExPure.parse_document(markdown, options)
-    assert document == Fixtures.to_pure(reference_document)
+    assert document == reference_document
     assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
-    assert MDExPure.document_to_xml(document, options) == MDExNative.Comrak.markdown_to_xml(markdown, options)
-    assert MDExPure.document_to_commonmark(document, options) == MDExNative.Comrak.document_to_commonmark(reference_document, options)
+    assert MDExPure.document_to_xml(document, options) == Reference.markdown_to_xml(markdown, options)
+    assert MDExPure.document_to_commonmark(document, options) == Reference.document_to_commonmark(reference_document, options)
   end
 end

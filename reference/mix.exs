@@ -1,0 +1,27 @@
+defmodule MDExPureReference.MixProject do
+  use Mix.Project
+
+  def project do
+    [
+      app: :mdex_pure_reference,
+      version: "0.0.0",
+      elixir: "~> 1.15",
+      elixirc_paths: [Path.expand("../test/support", __DIR__)],
+      test_paths: [Path.expand("../test", __DIR__)],
+      test_ignore_filters: [~r"/test/fixtures/"],
+      deps: deps()
+    ]
+  end
+
+  def cli do
+    [preferred_envs: [test: :test]]
+  end
+
+  defp deps do
+    [
+      {:mdex_pure, path: ".."},
+      {:mdex_native, "== 0.3.8"},
+      {:stream_data, "~> 1.0", only: :test}
+    ]
+  end
+end

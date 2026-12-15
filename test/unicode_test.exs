@@ -1,12 +1,14 @@
 defmodule MDExPure.UnicodeTest do
   use ExUnit.Case, async: true
 
+  alias MDExPure.Test.Reference
+
   # Every code point from U+0080. A function: as a module attribute, the list would be compiled into each test that uses it.
   defp codepoints, do: Enum.concat(0x80..0xD7FF, 0xE000..0x10FFFF)
 
   test "punctuation next to a delimiter run, at both ends of every range of priv/unicode/punctuation.txt" do
     codepoints =
-      for line <- File.stream!("priv/unicode/punctuation.txt"),
+      for line <- File.stream!(Path.expand("../priv/unicode/punctuation.txt", __DIR__)),
           not String.starts_with?(line, "#"),
           [first, last] = line |> String.trim() |> String.split("..") |> Enum.map(&String.to_integer(&1, 16)),
           codepoint <- [first - 1, first, last, last + 1],
@@ -50,11 +52,12 @@ defmodule MDExPure.UnicodeTest do
   end
 
   test "anchors, for the lowercase mappings and both ends of every range of priv/unicode" do
-    lowercase = for line <- File.stream!("priv/unicode/lowercase.txt"), do: line |> String.split(";") |> hd() |> String.to_integer(16)
+    lowercase =
+      for line <- File.stream!(Path.expand("../priv/unicode/lowercase.txt", __DIR__)), do: line |> String.split(";") |> hd() |> String.to_integer(16)
 
     ends =
       for file <- ["anchor.txt", "cased.txt", "case_ignorable.txt"],
-          line <- File.stream!(Path.join("priv/unicode", file)),
+          line <- File.stream!(Path.expand("../priv/unicode/#{file}", __DIR__)),
           [first, last] = line |> String.trim() |> String.split("..") |> Enum.map(&String.to_integer(&1, 16)),
           codepoint <- [first - 1, first, last, last + 1],
           codepoint in 0..0xD7FF or codepoint in 0xE000..0x10FFFF,
@@ -75,7 +78,7 @@ defmodule MDExPure.UnicodeTest do
   test "default callout titles, for the uppercase and lowercase mappings of priv/unicode" do
     codepoints =
       for file <- ["uppercase.txt", "lowercase.txt"],
-          line <- File.stream!(Path.join("priv/unicode", file)),
+          line <- File.stream!(Path.expand("../priv/unicode/#{file}", __DIR__)),
           uniq: true,
           do: line |> String.split(";") |> hd() |> String.to_integer(16)
 
@@ -99,34 +102,41 @@ defmodule MDExPure.UnicodeTest do
     |> Enum.chunk_every(2_000)
     |> Enum.flat_map(fn chunk ->
       markdown = Enum.map_join(chunk, "\n", &"> [!#{<<&1::utf8>>}a]\n\n> [!x#{<<&1::utf8>>}]\n")
-      {:ok, reference} = MDExNative.Comrak.markdown_to_html(markdown, options)
 
-      if MDExPure.markdown_to_html(markdown, options) == {:ok, reference} do
+      if Reference.same?(:markdown_to_html, [[markdown, options]], [MDExPure.markdown_to_html(markdown, options)]) do
         []
       else
         Enum.filter(chunk, fn codepoint ->
           markdown = "> [!#{<<codepoint::utf8>>}a]\n\n> [!x#{<<codepoint::utf8>>}]\n"
-          MDExPure.markdown_to_html(markdown, options) != MDExNative.Comrak.markdown_to_html(markdown, options)
+          MDExPure.markdown_to_html(markdown, options) != Reference.markdown_to_html(markdown, options)
         end)
       end
     end)
   end
 
   defp differing_anchors(codepoints) do
-    for codepoint <- codepoints,
-        text <- [
-          <<codepoint::utf8>>,
-          <<"Α", codepoint::utf8, "Σ">>,
-          <<"ΑΣ", codepoint::utf8>>,
-          <<"ΑΣ", codepoint::utf8, "Α">>,
-          <<codepoint::utf8, "Σ">>
-        ],
-        MDExPure.anchorize(text) != MDExNative.Comrak.anchorize(text),
-        do: {codepoint, text}
+    texts =
+      for codepoint <- codepoints,
+          text <- [
+            <<codepoint::utf8>>,
+            <<"Α", codepoint::utf8, "Σ">>,
+            <<"ΑΣ", codepoint::utf8>>,
+            <<"ΑΣ", codepoint::utf8, "Α">>,
+            <<codepoint::utf8, "Σ">>
+          ],
+          do: {codepoint, text}
+
+    texts
+    |> Enum.chunk_every(8_192)
+    |> Enum.flat_map(fn chunk ->
+      if Reference.same?(:anchorize, for({_codepoint, text} <- chunk, do: [text]), for({_codepoint, text} <- chunk, do: MDExPure.anchorize(text))),
+        do: [],
+        else: Enum.filter(chunk, fn {_codepoint, text} -> MDExPure.anchorize(text) != Reference.anchorize(text) end)
+    end)
   end
 
   defp case_folding do
-    for line <- File.stream!("priv/unicode/case_folding.txt"), not String.starts_with?(line, "#"), into: %{} do
+    for line <- File.stream!(Path.expand("../priv/unicode/case_folding.txt", __DIR__)), not String.starts_with?(line, "#"), into: %{} do
       [code, folded] = line |> String.trim() |> String.split("; ")
       {String.to_integer(code, 16), for(code <- String.split(folded, " "), into: "", do: <<String.to_integer(code, 16)::utf8>>)}
     end
@@ -178,8 +188,8 @@ defmodule MDExPure.UnicodeTest do
   defp differing(items, markdown, options \\ []) do
     document = Enum.map_join(items, markdown)
 
-    if MDExPure.markdown_to_html(document, options) == MDExNative.Comrak.markdown_to_html(document, options),
+    if Reference.same?(:markdown_to_html, [[document, options]], [MDExPure.markdown_to_html(document, options)]),
       do: [],
-      else: Enum.filter(items, &(MDExPure.markdown_to_html(markdown.(&1), options) != MDExNative.Comrak.markdown_to_html(markdown.(&1), options)))
+      else: Enum.filter(items, &(MDExPure.markdown_to_html(markdown.(&1), options) != Reference.markdown_to_html(markdown.(&1), options)))
   end
 end

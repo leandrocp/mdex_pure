@@ -264,6 +264,11 @@ File.write!("priv/unicode/width.txt", for({first, last, width} <- ranges, do: [h
 IO.puts("priv/unicode/width.txt: #{length(ranges)} ranges of unicode-width #{version}")
 '''
 
+[tasks.reference]
+description = "Run the tests against mdex_native in reference/ and record its results in test/fixtures/reference.etf"
+dir = "{{config_root}}/reference"
+run = "mix deps.get && mix test --include exhaustive --timeout 600000"
+
 [tasks.fuzz]
 description = "Fuzz fuzz/test/fuzz_test.exs against mdex_native until an input fails"
 usage = '''

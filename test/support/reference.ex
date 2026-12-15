@@ -1,0 +1,166 @@
+defmodule MDExPure.Test.Reference do
+  @moduledoc """
+  What `MDExNative.Comrak` 0.3.8, built on comrak 1.4.0, returns for the calls the tests make.
+
+  `mix test` reads the results recorded in `test/fixtures/reference.etf`. `mise run reference` runs the same
+  tests, with `--include exhaustive`, in `reference/`, a Mix project that has mdex_native, and writes the file
+  again with what `MDExNative.Comrak` returned for every call they made. A call that is not recorded raises,
+  so the properties run with fixed seeds and, without mdex_native, do not shrink a failing input.
+
+  `same?/3` records only a digest of the results, for the tests that compare more output than the file can hold.
+
+  Documents go in and come out as `MDExPure` structs.
+  """
+
+  alias MDExPure.Test.Fixtures
+
+  @path Path.expand("../fixtures/reference.etf", __DIR__)
+  @native MDExNative.Comrak
+
+  @type function_name ::
+          :markdown_to_html
+          | :markdown_to_xml
+          | :parse_document
+          | :document_to_html
+          | :document_to_xml
+          | :document_to_commonmark
+          | :anchorize
+          | :dangerous_url?
+          | :invalid_input_message
+          | :structs
+          | :same?
+  @type call :: {function_name(), [term()]}
+  @type key :: <<_::128>>
+  @type outcome :: {:ok, term()} | {:raise, :error | :exit | :throw, term()}
+  @typep mode :: {:replay, %{key() => outcome()}} | {:record, :ets.tid()}
+
+  @doc """
+  Reads the recorded results, or, when mdex_native is loaded, starts recording and writes the file after the suite.
+  """
+  @spec start() :: :ok
+  def start do
+    if Code.ensure_loaded?(@native) do
+      table = :ets.new(__MODULE__, [:set, :public, :compressed, write_concurrency: true])
+      :persistent_term.put(__MODULE__, {:record, table})
+      ExUnit.after_suite(fn _result -> write(table) end)
+    else
+      :persistent_term.put(__MODULE__, {:replay, @path |> File.read!() |> :erlang.binary_to_term()})
+      Application.put_env(:stream_data, :max_shrinking_steps, 0)
+    end
+
+    :ok
+  end
+
+  @spec markdown_to_html(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
+  def markdown_to_html(markdown, options), do: call({:markdown_to_html, [markdown, options]})
+
+  @spec markdown_to_xml(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
+  def markdown_to_xml(markdown, options), do: call({:markdown_to_xml, [markdown, options]})
+
+  @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.Document.t()} | {:error, map()}
+  def parse_document(markdown, options), do: call({:parse_document, [markdown, options]})
+
+  @spec document_to_html(MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
+  def document_to_html(document, options), do: call({:document_to_html, [document, options]})
+
+  @spec document_to_xml(MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
+  def document_to_xml(document, options), do: call({:document_to_xml, [document, options]})
+
+  @spec document_to_commonmark(MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
+  def document_to_commonmark(document, options), do: call({:document_to_commonmark, [document, options]})
+
+  @spec anchorize(String.t()) :: String.t()
+  def anchorize(text), do: call({:anchorize, [text]})
+
+  @spec dangerous_url?(String.t()) :: boolean()
+  def dangerous_url?(url), do: call({:dangerous_url?, [url]})
+
+  @doc "The message of `MDExNative.InvalidInputError` for `reason`."
+  @spec invalid_input_message(:invalid_utf8 | :invalid_document) :: String.t()
+  def invalid_input_message(reason), do: call({:invalid_input_message, [reason]})
+
+  @doc "The default of every `MDExNative.Comrak` struct, as the `MDExPure` struct of the same name."
+  @spec structs() :: [struct()]
+  def structs, do: call({:structs, []})
+
+  @doc """
+  Whether `results` are what `MDExNative.Comrak` returns for `function` with each of `args_list`, in order.
+  """
+  @spec same?(function_name(), [[term()]], [term()]) :: boolean()
+  def same?(function, args_list, results), do: call({:same?, [function, args_list]}) == digest(results)
+
+  @spec digest(term()) :: key()
+  defp digest(term), do: :erlang.md5(:erlang.term_to_binary(term, [:deterministic]))
+
+  @spec call(call()) :: term()
+  defp call(call) do
+    key = digest(call)
+
+    outcome =
+      case mode() do
+        {:replay, results} ->
+          Map.get_lazy(results, key, fn ->
+            raise "mdex_native's result is not recorded for #{inspect(call, limit: 5, printable_limit: 200)}: `mise run reference` records it and runs the test against mdex_native"
+          end)
+
+        {:record, table} ->
+          record(table, key, call)
+      end
+
+    case outcome do
+      {:ok, result} -> result
+      {:raise, kind, reason} -> :erlang.raise(kind, reason, [])
+    end
+  end
+
+  @spec mode() :: mode()
+  defp mode, do: :persistent_term.get(__MODULE__)
+
+  @spec record(:ets.tid(), key(), call()) :: outcome()
+  defp record(table, key, call) do
+    outcome =
+      try do
+        {:ok, native(call)}
+      catch
+        kind, reason -> {:raise, kind, reason}
+      end
+
+    :ets.insert(table, {key, outcome})
+    outcome
+  end
+
+  @spec native(call()) :: term()
+  defp native({:invalid_input_message, [reason]}), do: Exception.message(struct!(MDExNative.InvalidInputError, reason: reason))
+
+  defp native({:same?, [function, args_list]}), do: digest(Enum.map(args_list, &native({function, &1})))
+
+  defp native({:structs, []}) do
+    for module <- Application.spec(:mdex_native, :modules),
+        match?(["MDExNative", "Comrak", _name], Module.split(module)),
+        Code.ensure_loaded?(module) and function_exported?(module, :__struct__, 0),
+        do: Fixtures.to_pure(module.__struct__())
+  end
+
+  defp native({function, [%MDExPure.Document{} = document, options]}), do: native({function, [to_native(document), options]})
+
+  defp native({function, args}) do
+    case apply(@native, function, args) do
+      {:ok, %{__struct__: _module} = document} -> {:ok, Fixtures.to_pure(document)}
+      result -> result
+    end
+  end
+
+  @spec to_native(term()) :: term()
+  defp to_native(%module{} = node) do
+    ["MDExPure", name] = Module.split(module)
+    struct!(Module.concat(@native, name), Map.new(Map.from_struct(node), fn {key, value} -> {key, to_native(value)} end))
+  end
+
+  defp to_native(nodes) when is_list(nodes), do: Enum.map(nodes, &to_native/1)
+  defp to_native(value), do: value
+
+  @spec write(:ets.tid()) :: :ok
+  defp write(table) do
+    File.write!(@path, :erlang.term_to_binary(Map.new(:ets.tab2list(table)), [:deterministic, compressed: 9]))
+  end
+end

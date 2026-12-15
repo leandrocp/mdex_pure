@@ -3,6 +3,7 @@ defmodule MDExPure.SpecTest do
   use ExUnit.Case, async: true
 
   alias MDExPure.Test.Fixtures
+  alias MDExPure.Test.Reference
 
   @known_failures Fixtures.known_failures()
 
@@ -20,9 +21,9 @@ defmodule MDExPure.SpecTest do
           extra <- [[], [render: [width: 20, list_style: :star, ol_width: 4, prefer_fenced: true]]],
           options = example.flags |> Fixtures.options() |> Keyword.update(:extension, [], &Keyword.delete(&1, :disabled)),
           options = Keyword.merge(options, extra, fn _group, ours, theirs -> Keyword.merge(ours, theirs) end),
-          {:ok, document} = MDExNative.Comrak.parse_document(example.markdown, options) do
-        assert {example.number, MDExPure.document_to_commonmark(Fixtures.to_pure(document), options)} ==
-                 {example.number, MDExNative.Comrak.document_to_commonmark(document, options)}
+          {:ok, document} = Reference.parse_document(example.markdown, options) do
+        assert {example.number, MDExPure.document_to_commonmark(document, options)} ==
+                 {example.number, Reference.document_to_commonmark(document, options)}
       end
     end
   end

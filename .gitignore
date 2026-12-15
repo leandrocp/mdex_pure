@@ -14,3 +14,5 @@ mdex_pure-*.tar
 /fuzz/deps/
 /.elixir_ls/
 /.lexical/
+/reference/_build/
+/reference/deps/

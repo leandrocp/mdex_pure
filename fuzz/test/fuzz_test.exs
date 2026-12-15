@@ -12,7 +12,16 @@ defmodule MDExPure.FuzzTest do
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
-                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments, :inline_footnotes, :ofm_block_ids, :block_directive]
+                [
+                  :wikilinks_title_after_pipe,
+                  :wikilinks_title_before_pipe,
+                  :wikilinks_ignore_embeds,
+                  :ofm_callouts,
+                  :ofm_comments,
+                  :inline_footnotes,
+                  :ofm_block_ids,
+                  :block_directive
+                ]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -24,48 +33,55 @@ defmodule MDExPure.FuzzTest do
        default_info_string <- member_of([nil, "rs", " x y "]),
        front_matter_delimiter <- member_of([nil, "---"]),
        header_id_prefix <- member_of([nil, "", "fn-"]),
+       url_rewriter <- member_of([nil, "https://r.example/?u={@url}&v={@url}"]),
        seeds: [
-         {"::::a &amp; \\*\n> :::b ^c\n> x ^c\n> :::\n- :::\n  y\n\n  - z\n:::\n   :::  \t\n::::\n\n:::\n| d |\n|-|\n", @all, nil, nil, nil},
-         {"# h ^a\n\n> x ^b\n>\n> - y ^b\n\n| c | d ^e |\n|-|-|\n| f\\|g ^e |\n\nt ^a\n: u ^v \n\n- [x] ^w\n\nlast\n\u00a0^z-1\n", @all, nil, nil, nil},
-         {"a^[b *c* ^[d\ne] f] g ^[] ^[ ] ^[h\\]i] [^[j]](u)\n\n| ^[k\\|l] |\n|-|\n\n> m ^[n\n> o] p[^q]\n\n[^q]: r ^[s]\n", @all, nil, nil, nil},
-         {"a %%b%% c %%d\ne%% f % %%%\n\n- g\n  %%\n  h\n\n  i%%> j\n  %%\n  k%%\n  l\n\n%%\nm\n", @all, nil, nil, nil},
-         {"> [!My Type|m]- *T* [^a]: b\nlazy\n\n> [!tip] > [!ß]+ - [x] c\n> > d\n\n> [!note]\ne[^a]\n", @all, nil, nil, nil},
+         {"[a](u \"t\") ![b](<i j>) <http://x.y> www.z.w [[w]] [c](javascript:x)\n\n[r]: /r%20é\n\n[r] ![r]\n", @all, nil, nil, nil,
+          "https://r.example/?u={@url}&v={@url}"},
+         {"::::a &amp; \\*\n> :::b ^c\n> x ^c\n> :::\n- :::\n  y\n\n  - z\n:::\n   :::  \t\n::::\n\n:::\n| d |\n|-|\n", @all, nil, nil, nil, nil},
+         {"# h ^a\n\n> x ^b\n>\n> - y ^b\n\n| c | d ^e |\n|-|-|\n| f\\|g ^e |\n\nt ^a\n: u ^v \n\n- [x] ^w\n\nlast\n\u00a0^z-1\n", @all, nil, nil,
+          nil, nil},
+         {"a^[b *c* ^[d\ne] f] g ^[] ^[ ] ^[h\\]i] [^[j]](u)\n\n| ^[k\\|l] |\n|-|\n\n> m ^[n\n> o] p[^q]\n\n[^q]: r ^[s]\n", @all, nil, nil, nil,
+          nil},
+         {"a %%b%% c %%d\ne%% f % %%%\n\n- g\n  %%\n  h\n\n  i%%> j\n  %%\n  k%%\n  l\n\n%%\nm\n", @all, nil, nil, nil, nil},
+         {"> [!My Type|m]- *T* [^a]: b\nlazy\n\n> [!tip] > [!ß]+ - [x] c\n> > d\n\n> [!note]\ne[^a]\n", @all, nil, nil, nil, nil},
          {"+-----+-----+\n| a\\  | - b |\n| c   | - d |\n+:===:+=====+\n| +-+ | e   |\n| |f| +-----+\n| +-+ | g   |\n+-----+-----+\n\n> +---+\n> | h\ni\n",
-          @all, nil, nil, nil},
-         {"$a$ $$b\nc$$ \\(d\\) \\[e\\] $`f`$ $1 $ g$2\n\n$$\nh\n\n i\n$$\n\n```math\nj\n```\n> $$\nk\n", @all, nil, nil, nil},
-         {"T\n: a\n: b\n\n  c\n\nU\n\n~ d\n\n[r]: /u\n\nV\n: [r]\n- W\n  :\te\n", @all, nil, nil, nil},
-         {"# h\n\n> - a *b* [l](/u 't')\n", @none, nil, nil, nil},
-         {"[foo]: /url 'title'\n\n[foo] ![i](s) <http://x.y>\n", @none, nil, nil, nil},
-         {"```rs\ncode\n```\n\n    indented\n", @all, "rs", nil, nil},
-         {"~~s~~ **x** `c` \"q\" -- ...\n- a\n\n  b\n", @all, nil, nil, nil},
-         {"<div>\nx\n</div>\n&amp; a  \nb\\\nc\n", @all, nil, nil, nil},
-         {"a\n===\n1. x\n2) y\n***\n", @none, " x y ", nil, nil},
-         {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil, nil, nil},
-         {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil, nil, nil},
-         {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil, nil, nil},
-         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil, nil, nil},
-         {"a[^1] b[^x] c[^1] ![^1]\n\n[^x]: X[^1]\n    [^n]: nested[^x]\n\n[^1]: one\n\n    two\n[^1]: dup\n> [^q]: q\n", @all, nil, nil, nil},
-         {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u\n", @none, nil, nil, nil},
-         {"---\na: b\n[r]: /u\n---\n\n# h [r]\n\n---\n", @none, nil, "---", nil},
-         {"# A b\n\n## a-b\n\na b\n===\n\n# ΑΣ [^a] `c`\n\n# fn-a\n\n#\n\n[^a]: n\n", @all, nil, nil, "fn-"},
-         {"> [!NOTE]\n> a\n\n>> [!tip] T &amp; \\*\n>> b\nlazy\n\n>\t[!Warning]\n- > [!caution]\n\n>>> [!important]\n", @all, nil, nil, nil},
-         {"# :tada: a :+1::-1: ![:rocket:](/u) *:x:* :smile:http://a.b:100: :nope: ::\n\n| :e-mail: |\n|-|\n| www.a.b:t-rex: |\n", @all, nil, nil,
-          ""},
+          @all, nil, nil, nil, nil},
+         {"$a$ $$b\nc$$ \\(d\\) \\[e\\] $`f`$ $1 $ g$2\n\n$$\nh\n\n i\n$$\n\n```math\nj\n```\n> $$\nk\n", @all, nil, nil, nil, nil},
+         {"T\n: a\n: b\n\n  c\n\nU\n\n~ d\n\n[r]: /u\n\nV\n: [r]\n- W\n  :\te\n", @all, nil, nil, nil, nil},
+         {"# h\n\n> - a *b* [l](/u 't')\n", @none, nil, nil, nil, nil},
+         {"[foo]: /url 'title'\n\n[foo] ![i](s) <http://x.y>\n", @none, nil, nil, nil, nil},
+         {"```rs\ncode\n```\n\n    indented\n", @all, "rs", nil, nil, nil},
+         {"~~s~~ **x** `c` \"q\" -- ...\n- a\n\n  b\n", @all, nil, nil, nil, nil},
+         {"<div>\nx\n</div>\n&amp; a  \nb\\\nc\n", @all, nil, nil, nil, nil},
+         {"a\n===\n1. x\n2) y\n***\n", @none, " x y ", nil, nil, nil},
+         {"p\\|q\n| a | b |\n|:-|-:|\n| c\\|d | `e\\|f` | g |\n| h\n\n> x\n", @all, nil, nil, nil, nil},
+         {"www.a.b/c_(d). http://x.y&amp; mailto:a@b.cc \\.x@y.zz ''q&#64;r.ss\n| a\\|b@c.dd |\n|-|\n", @all, nil, nil, nil, nil},
+         {"- [x] a\n- [ ] b@c.dd\n- [~]\n  d\n1. [X]\n\n| [x] | [ ] |\n|-|-|\n| [é] | [x] e |\n", @all, nil, nil, nil, nil},
+         {"<title>a</title> <b> <script/> <xmp >\n\n<div>\n<style>x</style><iframe src='y'>\n</div>\n- <textarea>\n", @all, nil, nil, nil, nil},
+         {"a[^1] b[^x] c[^1] ![^1]\n\n[^x]: X[^1]\n    [^n]: nested[^x]\n\n[^1]: one\n\n    two\n[^1]: dup\n> [^q]: q\n", @all, nil, nil, nil, nil},
+         {"a[^1] b[^x] c[^1]\n\n[^x]: X[^1]\n\n[^1]: one\n\n    two\n[^unused]: u\n", @none, nil, nil, nil, nil},
+         {"---\na: b\n[r]: /u\n---\n\n# h [r]\n\n---\n", @none, nil, "---", nil, nil},
+         {"# A b\n\n## a-b\n\na b\n===\n\n# ΑΣ [^a] `c`\n\n# fn-a\n\n#\n\n[^a]: n\n", @all, nil, nil, "fn-", nil},
+         {"> [!NOTE]\n> a\n\n>> [!tip] T &amp; \\*\n>> b\nlazy\n\n>\t[!Warning]\n- > [!caution]\n\n>>> [!important]\n", @all, nil, nil, nil, nil},
+         {"# :tada: a :+1::-1: ![:rocket:](/u) *:x:* :smile:http://a.b:100: :nope: ::\n\n| :e-mail: |\n|-|\n| www.a.b:t-rex: |\n", @all, nil, nil, "",
+          nil},
          {"# h {#a .b k=v}\n\n`c`{#i\n.j} [l](/u){target=_blank title=x}{.z} ![i](/s 't'){k=\"q \\\" r\" e=&amp;}\n\n```rs {#f lang=q}\nx\n```\n\n## a {k={ x\n",
-          @all, nil, nil, ""},
+          @all, nil, nil, "", nil},
          {"<.a b={c} d=\"e\">\n\n*x* {@y} <%= z %> `{c}` <code>{d}</code>\n\n</.a>\n\n<%!-- m\n\n--%>\n\n{a\n\nb}\n\n<% if q do\n    r %>\n", @all,
-          nil, nil, nil},
-         {"H~2~O x^2^ ==m== ++i++ ||s|| __u__ ~~d~~ |e| ^^f^^ ~~~g~~~ 好**「x」**好\n\n| a |\n|-|\n| ||b|c|| '|d |\n", @all, nil, nil, nil},
-         {">a\n>> b\n> c\nlazy\n>\n\n-# s *e* #\n-#\n- -# t\n  -#\tu\nx\n-# v\n", @all, nil, nil, nil},
-         {">>>>\na\n>>>\n- b\n>>>\nc\n>>>>\n\n>>> [!NOTE] T\nd\n\n> e\n>>>\n   >>>\nf\n", @all, nil, nil, nil},
-         {"[[a]] ![[b|c\nd]] [[e\\|f|g\\*&amp;]] [x [[h]] y](/u) [[i]\n\n| [[j\\|k]] |\n|-|\n| ![[l]] [[ |\n", @all, nil, nil, nil},
-         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", List.replace_at(@all, -1, false), nil, nil, nil}
+          nil, nil, nil, nil},
+         {"H~2~O x^2^ ==m== ++i++ ||s|| __u__ ~~d~~ |e| ^^f^^ ~~~g~~~ 好**「x」**好\n\n| a |\n|-|\n| ||b|c|| '|d |\n", @all, nil, nil, nil, nil},
+         {">a\n>> b\n> c\nlazy\n>\n\n-# s *e* #\n-#\n- -# t\n  -#\tu\nx\n-# v\n", @all, nil, nil, nil, nil},
+         {">>>>\na\n>>>\n- b\n>>>\nc\n>>>>\n\n>>> [!NOTE] T\nd\n\n> e\n>>>\n   >>>\nf\n", @all, nil, nil, nil, nil},
+         {"[[a]] ![[b|c\nd]] [[e\\|f|g\\*&amp;]] [x [[h]] y](/u) [[i]\n\n| [[j\\|k]] |\n|-|\n| ![[l]] [[ |\n", @all, nil, nil, nil, nil},
+         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", List.replace_at(@all, -1, false), nil, nil, nil, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))
 
     options = [
-      extension: [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++ Enum.zip(@extensions, extension),
+      extension:
+        [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++
+          [image_url_rewriter: url_rewriter, link_url_rewriter: url_rewriter] ++ Enum.zip(@extensions, extension),
       parse: [default_info_string: default_info_string] ++ Enum.zip(@parse_flags, parse),
       render: Enum.zip(@render_flags, render)
     ]

@@ -760,6 +760,40 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @block_directive_documents, options <- @block_directive_options, do: {markdown, options})
 
+  @url_rewriter_options [
+    [extension: [image_url_rewriter: "https://safe.example.com?url={@url}", link_url_rewriter: "https://safe.example.com/norefer?url={@url}"]],
+    [
+      extension: [
+        image_url_rewriter: "{@url}/{@url}",
+        link_url_rewriter: "<\"&'> {@url} é %20 %zz",
+        autolink: true,
+        wikilinks_title_after_pipe: true,
+        footnotes: true
+      ],
+      render: [sourcepos: true]
+    ],
+    [
+      extension: [image_url_rewriter: "", link_url_rewriter: "javascript:{@url}", autolink: true, link_attributes: true],
+      render: [unsafe: true, attributes: true, figure_with_caption: true]
+    ],
+    [extension: [link_url_rewriter: "{@URL}", autolink: true], parse: [relaxed_autolinks: true], render: [unsafe: true]],
+    [extension: [image_url_rewriter: "x"], render: [escape: true]]
+  ]
+
+  @url_rewriter_documents [
+    "![](http://unsafe.example.com/bad.png)\n\n[my link](http://unsafe.example.com/bad)\n",
+    "[a](<> \"t\") ![b](u \"t\") [](u) ![](u)\n",
+    "[x](javascript:alert(1)) ![y](javascript:x) [z](data:image/png;base64,x) ![w](data:image/png;base64,x)\n",
+    "<http://a.com> <a@b.cc> www.a.com http://b.com/{@url}\n",
+    "[r] ![r]\n\n[r]: /u?a=b&c=d \"T\"\n",
+    "[a ![b](i)](l) ![a [b](l) c](i)\n",
+    "[a](u%20v \"t\") [b](</a b>) [c](\\{@url\\})\n",
+    "[[w]] [[x|y]] ![[e]] x[^f]\n\n[^f]: n\n",
+    "[a](u){.c #i k=v} ![a](u){.c}\n\n<a href=\"x\">raw</a>\n"
+  ]
+
+  @documents @documents ++ for(markdown <- @url_rewriter_documents, options <- @url_rewriter_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)

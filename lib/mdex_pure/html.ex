@@ -54,6 +54,8 @@ defmodule MDExPure.Html do
           optional(:header_id_prefix_in_href) => boolean(),
           optional(:phoenix_heex) => boolean(),
           optional(:ofm_block_ids) => boolean(),
+          optional(:image_url_rewriter) => binary() | nil,
+          optional(:link_url_rewriter) => binary() | nil,
           optional(atom()) => term()
         }
 
@@ -100,6 +102,8 @@ defmodule MDExPure.Html do
            required(:header_id_prefix) => binary() | nil,
            required(:header_id_prefix_in_href) => boolean(),
            required(:block_ids) => block_ids() | nil,
+           required(:image_url_rewriter) => binary() | nil,
+           required(:link_url_rewriter) => binary() | nil,
            optional(:footnote_definition) => MDExPure.FootnoteDefinition.t()
          }
 
@@ -155,6 +159,8 @@ defmodule MDExPure.Html do
       attributes: Map.get(render, :attributes, false) and Map.get(render, :unsafe, false),
       header_id_prefix: Map.get(options.extension, :header_id_prefix),
       header_id_prefix_in_href: Map.get(options.extension, :header_id_prefix_in_href, false),
+      image_url_rewriter: Map.get(options.extension, :image_url_rewriter),
+      link_url_rewriter: Map.get(options.extension, :link_url_rewriter),
       block_ids: if(Map.get(options.extension, :ofm_block_ids, false) and block_id?(nodes), do: {trailing_marker(nodes), MapSet.new(), nil})
     }
 
@@ -584,7 +590,7 @@ defmodule MDExPure.Html do
   end
 
   defp format_node(%MDExPure.Link{} = node, out, context, _env) do
-    out = out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, context)
+    out = out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, context.link_url_rewriter, context)
     out = if node.title == "", do: out, else: out |> write("\" title=\"") |> escape(node.title)
 
     out =
@@ -594,13 +600,23 @@ defmodule MDExPure.Html do
   end
 
   defp format_node(%MDExPure.WikiLink{} = node, out, context, _env) do
-    out = out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, context) |> write("\" data-wikilink=\"true\">")
+    out =
+      out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, nil, context) |> write("\" data-wikilink=\"true\">")
+
     node.nodes |> render_nodes(out, context, false, MDExPure.WikiLink) |> write("</a>")
   end
 
   defp format_node(%MDExPure.Image{} = node, out, context, _env) do
     out = if context.figure_with_caption, do: write(out, "<figure>"), else: out
-    out = out |> write("<img") |> render_sourcepos(node, context) |> write(" src=\"") |> url(node.url, context) |> write("\" alt=\"")
+
+    out =
+      out
+      |> write("<img")
+      |> render_sourcepos(node, context)
+      |> write(" src=\"")
+      |> url(node.url, context.image_url_rewriter, context)
+      |> write("\" alt=\"")
+
     out = plain(node.nodes, out)
     out = if node.title == "", do: out, else: out |> write("\" title=\"") |> escape(node.title)
 
@@ -762,9 +778,13 @@ defmodule MDExPure.Html do
   defp raw_html(out, literal, %{unsafe: true}), do: write(out, literal)
   defp raw_html(out, _literal, _context), do: write(out, "<!-- raw HTML omitted -->")
 
-  @spec url(out(), binary(), context()) :: out()
-  defp url(out, url, context) do
-    if context.unsafe or not dangerous_url(url), do: escape_href(out, url, context.relaxed_autolinks), else: out
+  @spec url(out(), binary(), rewriter :: binary() | nil, context()) :: out()
+  defp url(out, url, rewriter, context) do
+    cond do
+      not context.unsafe and dangerous_url(url) -> out
+      rewriter == nil -> escape_href(out, url, context.relaxed_autolinks)
+      true -> escape_href(out, :binary.replace(rewriter, "{@url}", url, [:global]), context.relaxed_autolinks)
+    end
   end
 
   @doc """

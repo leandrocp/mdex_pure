@@ -185,6 +185,8 @@ defmodule MDExPure.ScalingTest do
     :directive_in_items,
     :directive_indented_lines,
     :directive_colon_lines,
+    :url_rewriter_links,
+    :url_rewriter_long_url,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -316,6 +318,9 @@ defmodule MDExPure.ScalingTest do
   @wikilink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "wikilink"))
   defp options(input) when input in @wikilink_inputs,
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
+
+  defp options(input) when input in [:url_rewriter_links, :url_rewriter_long_url],
+    do: [extension: [image_url_rewriter: "https://r.example/?u={@url}&v={@url}", link_url_rewriter: "{@url}#{@url}", autolink: true]]
 
   @directive_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "directive_"))
   defp options(input) when input in @directive_inputs,
@@ -480,6 +485,8 @@ defmodule MDExPure.ScalingTest do
   defp input(:directive_in_quotes, n), do: String.duplicate("> :::a\n> b\n> :::\n", n)
   defp input(:directive_in_items, n), do: String.duplicate("- :::a\n  b\n  :::\n", n)
   defp input(:directive_indented_lines, n), do: "   :::a\n" <> String.duplicate("   b\n", n) <> ":::"
+  defp input(:url_rewriter_links, n), do: String.duplicate("[a](u) ![b](i) <http://c.d> ", n)
+  defp input(:url_rewriter_long_url, n), do: "[a](" <> String.duplicate("u", n) <> ") ![b](" <> String.duplicate("{@url}", n) <> ")"
   defp input(:directive_colon_lines, n), do: ":::a\n" <> String.duplicate("::\n", n) <> ":::"
   defp input(:inline_footnotes, n), do: String.duplicate("a ^[b] ", n)
   defp input(:inline_footnote_paragraphs, n), do: String.duplicate("a ^[b *c*]\n\n", n)

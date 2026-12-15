@@ -247,6 +247,8 @@ defmodule MDExPure.PropertyTest do
           extension <- fixed_list(for key <- @extensions, do: tuple({constant(key), boolean()})),
           front_matter_delimiter <- member_of([nil, nil, "---", "+++"]),
           header_id_prefix <- member_of([nil, nil, "", "user-content-", "fn-", "fnref-", "<&\"'"]),
+          image_url_rewriter <- member_of([nil, nil, nil, "{@url}", "https://r.example/?u={@url}", "<&\"' {@url}{@url}", ""]),
+          link_url_rewriter <- member_of([nil, nil, nil, "{@url}", "https://r.example/?u={@url}", "<&\"' {@url}{@url}", ""]),
           parse <- flags(@parse_flags),
           default_info_string <- member_of([nil, nil, "rs", " x y ", " "]),
           render <- flags(@render_flags),
@@ -254,7 +256,9 @@ defmodule MDExPure.PropertyTest do
           grid_table_width_unit <- member_of([:percent, :percent, :ch])
         ) do
       [
-        extension: [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++ extension,
+        extension:
+          [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++
+            [image_url_rewriter: image_url_rewriter, link_url_rewriter: link_url_rewriter] ++ extension,
         parse: [default_info_string: default_info_string] ++ parse,
         render: [alert_style: alert_style, grid_table_width_unit: grid_table_width_unit] ++ render
       ]

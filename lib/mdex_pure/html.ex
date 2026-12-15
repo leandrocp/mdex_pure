@@ -7,6 +7,7 @@ defmodule MDExPure.Html do
 
   alias MDExPure.Anchorizer
   alias MDExPure.CodeBraces
+  alias MDExPure.Parser.Callouts
   alias MDExPure.Scanners
   alias MDExPure.Strings
 
@@ -191,6 +192,52 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDExPure.Alert) |> cr(context) |> write(["</", tag, ">"]) |> lf(context)
   end
 
+  defp format_node(%MDExPure.Callout{} = node, out, context, _env) do
+    metadata = if node.metadata, do: [" data-callout-metadata=\"", escape(node.metadata), "\""], else: []
+
+    out =
+      out
+      |> cr(context)
+      |> write(["<div class=\"callout\" data-callout=\"", escape(node.callout_type), "\"", metadata])
+      |> write([" data-callout-fold=\"", Atom.to_string(node.fold), "\""])
+      |> render_sourcepos(node, context)
+      |> write(">")
+      |> lf(context)
+
+    out =
+      case node.nodes do
+        [%MDExPure.CalloutTitle{} | _] ->
+          out
+
+        _ ->
+          out
+          |> write(["<div class=\"callout-title\">", escape(Callouts.default_title(node.callout_type)), "</div>"])
+          |> lf(context)
+          |> write("<div class=\"callout-content\">")
+          |> lf(context)
+      end
+
+    node.nodes
+    |> render_nodes(out, context, false, MDExPure.Callout)
+    |> cr(context)
+    |> write("</div>")
+    |> lf(context)
+    |> write("</div>")
+    |> lf(context)
+  end
+
+  defp format_node(%MDExPure.CalloutTitle{} = node, out, context, _env) do
+    out = out |> write("<div class=\"callout-title\"") |> render_sourcepos(node, context) |> write(">") |> lf(context)
+
+    node.nodes
+    |> render_nodes(out, context, false, MDExPure.CalloutTitle)
+    |> cr(context)
+    |> write("</div>")
+    |> lf(context)
+    |> write("<div class=\"callout-content\">")
+    |> lf(context)
+  end
+
   defp format_node(%MDExPure.List{} = node, out, context, _env) do
     {tag, start} =
       case node do
@@ -238,6 +285,10 @@ defmodule MDExPure.Html do
     out = out |> write("<dd") |> render_sourcepos(node, context) |> write(">")
     tight = env.tight and env.parent == MDExPure.DescriptionItem
     node.nodes |> render_nodes(out, context, tight, MDExPure.DescriptionDetails) |> write("</dd>") |> lf(context)
+  end
+
+  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{parent: MDExPure.CalloutTitle}) do
+    render_nodes(node.nodes, out, context, false, MDExPure.Paragraph)
   end
 
   defp format_node(%MDExPure.Paragraph{} = node, out, context, %{tight: true, parent: parent} = env) when parent in @tight_parents do

@@ -483,6 +483,48 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @wikilink_documents, options <- @wikilink_options, do: {markdown, options})
 
+  @callout_options [
+    [extension: [ofm_callouts: true], render: [sourcepos: true]],
+    [extension: [ofm_callouts: true, alerts: true, multiline_block_quotes: true, greentext: true], render: [sourcepos: true]],
+    [
+      extension: [ofm_callouts: true, footnotes: true, table: true, tasklist: true, grid_table: true, description_lists: true],
+      parse: [leave_footnote_definitions: true, leave_link_reference_definitions: true, sourcepos_chars: true],
+      render: [sourcepos: true]
+    ],
+    [extension: [ofm_callouts: true, footnotes: true], render: [compact_html: true]],
+    [extension: [alerts: true], render: [sourcepos: true]]
+  ]
+
+  @callout_documents [
+    "> [!note]\n\n>[!note]\n\n>  [!note]\n\n>\t[!note]\n\n   > [!note]\n\n    > [!note]\n\n> [!note]",
+    "> [!]\n\n> [! ]\n\n> [!|m]\n\n> [!a|]\n\n> [!a|b|c]\n\n> [!a\\]b]\n\n> [![a]]\n\n> [!a] ]\n",
+    "> [!  My   Type  ]\n\n> [!a\u00A0b\u3000c]\n\n> [!ΣΑΣ]\n\n> [!ß]\n\n> [!ﬁx]\n\n> [!ǅ]\n\n> [!𐐀a]\n\n> [!--a--]\n\n> [!a&b<c>\"d'|&amp; <m>]\n",
+    "> [!note]+\n\n> [!note]- T\n\n> [!note]++\n\n> [!note] -\n\n> [!note]x\n\n> [!note]\u00A0T\n\n> [!note]\vT\n\n> [!note]\u200BT\n\n> [!note]+\tT\n",
+    "> [!note] \n> b\n\n> [!note] \t \n\n> [!note]\r\n> b\r\n\r\n> [!note] T\r\n> b\r\n",
+    "> [!note]     T\n\n> [!note]      code\n> b\n\n> [!note]\tcode\n\n> [!note] \tT\n",
+    "> [!note] *T* `c` [l](/u) <b>h</b> &amp;\n> b\n>\n> c\n\n> d\n",
+    "> [!note] # H\n> b\n\n> [!note] ---\n\n> [!note] T\n> ===\n\n> [!note] T\n===\n\n> [!note] - a\n> - b\n\n> [!note] - [x] a\n",
+    "> [!note] > q\n> > r\n\n> [!note] > [!tip] U\n> > b\n\n> [!note] > [!tip] > [!x] V\n",
+    "> [!note] ```rust\n> b\n> ```\n\n> [!note] <div>\n> b\n\n> [!note] | a | b |\n> |---|---|\n> | c | d |\n\n> [!note] +---+\n> | a |\n> +---+\n",
+    "> [!note] [a]: /u\n\n[a]\n\n> [!note] [b]: /u\n> c [b]\n\n> [!note] - [d]: /u\n\n[d]\n",
+    "> [!note] [^a]: b\n",
+    "> [!note] [^a]: b\n\nc[^a]\n",
+    "> [!note] [^a]: b\n\n[^a]: c\n\nd[^a]\n",
+    "> [!note] [^a]: > [!tip] [^b]: c\n\nd[^a] e[^b]\n",
+    "> [!note] T\nlazy\nmore\n\n> [!note]\nlazy\n> b\n\n> [!note] T\n    lazy\n\n> [!note] T\n> b\nlazy\n\n> [!note] T\n\nnot lazy\n",
+    "> [!note] T\n- item\n\n> [!note] T\n# h\n\n> [!note] T\n***\n\n> [!note] T\n| a |\n|---|\n\n> [!note] T\n[a]: /u\n\n[a]\n",
+    "> > [!note] T\n> lazy\n\n- > [!note] T\nlazy\n\n> [!note] > [!tip] U\nlazy\n\n> [!note] > q\nlazy\n\n> [!note] - a\nlazy\n",
+    "> [!a]\n> [!b]\n> [!c]\nlazy\n\n> [!note] T\n> [!tip] U\n\na\n> [!note] T\n\n> a\n> [!note] T\n",
+    "> [!important] T\n> b\n\n> [!TIP]\n\n>>> [!note]\nb\n>>>\n\n>>>\n> [!note] T\nb\n>>>\n",
+    "> \\[!note]\n\n> [ !note]\n\n> x [!note]\n\n[!note]\n\n> [!note\n> ]\n",
+    String.duplicate("> [!a] ", 30) <> "T\nlazy\n",
+    "> [!note]\n>     code\n\n> [!note] [^a]: b\n>     c\n\nd[^a]\n",
+    "- > [!note]\n  >\n- b\n\n1. > [!note] T\n   >\n2. c\n",
+    "x\n\n> [!note] T\n> b\n"
+  ]
+
+  @documents @documents ++ for(markdown <- @callout_documents, options <- @callout_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
@@ -903,6 +945,34 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escape: true]], [extension: [tagfilter: true, phoenix_heex: true], render: [unsafe: true]]] do
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_html/2 writes a Callout with any children" do
+    nodes = fn namespace ->
+      text = &struct!(Module.concat(namespace, Text), literal: &1)
+      paragraph = &struct!(Module.concat(namespace, Paragraph), nodes: &1)
+      title = &struct!(Module.concat(namespace, CalloutTitle), nodes: &1)
+      callout = &struct!(Module.concat(namespace, Callout), callout_type: &1, metadata: &2, fold: &3, nodes: &4)
+
+      [
+        callout.("a\"<&>-b-", "m\"<&>", :expanded, []),
+        callout.("", nil, :collapsed, [paragraph.([text.("body")])]),
+        callout.("ß-x", "", :none, [title.([paragraph.([text.("t")]), paragraph.([text.("u")])]), paragraph.([text.("body")])]),
+        callout.("NOTE Type", nil, :none, [paragraph.([text.("body")]), title.([paragraph.([text.("late")])])]),
+        callout.("𝒜b", nil, :none, [title.([])]),
+        callout.("x", nil, :none, [title.([callout.("y", nil, :none, [title.([paragraph.([text.("inner")])])])])]),
+        struct!(Module.concat(namespace, BlockQuote),
+          nodes: [callout.("q", nil, :none, [title.([struct!(Module.concat(namespace, Heading), level: 2, nodes: [text.("h")])])])]
+        ),
+        callout.("inline", nil, :none, [text.("before"), title.([text.("t")]), text.("after")])
+      ]
+    end
+
+    for options <- [[], [render: [sourcepos: true]], [render: [compact_html: true, escape: true]]] do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}

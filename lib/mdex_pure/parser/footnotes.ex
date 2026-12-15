@@ -142,10 +142,23 @@ defmodule MDExPure.Parser.Footnotes do
   @spec resolve([numbered()], state(), boolean()) :: [MDExPure.ast_node()]
   defp resolve(nodes, state, leave) do
     Enum.flat_map(nodes, fn
-      {:definition, label} -> if leave, do: [definition(label, state, true)], else: []
-      {:duplicate, node} -> if leave, do: [%{node | nodes: resolve_unwalked(node.nodes, state)}], else: []
-      %{nodes: nodes} = node -> [%{node | nodes: resolve(nodes, state, leave)}]
-      node -> [node]
+      {:definition, label} ->
+        if leave, do: [definition(label, state, true)], else: []
+
+      {:duplicate, node} ->
+        if leave, do: [%{node | nodes: resolve_unwalked(node.nodes, state)}], else: []
+
+      %MDExPure.CalloutTitle{nodes: nodes} = title ->
+        case resolve(nodes, state, leave) do
+          [] -> []
+          nodes -> [%{title | nodes: nodes}]
+        end
+
+      %{nodes: nodes} = node ->
+        [%{node | nodes: resolve(nodes, state, leave)}]
+
+      node ->
+        [node]
     end)
   end
 

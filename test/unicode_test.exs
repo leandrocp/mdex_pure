@@ -72,6 +72,46 @@ defmodule MDExPure.UnicodeTest do
     assert differing_anchors(Enum.concat(0..0x7F, codepoints())) == []
   end
 
+  test "default callout titles, for the uppercase and lowercase mappings of priv/unicode" do
+    codepoints =
+      for file <- ["uppercase.txt", "lowercase.txt"],
+          line <- File.stream!(Path.join("priv/unicode", file)),
+          uniq: true,
+          do: line |> String.split(";") |> hd() |> String.to_integer(16)
+
+    assert length(codepoints) > 2_900
+    assert differing_callout_titles(codepoints) == []
+  end
+
+  @tag :exhaustive
+  @tag timeout: 300_000
+  test "default callout titles, for every code point" do
+    assert differing_callout_titles(Enum.concat(0x01..0x7F, codepoints())) == []
+  end
+
+  # The title is the callout type with its first character in uppercase. The
+  # type is `x<char>` once, so that the character is not the first one.
+  defp differing_callout_titles(codepoints) do
+    options = [extension: [ofm_callouts: true]]
+
+    codepoints
+    |> Enum.reject(&(&1 in [?\n, ?\r, ?], ?|]))
+    |> Enum.chunk_every(2_000)
+    |> Enum.flat_map(fn chunk ->
+      markdown = Enum.map_join(chunk, "\n", &"> [!#{<<&1::utf8>>}a]\n\n> [!x#{<<&1::utf8>>}]\n")
+      {:ok, reference} = MDExNative.Comrak.markdown_to_html(markdown, options)
+
+      if MDExPure.markdown_to_html(markdown, options) == {:ok, reference} do
+        []
+      else
+        Enum.filter(chunk, fn codepoint ->
+          markdown = "> [!#{<<codepoint::utf8>>}a]\n\n> [!x#{<<codepoint::utf8>>}]\n"
+          MDExPure.markdown_to_html(markdown, options) != MDExNative.Comrak.markdown_to_html(markdown, options)
+        end)
+      end
+    end)
+  end
+
   defp differing_anchors(codepoints) do
     for codepoint <- codepoints,
         text <- [

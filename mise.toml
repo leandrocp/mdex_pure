@@ -144,11 +144,35 @@ lowercases =
 
 File.write!(Path.join(dest, "lowercase.txt"), lowercases)
 
+simple_uppercase =
+  for line <- download.(lowercase, "UnicodeData.txt"),
+      fields = String.split(line, ";"),
+      upper = Enum.at(fields, 12),
+      upper != "",
+      into: %{},
+      do: {hd(fields), upper}
+
+special_uppercase =
+  for line <- download.(lowercase, "SpecialCasing.txt"),
+      not String.starts_with?(line, "#"),
+      [code, _lower, _title, upper, condition | _] = line |> String.split("#") |> hd() |> String.split(";") |> Enum.map(&String.trim/1),
+      condition == "" and upper != code,
+      into: %{},
+      do: {code, upper}
+
+uppercases =
+  simple_uppercase
+  |> Map.merge(special_uppercase)
+  |> Enum.sort_by(fn {code, _upper} -> String.to_integer(code, 16) end)
+  |> Enum.map(fn {code, upper} -> [code, "; ", upper, "\n"] end)
+
+File.write!(Path.join(dest, "uppercase.txt"), uppercases)
+
 properties = download.(lowercase, "DerivedCoreProperties.txt")
 cased = write_ranges.("cased.txt", property_ranges.(properties, "Cased"))
 case_ignorable = write_ranges.("case_ignorable.txt", property_ranges.(properties, "Case_Ignorable"))
 
-IO.puts("priv/unicode: #{punctuation} punctuation and #{anchor} anchor ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}, #{length(lowercases)} lowercase mappings, #{cased} cased and #{case_ignorable} case-ignorable ranges of Unicode #{lowercase}")
+IO.puts("priv/unicode: #{punctuation} punctuation and #{anchor} anchor ranges of Unicode #{categories}, #{length(foldings)} foldings of Unicode #{case_folding}, #{length(lowercases)} lowercase and #{length(uppercases)} uppercase mappings, #{cased} cased and #{case_ignorable} case-ignorable ranges of Unicode #{lowercase}")
 '''
 
 [tasks.vendor-emojis]

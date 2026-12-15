@@ -26,5 +26,6 @@ The first run builds Lynx's Lean library in about three minutes. The Laws workfl
 - `MDExPure.Unicode.width/1` returns 0, 1, 2 or 3 for every integer.
 - `MDExPure.Parser.Wikilink.component/2` returns `nil` or an offset after `pos`, for every binary and every `pos` from 0, so the scan for the end of a wikilink part moves forward.
 - `MDExPure.Parser.Wikilink.trimmed_range/3` returns, for every binary and every `start` and `stop` with `0 <= start <= stop <= byte_size(input)`, a range `{first, last}` with `start <= first <= last <= stop`, so a trimmed wikilink part stays inside the part.
+- `MDExPure.Parser.Callouts.header/1` returns, for every binary, `nil` or a header whose `title_start` is at least 4 and at most the size of the binary, so the block parser never moves past the end of the line for a callout title.
 
 `BLOCKED.md` lists the functions a law was attempted for and the error that stopped it.

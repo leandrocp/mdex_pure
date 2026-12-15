@@ -15,6 +15,7 @@ defmodule MDExPure.Unicode do
   {anchor_path, anchor} = data.("anchor.txt")
   {case_folding_path, case_folding} = data.("case_folding.txt")
   {lowercase_path, lowercase} = data.("lowercase.txt")
+  {uppercase_path, uppercase} = data.("uppercase.txt")
   {cased_path, cased} = data.("cased.txt")
   {case_ignorable_path, case_ignorable} = data.("case_ignorable.txt")
   {width_path, width} = data.("width.txt")
@@ -23,6 +24,7 @@ defmodule MDExPure.Unicode do
   @external_resource anchor_path
   @external_resource case_folding_path
   @external_resource lowercase_path
+  @external_resource uppercase_path
   @external_resource cased_path
   @external_resource case_ignorable_path
   @external_resource width_path
@@ -130,6 +132,20 @@ defmodule MDExPure.Unicode do
   end
 
   defp lower(char), do: <<char::utf8>>
+
+  @doc """
+  Rust's `char::to_uppercase`: the uppercase mapping of one character, which
+  can be up to three characters.
+  """
+  @spec uppercase_char(char()) :: binary()
+
+  for line <- uppercase, [code, upper] = String.split(line, "; ") do
+    upper = for code <- String.split(upper, " "), into: "", do: <<String.to_integer(code, 16)::utf8>>
+
+    def uppercase_char(unquote(String.to_integer(code, 16))), do: unquote(upper)
+  end
+
+  def uppercase_char(char), do: <<char::utf8>>
 
   @doc """
   Folds the case of every character of `string`: full case folding, without normalization.

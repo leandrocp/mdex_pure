@@ -4,24 +4,22 @@
 # it is removed from here, so this file only gets shorter.
 %{
   html: %{
-    "docs/extensions/alerts.md" => [35],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/description-lists.md" => [45],
     "docs/extensions/footnotes.md" => [29],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/ofm-callouts.md" => [1..2, 4, 7, 9..25, 27, 30],
+    "docs/extensions/ofm-callouts.md" => [30],
     "docs/extensions/ofm-comments.md" => [1..4, 6..10, 12..13, 16..20],
     "docs/extensions/superscript-subscript.md" => [25, 29]
   },
   ast: %{
-    "docs/extensions/alerts.md" => [35],
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/description-lists.md" => [45],
     "docs/extensions/footnotes.md" => [29],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/ofm-callouts.md" => [1..2, 4, 7, 9..25, 27, 30],
+    "docs/extensions/ofm-callouts.md" => [30],
     "docs/extensions/ofm-comments.md" => [1..4, 6..10, 12..13, 16..20],
     "docs/extensions/superscript-subscript.md" => [25, 29]
   }

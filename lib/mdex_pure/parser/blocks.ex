@@ -14,6 +14,7 @@ defmodule MDExPure.Parser.Blocks do
 
   alias MDExPure.Entity
   alias MDExPure.Parser.Attributes
+  alias MDExPure.Parser.Callouts
   alias MDExPure.Parser.Footnotes
   alias MDExPure.Parser.GridTable.Layout
   alias MDExPure.Parser.Inlines
@@ -64,7 +65,8 @@ defmodule MDExPure.Parser.Blocks do
            multiline_block_quotes: boolean(),
            description_lists: boolean(),
            math_dollars_block: boolean(),
-           grid_table: boolean()
+           grid_table: boolean(),
+           ofm_callouts: boolean()
          }
 
   @typep parser :: %{
@@ -84,6 +86,7 @@ defmodule MDExPure.Parser.Blocks do
            curline_len: non_neg_integer(),
            curline_end_col: offset(),
            marker_run: marker_run() | nil,
+           callout_titles: non_neg_integer(),
            enabled: enabled(),
            grid_table_suppressed: boolean(),
            grid_table_depth: non_neg_integer(),
@@ -145,6 +148,8 @@ defmodule MDExPure.Parser.Blocks do
            | block_quote_block()
            | multiline_block_quote_block()
            | alert_block()
+           | callout_block()
+           | callout_title_block()
            | item_block()
            | footnote_definition_block()
            | description_details_block()
@@ -191,6 +196,33 @@ defmodule MDExPure.Parser.Blocks do
            required(:type) => :multiline_block_quote,
            required(:fence_length) => pos_integer(),
            required(:fence_offset) => non_neg_integer(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep callout_block :: %{
+           required(:type) => :callout,
+           required(:callout_type) => binary(),
+           required(:metadata) => binary() | nil,
+           required(:fold) => Callouts.fold(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep callout_title_block :: %{
+           required(:type) => :callout_title,
            required(:children) => [block()],
            required(:content) => content(),
            required(:offsets) => [offset()],
@@ -523,6 +555,8 @@ defmodule MDExPure.Parser.Blocks do
            | block_quote_block()
            | multiline_block_quote_block()
            | alert_block()
+           | callout_block()
+           | callout_title_block()
            | footnote_definition_block()
            | description_list_block()
            | description_item_block()
@@ -553,6 +587,8 @@ defmodule MDExPure.Parser.Blocks do
            | :block_quote
            | :multiline_block_quote
            | :alert
+           | :callout
+           | :callout_title
            | :footnote_definition
            | :description_list
            | :description_item
@@ -584,6 +620,9 @@ defmodule MDExPure.Parser.Blocks do
            optional(:literal) => binary(),
            optional(:alert_type) => alert_type(),
            optional(:title) => binary() | nil,
+           optional(:callout_type) => binary(),
+           optional(:metadata) => binary() | nil,
+           optional(:fold) => Callouts.fold(),
            optional(:multiline) => boolean(),
            optional(:fence_length) => non_neg_integer(),
            optional(:fence_offset) => non_neg_integer(),
@@ -625,6 +664,8 @@ defmodule MDExPure.Parser.Blocks do
            | MDExPure.BlockQuote.t()
            | MDExPure.MultilineBlockQuote.t()
            | MDExPure.Alert.t()
+           | MDExPure.Callout.t()
+           | MDExPure.CalloutTitle.t()
            | MDExPure.FootnoteDefinition.t()
            | MDExPure.DescriptionList.t()
            | MDExPure.DescriptionItem.t()
@@ -693,6 +734,7 @@ defmodule MDExPure.Parser.Blocks do
       curline_len: 0,
       curline_end_col: 0,
       marker_run: nil,
+      callout_titles: 0,
       # One key for every extension: with more than 32 keys this map is a hash
       # map, which made `parse_document` 15% slower on every document.
       enabled: %{
@@ -703,7 +745,8 @@ defmodule MDExPure.Parser.Blocks do
         multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
         description_lists: Map.get(options.extension, :description_lists, false),
         math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
-        grid_table: Map.get(options.extension, :grid_table, false)
+        grid_table: Map.get(options.extension, :grid_table, false),
+        ofm_callouts: Map.get(options.extension, :ofm_callouts, false)
       },
       grid_table_suppressed: false,
       grid_table_depth: 0,
@@ -828,8 +871,16 @@ defmodule MDExPure.Parser.Blocks do
 
     p =
       case check_open_blocks_resolving(p, column) do
-        {:done, p} -> p
-        {p, all_matched} -> p |> open_new_blocks(all_matched) |> add_text_to_container()
+        {:done, p} ->
+          p
+
+        {p, all_matched} ->
+          lazy_callout = lazy_callout_candidate?(p)
+
+          p
+          |> open_new_blocks(all_matched, hd(p.stack).type == :paragraph or lazy_callout)
+          |> add_text_to_container(lazy_callout)
+          |> finish_callout_titles()
       end
 
     p = %{p | last_line_length: p.curline_end_col}
@@ -896,7 +947,7 @@ defmodule MDExPure.Parser.Blocks do
   @spec continues(parser(), block(), [block()]) :: continuation()
   defp continues(p, %{type: :multiline_block_quote} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
   defp continues(p, %{type: :alert, multiline: true} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
-  defp continues(p, %{type: type}, _rest) when type in [:block_quote, :alert], do: parse_block_quote_prefix(p)
+  defp continues(p, %{type: type}, _rest) when type in [:block_quote, :alert, :callout], do: parse_block_quote_prefix(p)
   defp continues(%{indent: indent} = p, %{type: :footnote_definition}, _rest) when indent >= 4, do: {true, advance_offset(p, 4, true)}
   defp continues(p, %{type: :footnote_definition}, _rest), do: {p.blank, p}
   defp continues(p, %{type: :item} = item, rest), do: parse_node_item_prefix(p, item, rest)
@@ -1039,8 +1090,12 @@ defmodule MDExPure.Parser.Blocks do
 
   ## Open new blocks
 
-  @spec open_new_blocks(parser(), boolean()) :: parser()
-  defp open_new_blocks(p, all_matched), do: open_new_blocks(p, all_matched, hd(p.stack).type == :paragraph)
+  @spec lazy_callout_candidate?(parser()) :: boolean()
+  defp lazy_callout_candidate?(%{unmatched: unmatched, blank: false, stack: [%{type: :callout, start: {line, _column}} = callout | _]} = p)
+       when unmatched > 0 and line == p.line_number - 1,
+       do: Enum.all?(callout.children, &(&1.type == :callout_title))
+
+  defp lazy_callout_candidate?(_p), do: false
 
   @spec open_new_blocks(parser(), boolean(), boolean()) :: parser()
   defp open_new_blocks(p, all_matched, maybe_lazy) do
@@ -1069,7 +1124,8 @@ defmodule MDExPure.Parser.Blocks do
       else
         p = marker_run(p)
 
-        handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) || handle_atx_heading(p) || handle_atx_subtext(p) ||
+        handle_callout(p) || handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) || handle_atx_heading(p) ||
+          handle_atx_subtext(p) ||
           handle_code_fence(p) || handle_math_block(p) || handle_heex(p, container) ||
           handle_html_block(p, container) ||
           handle_setext_heading(p, container)
@@ -1120,6 +1176,33 @@ defmodule MDExPure.Parser.Blocks do
       p
     end
   end
+
+  @spec handle_callout(parser()) :: parser() | nil
+  defp handle_callout(%{enabled: %{ofm_callouts: true}, line: line, first_nonspace: quote_start, curline_end_col: line_end} = p) do
+    content_start = if byte_at(line, quote_start + 1) == ?\s, do: quote_start + 2, else: quote_start + 1
+
+    with ?> <- byte_at(line, quote_start),
+         %{} = header <- Callouts.header(binary_part(line, content_start, line_end - content_start)) do
+      title_start = content_start + header.title_start
+      data = %{callout_type: Callouts.normalize_type(header.raw_type), metadata: header.metadata, fold: header.fold}
+      p = p |> advance_offset(title_start - p.offset, false) |> add_child(:callout, quote_start + 1, data)
+
+      if title_start < line_end do
+        p = add_child(p, :callout_title, title_start + 1)
+        %{p | callout_titles: p.callout_titles + 1}
+      else
+        p
+      end
+    else
+      _ -> nil
+    end
+  end
+
+  defp handle_callout(_p), do: nil
+
+  @spec finish_callout_titles(parser()) :: parser()
+  defp finish_callout_titles(%{callout_titles: 0} = p), do: p
+  defp finish_callout_titles(p), do: p |> close_top() |> finish_callout_titles()
 
   @spec handle_alert(parser()) :: parser() | nil
   defp handle_alert(%{marker_run: {start, stop, _blank_after, {alert_type, title_start}}, first_nonspace: first_nonspace} = p)
@@ -2052,7 +2135,8 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec can_contain?(block_type(), block_type()) :: boolean()
   defp can_contain?(parent, child)
-       when parent in [:document, :block_quote, :multiline_block_quote, :alert, :item, :footnote_definition, :description_details, :grid_table_cell],
+       when parent in [:document, :block_quote, :multiline_block_quote, :alert, :callout, :callout_title, :item, :footnote_definition] or
+              parent in [:description_details, :grid_table_cell],
        do: child != :item
 
   defp can_contain?(:list, child), do: child == :item
@@ -2103,8 +2187,8 @@ defmodule MDExPure.Parser.Blocks do
 
   ## Add text to container
 
-  @spec add_text_to_container(parser()) :: parser()
-  defp add_text_to_container(p) do
+  @spec add_text_to_container(parser(), boolean()) :: parser()
+  defp add_text_to_container(p, lazy_callout) do
     p = find_first_nonspace(p)
     {unmatched, [container | ancestors]} = Enum.split(p.stack, p.unmatched)
 
@@ -2128,7 +2212,8 @@ defmodule MDExPure.Parser.Blocks do
     last_line_blank =
       p.blank and
         case container.type do
-          type when type in [:block_quote, :multiline_block_quote, :alert, :heading, :subtext, :thematic_break, :math_block] -> false
+          type when type in [:block_quote, :multiline_block_quote, :alert, :callout, :callout_title] -> false
+          type when type in [:heading, :subtext, :thematic_break, :math_block] -> false
           :code_block -> not container.fenced
           :item -> container.children != [] or unmatched != [] or elem(container.start, 0) != p.line_number
           _ -> true
@@ -2138,11 +2223,19 @@ defmodule MDExPure.Parser.Blocks do
     ancestors = Enum.map(ancestors, &%{&1 | last_line_blank: false})
     p = %{p | stack: unmatched ++ [container | ancestors]}
 
-    if p.unmatched > 0 and not p.blank and not p.enabled.greentext and hd(p.stack).type == :paragraph do
-      # A lazy continuation line of the deepest paragraph.
-      p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(p.line)
-    else
-      p |> close_unmatched_blocks() |> add_text()
+    lazy = p.unmatched > 0 and not p.blank and not p.enabled.greentext
+
+    cond do
+      lazy and hd(p.stack).type == :paragraph ->
+        p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(p.line)
+
+      lazy and lazy_callout and hd(p.stack).type == :callout ->
+        p = advance_offset(p, p.first_nonspace - p.offset, false)
+        paragraph = block(:paragraph, {p.line_number, p.first_nonspace + 1}, {p.line_number, p.curline_end_col})
+        add_line(%{p | stack: [paragraph | p.stack]}, p.line)
+
+      true ->
+        p |> close_unmatched_blocks() |> add_text()
     end
   end
 
@@ -2397,7 +2490,8 @@ defmodule MDExPure.Parser.Blocks do
           {p.line_number, p.last_line_length}
 
         block.type == :document or (block.type == :code_block and block.fenced and block.closed) or
-            (block.type == :math_block and block.closed) ->
+          (block.type == :math_block and block.closed) or
+            (p.callout_titles > 0 and elem(block.start, 0) == p.line_number) ->
           {p.line_number, p.curline_end_col}
 
         true ->
@@ -2453,6 +2547,10 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp finalize(p, %{type: :grid_table} = table, _last_content_end), do: finalize_grid_table(p, table)
+
+  defp finalize(p, %{type: :callout_title} = title, _last_content_end) do
+    {if(title.children != [], do: title), %{p | callout_titles: p.callout_titles - 1}}
+  end
 
   defp finalize(p, %{type: :heading} = heading, _last_content_end) do
     case option(p, :extension, :header_attributes) && Attributes.parse_off(content(heading)) do
@@ -2690,6 +2788,25 @@ defmodule MDExPure.Parser.Blocks do
     }
 
     {node, refmap}
+  end
+
+  defp to_node(%{type: :callout} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+
+    node = %MDExPure.Callout{
+      nodes: nodes,
+      callout_type: block.callout_type,
+      metadata: block.metadata,
+      fold: block.fold,
+      sourcepos: sourcepos(block)
+    }
+
+    {node, refmap}
+  end
+
+  defp to_node(%{type: :callout_title} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+    {%MDExPure.CalloutTitle{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :footnote_definition} = block, refmap, context) do

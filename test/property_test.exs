@@ -200,7 +200,7 @@ defmodule MDExPure.PropertyTest do
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
-                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds]
+                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -777,6 +777,71 @@ defmodule MDExPure.PropertyTest do
           ) do
       options = Keyword.update!(options, :extension, &Keyword.merge(&1, enabled))
       assert_same_as_reference([start, body, ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending), options)
+    end
+  end
+
+  @callout_types ["note", "note", "tip", "NOTE", "Important", "warning", "my type", " a  b ", "a-b", "é", "ΣΑΣ", "ß", "x|m", "x|", "|m", "a|b|c"] ++
+                   ["", " ", "a\\]", "*a*", "a\tb", "a\u00A0b", "&amp;", "<b>", "\"q\"", "𝒜", "[a", "!"]
+  @callout_folds ["", "", "", "+", "-", "++", "x", "]"]
+  @callout_separators [" ", " ", " ", "", "", "\t", "  ", "   ", "     ", " \t", "\u00A0", "\u3000", "\v"]
+  @callout_titles ["", "", "T", "T", "*T* x", "# H", "## H #", "- a", "1. a", "- [ ] a", "- [x] a", "> q", "> [!tip] U", "> [!tip]", "```", "```rust"] ++
+                    ["~~~", "    code", "<div>", "<!-- c -->", "<a>", "[a]: /u", "[a]: /u 't'", "[^f]: n", "[^f]: n[^f]", "| a | b |", "+---+", "$$"] ++
+                    ["---", "***", "===", ">>>", "-# s", ": d", "[a] [^f]", "T  ", "T\\", "`c", "é 日", " ", "  ", "\t", "[!x]", "x {#i}", "<%= a %>"] ++
+                    ["{@a}", "T\n: d", "- > [!b] V"]
+  @callout_bodies [
+                    "b",
+                    "b",
+                    "",
+                    "",
+                    " ",
+                    "lazy",
+                    "- a",
+                    "# h",
+                    "> q",
+                    "> [!tip] U",
+                    "[!note] x",
+                    "```",
+                    "    code",
+                    "[a]: /u",
+                    "[^f]: n",
+                    "[a]",
+                    "x[^f]"
+                  ] ++
+                    ["| a |", "|---|", "+---+", "| x |", "$$", "===", "---", ": d", "<div>", ">>>", "*e*", "T\\", "\tb"]
+  @callout_quotes ["> ", "> ", "> ", "> ", ">", ">  ", " > ", "   > ", "    > ", ">\t", "> > ", ">> ", "- > ", "1. > ", "> - ", ""]
+  @callout_continuations ["> ", "> ", "> ", "> ", ">", "", "", "", "  ", "    ", "> > ", ">> ", "  > ", "   ", "\t", ">  ", "- ", ">\t"]
+  @callout_other_lines ["", "", "> ", ">", "x", "[a]: /u", "[^f]: n", "x[^f] [a]", "- a", "# h", ">>>"]
+
+  property "Obsidian callouts" do
+    header =
+      gen all(
+            type <- member_of(@callout_types),
+            fold <- member_of(@callout_folds),
+            separator <- member_of(@callout_separators),
+            title <- member_of(@callout_titles)
+          ) do
+        ["[!", type, "]", fold, separator, title]
+      end
+
+    line =
+      frequency([
+        {4, fixed_list([member_of(@callout_quotes), header])},
+        {4, fixed_list([member_of(@callout_continuations), member_of(@callout_bodies)])},
+        {1, fixed_list([member_of(@callout_quotes), header, member_of([" ", ""]), member_of(@callout_quotes), header])},
+        {1, member_of(@callout_other_lines)}
+      ])
+
+    check all(
+            lines <- list_of(line, min_length: 1, max_length: 7),
+            ending <- member_of(["", "\n", "\n", "\n\n[^f]: m\n\ny[^f] [a]\n"]),
+            line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
+            enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &Keyword.put(&1, :ofm_callouts, enabled))
+      markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
+      assert_same_as_reference(markdown, options)
     end
   end
 

@@ -124,6 +124,18 @@ defmodule MDExPure.ScalingTest do
     :wikilink_parts_over_the_limit,
     :wikilink_unclosed_long_parts,
     :wikilinks_in_table_cells,
+    :callouts,
+    :callouts_with_titles,
+    :callout_nested_in_titles,
+    :callout_nested_in_quotes,
+    :callout_lazy_lines,
+    :callout_long_type,
+    :callout_long_metadata,
+    :callout_type_words,
+    :callout_title_separator_run,
+    :callout_unclosed_markers,
+    :callout_footnote_titles,
+    :callout_reference_titles,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -256,6 +268,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @wikilink_inputs,
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
 
+  @callout_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "callout"))
+  defp options(input) when input in @callout_inputs,
+    do: [extension: [ofm_callouts: true, footnotes: true], render: [sourcepos: true]]
+
   defp options(input) when input in @heex_inputs, do: [extension: [phoenix_heex: true], render: [unsafe: true, sourcepos: true]]
   defp options(input) when input in @heading_id_inputs, do: [extension: [header_id_prefix: "fn-", footnotes: true], render: [sourcepos: true]]
   defp options(:footnote_definitions_left), do: [extension: [footnotes: true], parse: [leave_footnote_definitions: true]]
@@ -359,6 +375,21 @@ defmodule MDExPure.ScalingTest do
   defp input(:grid_table_without_bottom, n), do: "+---+\n" <> String.duplicate("| a |\n", n)
   defp input(:grid_tables_without_bottom, n), do: String.duplicate("+---+\n| a |\n\n", n)
   defp input(:grid_table_wide_characters, n), do: "+----+\n" <> String.duplicate("| 日 |\n| é  |\n", n) <> "+----+\n"
+  defp input(:callouts, n), do: String.duplicate("> [!note]\n> b\n\n", n)
+  defp input(:callouts_with_titles, n), do: String.duplicate("> [!tip|m]- *T* `c`\n> b\n\n", n)
+  defp input(:callout_nested_in_titles, n), do: String.duplicate("> [!a] ", min(n, 90)) <> String.duplicate("T ", n) <> "\n"
+
+  defp input(:callout_nested_in_quotes, n),
+    do: Enum.map_join(1..min(n, 90), "\n", &(String.duplicate("> ", &1) <> "[!a] T")) <> "\n" <> input(:paragraphs, n)
+
+  defp input(:callout_lazy_lines, n), do: "> [!note] T\n" <> String.duplicate("lazy\n", n)
+  defp input(:callout_long_type, n), do: "> [!" <> String.duplicate("A", n) <> "]\n"
+  defp input(:callout_long_metadata, n), do: "> [!a|" <> String.duplicate("|", n) <> "] T\n"
+  defp input(:callout_type_words, n), do: "> [!" <> String.duplicate("A \u00A0", n) <> "]\n"
+  defp input(:callout_title_separator_run, n), do: "> [!a]" <> String.duplicate(" ", n) <> "T\n"
+  defp input(:callout_unclosed_markers, n), do: String.duplicate("> [!note\n\n", n)
+  defp input(:callout_footnote_titles, n), do: String.duplicate("> [!note] [^a]: b\n\n", n) <> "c[^a]\n"
+  defp input(:callout_reference_titles, n), do: Enum.map_join(1..n, "\n", &"> [!note] [a#{&1}]: /u\n") <> "\n[a1]\n"
   defp input(:wikilinks, n), do: String.duplicate("[[a|b]] ", n) <> "\n"
   defp input(:wikilink_embeds, n), do: String.duplicate("![[a|b]] ", n) <> "\n"
   defp input(:wikilink_openers, n), do: String.duplicate("[[a ", n) <> "\n"

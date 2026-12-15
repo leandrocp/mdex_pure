@@ -57,7 +57,7 @@ defmodule MDExPure.Parser.Inlines do
   }
 
   alias MDExPure.{Math, ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Attributes, Autolink, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
+  alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
 
   @maxbackticks 80
@@ -189,6 +189,7 @@ defmodule MDExPure.Parser.Inlines do
             optional(:math_code) => boolean(),
             optional(:ofm_comments) => boolean(),
             optional(:inline_footnotes) => boolean(),
+            optional(:ofm_block_ids) => boolean(),
             optional(:math_latex) => boolean(),
             optional(:wikilinks_title_before_pipe) => boolean(),
             optional(:wikilinks_title_after_pipe) => boolean(),
@@ -237,6 +238,7 @@ defmodule MDExPure.Parser.Inlines do
           required(:math_code) => boolean(),
           required(:ofm_comments) => boolean(),
           required(:inline_footnotes) => boolean(),
+          required(:ofm_block_ids) => boolean(),
           required(:math_latex) => boolean(),
           required(:wikilinks) => Wikilink.mode() | nil,
           required(:wikilink_embeds) => boolean(),
@@ -502,6 +504,7 @@ defmodule MDExPure.Parser.Inlines do
       math_code: math_code,
       ofm_comments: ofm_comments,
       inline_footnotes: inline_footnotes,
+      ofm_block_ids: Map.get(extension, :ofm_block_ids, false),
       math_latex: Map.get(extension, :math_latex, false),
       wikilinks: wikilinks,
       wikilink_embeds: wikilinks != nil and not Map.get(extension, :wikilinks_ignore_embeds, false),
@@ -530,6 +533,9 @@ defmodule MDExPure.Parser.Inlines do
   def parse_inlines(content, refmap, %{line: line, offsets: offsets, crlf_lines: crlf_lines} = block, options) do
     input = Strings.rtrim_slice(content)
     task = if kind = Map.get(block, :task), do: {kind, options.relaxed_tasklist_matching}
+
+    marker = if options.ofm_block_ids and not BlockIds.ends_with_whitespace?(content), do: BlockIds.trailing_marker(input)
+    input = if marker, do: binary_part(input, 0, marker.caret), else: input
 
     subject = %__MODULE__{
       input: input,
@@ -571,22 +577,32 @@ defmodule MDExPure.Parser.Inlines do
       ignore_empty_links: options.ignore_empty_links
     }
 
-    {nodes, subject} = parse_subject(subject, task)
+    {nodes, subject} = parse_subject(subject, task, block_id(marker, line, offsets))
     {nodes, subject.refmap}
+  end
+
+  @spec block_id(BlockIds.marker() | nil, pos_integer(), line_offsets()) :: [node_token()]
+  defp block_id(nil, _line, _offsets), do: []
+
+  defp block_id(%{name: name, line: marker_line, column: column}, line, offsets) do
+    column = column + if(marker_line < tuple_size(offsets), do: elem(offsets, marker_line), else: 0)
+    line = line + marker_line
+    [{:node, %MDExPure.BlockId{name: name, sourcepos: %Sourcepos{start: {line, column}, end: {line, column + byte_size(name)}}}}]
   end
 
   # What comrak does with a new `Subject`: `parse_inline` until the input ends,
   # `process_emphasis(0)` and `clear_brackets`, and, for the texts, what
-  # `postprocess_text_nodes` does once the document is whole.
-  @spec parse_subject(t(), task() | nil) :: {[parsed()], t()}
-  defp parse_subject(subject, task) do
+  # `postprocess_text_nodes` does once the document is whole. `last` is what
+  # comrak appends to the block after that loop.
+  @spec parse_subject(t(), task() | nil, last :: [node_token()]) :: {[parsed()], t()}
+  defp parse_subject(subject, task, last) do
     {subject, tokens} = parse_inline(subject, 0, [])
 
     # `clear_brackets`: what is still open is text.
     tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
 
     post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), subject.escaped_pipes}
-    {process_emphasis(flatten(tokens, []), post, task, subject), subject}
+    {process_emphasis(flatten(last ++ tokens, []), post, task, subject), subject}
   end
 
   @spec parse_inline(t(), offset(), [token()]) :: {t(), [token()]}
@@ -982,7 +998,7 @@ defmodule MDExPure.Parser.Inlines do
         name = "__inline_" <> Integer.to_string(number)
         content = binary_part(input, content_start, endpos - content_start)
         nested = footnote_subject(%{subject | refmap: %{refmap | footnote_next: number + 1}}, content, content_start)
-        {nodes, nested} = parse_subject(nested, nil)
+        {nodes, nested} = parse_subject(nested, nil, [])
         nodes = for node <- nodes, do: Table.restore_node(node, subject.escaped_pipes)
         subject = %{subject | refmap: nested.refmap}
 

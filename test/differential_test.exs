@@ -656,6 +656,51 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @inline_footnote_state_documents, options <- @inline_footnote_state_options, do: {markdown, options})
 
+  @block_id_options [
+    [extension: [ofm_block_ids: true], render: [sourcepos: true]],
+    [
+      extension: [ofm_block_ids: true, ofm_callouts: true, table: true, description_lists: true, superscript: true, tasklist: true, grid_table: true],
+      parse: [sourcepos_chars: true, tasklist_in_table: true],
+      render: [sourcepos: true, tasklist_classes: true]
+    ],
+    [
+      extension:
+        [ofm_block_ids: true, header_id_prefix: "^", header_attributes: true, alerts: true, multiline_block_quotes: true, subtext: true] ++
+          [footnotes: true, inline_footnotes: true, table: true],
+      render: [sourcepos: true, unsafe: true, attributes: true]
+    ],
+    [extension: [ofm_block_ids: true, header_id_prefix: "", description_lists: true, autolink: true, table: true], render: [compact_html: true]],
+    [extension: [superscript: true, table: true], render: [sourcepos: true]]
+  ]
+
+  @block_id_documents [
+    "hello ^37066d\n\n# Title ^hdr\n\n> one ^inside\n\n> one ^inside\n>\n> two\n",
+    "- a ^x\n- b\n\n1. a ^x\n\n2. b\n\n- outer\n  - inner ^inner\n",
+    "*hello ^em*\n\n[hello ^label](https://example.com)\n\none ^first\ntwo ^second\n\nhello\n^next\n\nhello^tight\n\nhello ^trail  \n",
+    "hello \\^escaped\n\nhello ^bad_id\n\nhello ^Not-Hex-123\n\n`code ^id` and\n\n^orphan\n\nhello\n\n^abc\n# Heading\n",
+    "a^b^\n\ne = mc^2^ and a ^b\n\na ^b^ c ^abc\n\na ^abc^\n",
+    "$\nf ^a",
+    "$\r\nf ^a\r\n\r\nx\r\ny\rz ^a\r",
+    "a ^ b ^- c ^--x-- d ^\n\na ^é\n\na ^a.b\n\na\t^a\n\na\u00a0^a\n\na\u3000^a\n\na\ufeff^a\n\né日 ^a\n",
+    " ^a\n\nx\n ^a\n\nx\n\t^a\n\nx  \n ^a\n\nx ^a\ny\n\nx ^^a\n\nx ^a^b\n\nx ^ ^b\n\nx &nbsp;^a\n\nx&#32;^a\n\nx\\ ^a\n",
+    "*x* ^a\n\n**x ^a\n\n`x ^a\n\n[x ^a\n\n[x](u) ^a\n\n[x](u ^a\n\n<b> ^a\n\nx <!-- ^a\n\nhttp://a.com/ ^a\n\na@b.cc ^a\n",
+    "# h ^a\n\n## h ^a ##\n\n### ^a\n\n#### h ^a #\n\nh ^a\n===\n\nh\ni ^b\n---\n\n# h ^a {#i .c}\n\n# h {#i} ^b\n\n# x  ^a  \n",
+    "Para ^abc\n\n# abc\n\n# a\n\nx ^a\n\n# ^a\n\n## a ^b\n\ny ^a-1\n\nz ^-1\n\n#\n",
+    "> x ^a\n> y\n\n> x ^a\n\ny ^a\n\n> x ^a\n>\n> y ^a\n\n> > x ^a\n>\n> y ^a\n\n> x\nlazy ^a\n\n> - x ^a\n>\n> y ^a\n",
+    "- x ^a\n\n  y ^b\n- x ^a\n\n  y ^a\n- x ^a\n  - y ^a\n- > x ^a\n\n  y ^a\n- # h ^a\n",
+    "- [ ] ^a\n- [x] ^a\n- [x] x ^a\n- [ ]  ^c\n- [x]^a\n- [x] x\n  y ^a\n- [ ] *x* ^a\n- [ ] x ^a\n  - [x] y ^a\n",
+    "| A | B |\n| - | - |\n| x | y ^cell |\n\n| a ^x | b |\n|---|---|\n| c | d |\n\n| a | b |\n|---|---|\n| c | d ^x |\n| e | f |\n",
+    "| a | b |\n|---|---|\n| c | d\\|e ^x |\n\n| a | b |\n|---|---|\n| c\\|d | e \\| ^x |\n\n| a | b |\n|---|---|\n| c | [x] ^x |\n| [ ] ^y |\n\np\\|q ^x\n| a |\n|---|\n",
+    "+---+---+\n| a | b ^x |\n+===+===+\n| c | d ^y |\n+---+---+\n\n+-----+\n| a   |\n|     |\n| b ^x|\n+-----+\n\n+--------+\n| > a ^x |\n+--------+\n\nz ^x\n",
+    "a ^t\n: b ^d\n: c\n\napple ^fruit\n: red fruit ^red\n\nterm ^t\n\n: d ^d\n\n  e ^t\n\n> a\n> : b ^x\n",
+    "> [!note] title ^a\n> body ^b\n\n> [!note] t ^a\n> body ^a\n\n> [!NOTE]\n> body ^a\n\n>>>\nx ^a\n\ny ^a\n>>>\n\n-# sub ^a\n",
+    "[^f]: note ^a\n\n    more ^a\n\nx[^f] ^b ^[note ^a] ^c\n\n[r]: /u\nz ^a\n\n[r]: /u ^a\n",
+    "a ^a\t\n\nb ^b \t\n\nc ^c\t\n\n",
+    "> > x ^q\n>\n> y\n\n# q\n\n# ^q\n"
+  ]
+
+  @documents @documents ++ for(markdown <- @block_id_documents, options <- @block_id_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
@@ -1172,6 +1217,88 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true]]] do
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_html/2 labels a block by the BlockId that ends it, wherever the node is" do
+    nodes = fn namespace ->
+      node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
+      text = &node.(:Text, literal: &1)
+      id = &node.(:BlockId, name: &1)
+      paragraph = &node.(:Paragraph, nodes: &1)
+      quote_of = &node.(:BlockQuote, nodes: &1)
+      item = &node.(:ListItem, nodes: &1)
+      cell = &node.(:TableCell, nodes: &1)
+      grid_cell = &node.(:GridTableCell, nodes: &1)
+
+      [
+        paragraph.([text.("a"), node.(:Emph, nodes: [text.("b"), id.("in-emph")])]),
+        paragraph.([text.("a"), id.("first"), text.("b")]),
+        paragraph.([text.("a"), id.("a<&\"b")]),
+        node.(:Heading, level: 2, nodes: [text.("h"), id.("h")], attrs: node.(:Attributes, id: "own", classes: ["c"])),
+        quote_of.([paragraph.([text.("a"), id.("q")]), quote_of.([paragraph.([text.("b"), id.("q")])]), paragraph.([text.("c"), id.("q")])]),
+        quote_of.([paragraph.([text.("a"), id.("r")]), id.("s")]),
+        node.(:List, tight: true, nodes: [item.([paragraph.([text.("a"), id.("i")]), paragraph.([text.("b"), id.("j")])]), item.([id.("k")])]),
+        node.(:List, tight: false, nodes: [node.(:TaskItem, checked: true, marker: "x", nodes: [paragraph.([text.("a"), id.("t")])])]),
+        node.(:Table,
+          alignments: [:none, :left],
+          num_columns: 2,
+          nodes: [
+            node.(:TableRow, header: true, nodes: [cell.([text.("a"), id.("c1")]), cell.([paragraph.([text.("b"), id.("c2")])])]),
+            node.(:TableRow, nodes: [cell.([paragraph.([text.("c"), id.("c3")])]), cell.([paragraph.([text.("d"), id.("c1")])])])
+          ]
+        ),
+        node.(:GridTable,
+          columns: [node.(:GridTableColumn, width: 3), node.(:GridTableColumn, width: 3)],
+          nodes: [
+            node.(:GridTableRow,
+              nodes: [
+                grid_cell.([paragraph.([text.("a")]), paragraph.([text.("a"), id.("g1")])]),
+                grid_cell.([paragraph.([text.("b")]), paragraph.([text.("c"), id.("g2")])])
+              ]
+            )
+          ]
+        ),
+        node.(:DescriptionList,
+          nodes: [
+            node.(:DescriptionItem,
+              tight: false,
+              nodes: [
+                node.(:DescriptionTerm, nodes: [quote_of.([paragraph.([text.("t"), id.("d")])])]),
+                node.(:DescriptionDetails, nodes: [paragraph.([text.("x"), id.("d")])])
+              ]
+            ),
+            id.("dl")
+          ]
+        ),
+        node.(:Alert, alert_type: :tip, nodes: [paragraph.([text.("a"), id.("al")])]),
+        node.(:Callout,
+          callout_type: "note",
+          nodes: [node.(:CalloutTitle, nodes: [paragraph.([text.("t"), id.("ct")])]), paragraph.([text.("b"), id.("cb")])]
+        ),
+        node.(:MultilineBlockQuote, nodes: [node.(:Subtext, nodes: [paragraph.([text.("s"), id.("sub")])])]),
+        node.(:FootnoteDefinition, name: "f", total_references: 1, nodes: [paragraph.([text.("n"), id.("fn")])]),
+        node.(:Heading, level: 1, nodes: [text.("h")]),
+        id.("top"),
+        paragraph.([text.("last"), id.("h")])
+      ]
+    end
+
+    option_sets = [
+      [extension: [ofm_block_ids: true]],
+      [extension: [ofm_block_ids: true], render: [sourcepos: true, compact_html: true, unsafe: true, attributes: true]],
+      [
+        extension: [ofm_block_ids: true, header_id_prefix: "^"],
+        render: [tasklist_classes: true, alert_style: :semantic, unsafe: true, attributes: true]
+      ],
+      [extension: [header_id_prefix: "^"]],
+      []
+    ]
+
+    for options <- option_sets do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}

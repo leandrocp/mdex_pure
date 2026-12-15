@@ -4,15 +4,9 @@
 # it is removed from here, so this file only gets shorter.
 %{
   html: %{
-    "docs/extensions/block-directive.md" => [1..7],
-    "docs/extensions/description-lists.md" => [45],
-    "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/superscript-subscript.md" => [29]
+    "docs/extensions/block-directive.md" => [1..7]
   },
   ast: %{
-    "docs/extensions/block-directive.md" => [1..7],
-    "docs/extensions/description-lists.md" => [45],
-    "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/superscript-subscript.md" => [29]
+    "docs/extensions/block-directive.md" => [1..7]
   }
 }

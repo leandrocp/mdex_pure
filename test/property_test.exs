@@ -200,7 +200,15 @@ defmodule MDExPure.PropertyTest do
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
-                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments, :inline_footnotes]
+                [
+                  :wikilinks_title_after_pipe,
+                  :wikilinks_title_before_pipe,
+                  :wikilinks_ignore_embeds,
+                  :ofm_callouts,
+                  :ofm_comments,
+                  :inline_footnotes,
+                  :ofm_block_ids
+                ]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -980,6 +988,106 @@ defmodule MDExPure.PropertyTest do
             max_runs: 1_000
           ) do
       options = Keyword.update!(options, :extension, &(&1 |> Keyword.put(:inline_footnotes, enabled) |> Keyword.put(:footnotes, true)))
+      markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
+      assert_same_as_reference(markdown, options)
+    end
+  end
+
+  @block_id_prefixes [
+                       "",
+                       "",
+                       "",
+                       "",
+                       "",
+                       "",
+                       " ",
+                       "  ",
+                       "   ",
+                       "    ",
+                       "\t",
+                       "> ",
+                       "> ",
+                       "> > ",
+                       "- ",
+                       "- ",
+                       "1. ",
+                       "- - ",
+                       "> - ",
+                       "[^f]: ",
+                       ": ",
+                       "# ",
+                       "## "
+                     ] ++
+                       ["| ", "- [ ] ", "- [x] ", "-# ", "> [!note] ", "> [!NOTE]", ">>>", "| a | "]
+  @block_ids ["^a", "^a", "^a", "^b", "^b", "^c", "^a-1", "^-", "^A", "^a_b", "^é", "^", "^^a", "^a^", "\\^a", "^a b", "^h-a"]
+  @block_id_texts ["x", "a b", "*e*", "", "x ", "`c`", "[r]", "é", "| c | d", "c \\| d", "[x]", "x #", "x {#i}"]
+  @block_id_lines [
+    "|---|",
+    "| - | - |",
+    "+---+",
+    "===",
+    "---",
+    "[r]: /u",
+    "[^g]: gn ^b",
+    "```",
+    ">>>",
+    "+=====+",
+    "+-----+",
+    "| x ^a |",
+    "%%",
+    "$$",
+    "<div>"
+  ]
+  @block_id_pieces [
+                     "^a",
+                     "^b",
+                     "^",
+                     " ",
+                     " ",
+                     "  ",
+                     "a",
+                     "b",
+                     "x",
+                     "*",
+                     "**",
+                     "_",
+                     "`",
+                     "\\",
+                     "|",
+                     " |",
+                     "| ",
+                     "[r]",
+                     "[^f]",
+                     "](u)",
+                     "![",
+                     "<b>",
+                     "&nbsp;"
+                   ] ++
+                     ["www.a.com", "{", "}", "~", "é", "日", "\t", "[a](u)", "'", "\"", "--", "$", "%%", ":x:", "[[a]]", "^[n]", "{#i}", "{.c}", "#"] ++
+                     ["\u00a0", "\ufeff", "\u3000", "[x]", "[ ]"]
+
+  property "Obsidian block identifiers" do
+    body =
+      frequency([
+        {5, fixed_list([member_of(@block_id_texts), member_of([" ", " ", " ", "", "  ", "\t", "\u00a0"]), member_of(@block_ids)])},
+        {1, member_of(@block_ids)},
+        {1, constant("")},
+        {1, member_of(@block_id_lines)},
+        {4, list_of(member_of(@block_id_pieces), min_length: 1, max_length: 6)}
+      ])
+
+    line = fixed_list([member_of(@block_id_prefixes), body, member_of(["", "", "", "", "", "", " ", "  ", "\\", " |", " #", " {#j}"])])
+
+    check all(
+            lines <- list_of(line, min_length: 1, max_length: 8),
+            ending <- member_of(["", "\n", "\n", "\n\n[^f]: m\n\ny[^f] [r]\n"]),
+            line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
+            enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
+            prefix <- member_of([nil, nil, "", "^", "h-", "^a"]),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &(&1 |> Keyword.put(:ofm_block_ids, enabled) |> Keyword.put(:header_id_prefix, prefix)))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
       assert_same_as_reference(markdown, options)
     end

@@ -160,6 +160,19 @@ defmodule MDExPure.ScalingTest do
     :inline_footnote_closers,
     :inline_footnote_escapes,
     :inline_footnote_cells,
+    :block_id_paragraphs,
+    :block_id_lines,
+    :block_id_long_name,
+    :block_id_long_line,
+    :block_id_carets,
+    :block_id_nested_quotes,
+    :block_id_nested_lists,
+    :block_id_quote_paragraphs,
+    :block_id_items,
+    :block_id_cells,
+    :block_id_headings,
+    :block_id_same_name,
+    :block_id_nested_emphasis,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -292,6 +305,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @wikilink_inputs,
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
 
+  @block_id_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "block_id"))
+  defp options(input) when input in @block_id_inputs,
+    do: [extension: [ofm_block_ids: true, table: true, header_id_prefix: ""], render: [sourcepos: true]]
+
   @inline_footnote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "inline_footnote"))
   defp options(input) when input in @inline_footnote_inputs,
     do: [extension: [footnotes: true, inline_footnotes: true, table: true], render: [sourcepos: true]]
@@ -420,6 +437,22 @@ defmodule MDExPure.ScalingTest do
   defp input(:callout_title_separator_run, n), do: "> [!a]" <> String.duplicate(" ", n) <> "T\n"
   defp input(:callout_unclosed_markers, n), do: String.duplicate("> [!note\n\n", n)
   defp input(:callout_footnote_titles, n), do: String.duplicate("> [!note] [^a]: b\n\n", n) <> "c[^a]\n"
+  defp input(:block_id_paragraphs, n), do: String.duplicate("a ^b\n\n", n)
+  defp input(:block_id_lines, n), do: String.duplicate("a ^b\n", n)
+  defp input(:block_id_long_name, n), do: "a ^" <> String.duplicate("b", n)
+  defp input(:block_id_long_line, n), do: String.duplicate("a ", n) <> "^b"
+  defp input(:block_id_carets, n), do: "a " <> String.duplicate("^", n) <> "b"
+  defp input(:block_id_nested_quotes, n), do: String.duplicate(">", min(n, 90)) <> String.duplicate(" x ^a\n", n)
+
+  defp input(:block_id_nested_lists, n),
+    do: Enum.map_join(0..min(n, 40), "", &[String.duplicate(" ", &1 * 2), "- x ^a\n"]) <> String.duplicate("y ^b\n\n", n)
+
+  defp input(:block_id_quote_paragraphs, n), do: String.duplicate("> p ^a\n>\n", n)
+  defp input(:block_id_items, n), do: String.duplicate("- x ^a\n", n)
+  defp input(:block_id_cells, n), do: "| a |\n|---|\n" <> String.duplicate("| b ^c |\n", n)
+  defp input(:block_id_headings, n), do: String.duplicate("# a ^a\n\nx ^a\n\n", n)
+  defp input(:block_id_same_name, n), do: "> x ^a\n>\n" <> String.duplicate("> > y ^a\n>\n", n) <> "> z ^a\n"
+  defp input(:block_id_nested_emphasis, n), do: "x ^a\n\n" <> String.duplicate("*", n) <> "b" <> String.duplicate("*", n)
   defp input(:inline_footnotes, n), do: String.duplicate("a ^[b] ", n)
   defp input(:inline_footnote_paragraphs, n), do: String.duplicate("a ^[b *c*]\n\n", n)
   defp input(:inline_footnote_openers, n), do: String.duplicate("^[", n)

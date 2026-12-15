@@ -93,5 +93,6 @@ defmodule MDExPure.FuzzTest do
     assert {:ok, document} = MDExPure.parse_document(markdown, options)
     assert document == Fixtures.to_pure(reference_document)
     assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
+    assert MDExPure.document_to_xml(document, options) == MDExNative.Comrak.markdown_to_xml(markdown, options)
   end
 end

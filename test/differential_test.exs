@@ -794,12 +794,13 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @url_rewriter_documents, options <- @url_rewriter_options, do: {markdown, options})
 
-  test "documents and HTML of hand-written documents" do
+  test "documents, HTML and XML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
 
       assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, Fixtures.to_pure(reference_document)}}
       assert {markdown, MDExPure.markdown_to_html(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_html(markdown, options)}
+      assert {markdown, MDExPure.markdown_to_xml(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_xml(markdown, options)}
     end
   end
 
@@ -1400,6 +1401,79 @@ defmodule MDExPure.DifferentialTest do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_xml/2 writes every node, also in trees the parser does not build" do
+    nodes = fn namespace ->
+      node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
+      text = &node.(:Text, literal: &1)
+      paragraph = &node.(:Paragraph, nodes: &1)
+      deep = Enum.reduce(1..25, paragraph.([text.("deep")]), fn _, inner -> node.(:BlockQuote, nodes: [inner]) end)
+
+      [
+        paragraph.([
+          node.(:Link, url: "u<&\"", title: "t\tq", nodes: [text.("a")]),
+          node.(:Image, url: "i", title: "", nodes: [text.("b")]),
+          node.(:Escaped, nodes: [text.("*")]),
+          node.(:Math, display_math: true, dollar_math: true, literal: "x<y"),
+          node.(:ShortCode, code: "smile", emoji: "x"),
+          node.(:WikiLink, url: "w", embed: true, nodes: [text.("w")]),
+          node.(:EscapedTag, literal: "|", nodes: [text.("e")]),
+          node.(:FootnoteReference, name: "f<", ref_num: 1, ix: 1),
+          node.(:BlockId, name: "id"),
+          node.(:CommentInline, literal: "c"),
+          node.(:HeexInline, literal: "{@x}"),
+          node.(:Raw, literal: "<b>"),
+          node.(:Code, literal: "c\td", num_backticks: 1)
+        ]),
+        node.(:CodeBlock, info: "math\tx <", literal: "m", nodes: [paragraph.([text.("inside")])]),
+        node.(:CodeBlock, info: "", literal: "plain"),
+        node.(:Alert, alert_type: :caution, title: "T&", multiline: true, nodes: [paragraph.([text.("a")])]),
+        node.(:Callout, callout_type: "my\ttype", metadata: "m\t<", fold: :collapsed, nodes: [node.(:CalloutTitle, nodes: [text.("t")])]),
+        node.(:Table,
+          alignments: [:left, :none, :right],
+          num_columns: 3,
+          nodes: [
+            node.(:TableRow,
+              header: true,
+              nodes: [node.(:TableCell, nodes: []), node.(:TableCell, nodes: []), node.(:TableCell, nodes: [text.("r")])]
+            ),
+            node.(:TableRow, header: false, nodes: [node.(:TableCell, nodes: [text.("x")])])
+          ]
+        ),
+        node.(:TableRow, header: true, nodes: [node.(:TableCell, nodes: [text.("loose")])]),
+        node.(:GridTable,
+          columns: [node.(:GridTableColumn, alignment: :center, width: 4), node.(:GridTableColumn, width: 2)],
+          nodes: [node.(:GridTableRow, section: :foot, nodes: [node.(:GridTableCell, column: 1, colspan: 2, rowspan: 3, nodes: [])])]
+        ),
+        node.(:List,
+          list_type: :ordered,
+          start: 7,
+          delimiter: :paren,
+          tight: false,
+          is_task_list: true,
+          nodes: [node.(:TaskItem, checked: true, marker: "x", nodes: [])]
+        ),
+        node.(:DescriptionList,
+          nodes: [node.(:DescriptionItem, tight: true, nodes: [node.(:DescriptionTerm, nodes: []), node.(:DescriptionDetails, nodes: [])])]
+        ),
+        node.(:FootnoteDefinition, name: "f<", nodes: [paragraph.([text.("n")])]),
+        node.(:LinkReferenceDefinition, label: "l", url: "u", title: "t"),
+        node.(:MathBlock, literal: "m"),
+        node.(:MultilineComment, literal: "c", closed: true),
+        node.(:BlockDirective, info: "a\"b", nodes: [node.(:Subtext, nodes: [text.("s")])]),
+        node.(:HeexBlock, literal: "<.a />", node: "a"),
+        node.(:FrontMatter, literal: "---\n---"),
+        node.(:ThematicBreak, []),
+        deep
+      ]
+    end
+
+    for options <- [[], [render: [sourcepos: true, escaped_char_spans: true]], [extension: [math_code: true]]] do
+      reference = MDExNative.Comrak.document_to_xml(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_xml(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
   end
 

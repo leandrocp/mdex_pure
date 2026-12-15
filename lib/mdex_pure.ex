@@ -108,27 +108,27 @@ defmodule MDExPure do
 
   @spec parse_document(markdown(), options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
   def parse_document(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options), do: {:ok, Blocks.parse(markdown, options)}
+    with {:ok, options} <- options(options, [:budget]), do: {:ok, Blocks.parse(markdown, options)}
   end
 
   @spec markdown_to_html(markdown(), options()) :: {:ok, html()} | {:error, Exception.t()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- html_options(options), do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
+    with {:ok, options} <- options(options, [:sanitize, :budget]), do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
   @spec document_to_html(MDExPure.Document.t(), options()) :: {:ok, html()} | {:error, Exception.t()}
   def document_to_html(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- html_options(options), do: {:ok, Html.format_document(document, options)}
+    with {:ok, options} <- options(options, [:sanitize]), do: {:ok, Html.format_document(document, options)}
   end
 
   @spec markdown_to_xml(markdown(), options()) :: {:ok, xml()} | {:error, Exception.t()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
+    with {:ok, options} <- options(options, [:budget]), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
   @spec document_to_xml(MDExPure.Document.t(), options()) :: {:ok, xml()} | {:error, Exception.t()}
   def document_to_xml(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options), do: {:ok, Xml.format_document(document, options)}
+    with {:ok, options} <- options(options, []), do: {:ok, Xml.format_document(document, options)}
   end
 
   @spec document_to_commonmark(MDExPure.Document.t(), options()) :: {:ok, markdown()} | {:error, Exception.t()}
@@ -148,15 +148,22 @@ defmodule MDExPure do
   @spec not_implemented(atom()) :: {:error, NotImplementedError.t()}
   defp not_implemented(name), do: {:error, %NotImplementedError{function: {name, 2}}}
 
-  @spec html_options(options()) :: {:ok, normalized_options()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
-  defp html_options(options) do
-    with {:ok, validated} <- MDExPure.Options.validate(options) do
-      if Keyword.fetch!(validated, :sanitize) in [nil, false], do: {:ok, normalize(validated)}, else: not_implemented(:safe_html)
+  @spec options(options(), [:sanitize | :budget]) ::
+          {:ok, normalized_options()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
+  defp options(options, unported) do
+    with {:ok, validated} <- MDExPure.Options.validate(options),
+         nil <- Enum.find(unported, &set?(&1, validated)) do
+      {:ok, normalize(validated)}
+    else
+      :sanitize -> not_implemented(:safe_html)
+      :budget -> {:error, %NotImplementedError{option: :budget}}
+      {:error, _error} = error -> error
     end
   end
 
-  @spec options(options()) :: {:ok, normalized_options()} | {:error, NimbleOptions.ValidationError.t()}
-  defp options(options), do: with({:ok, validated} <- MDExPure.Options.validate(options), do: {:ok, normalize(validated)})
+  @spec set?(:sanitize | :budget, MDExPure.Options.t()) :: boolean()
+  defp set?(:sanitize, validated), do: Keyword.fetch!(validated, :sanitize) not in [nil, false]
+  defp set?(:budget, validated), do: validated |> Keyword.fetch!(:budget) |> Enum.any?(fn {_limit, value} -> value not in [nil, 0] end)
 
   @spec normalize(keyword()) :: normalized_options()
   defp normalize(validated) do

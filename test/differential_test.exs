@@ -1185,7 +1185,7 @@ defmodule MDExPure.DifferentialTest do
     refused = {:error, %MDExPure.NotImplementedError{function: {:safe_html, 2}}}
     {:ok, document} = MDExPure.parse_document(markdown)
 
-    for sanitize <- [:clean, {:custom, %{}}] do
+    for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
       assert MDExPure.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.document_to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
     end
@@ -1236,8 +1236,54 @@ defmodule MDExPure.DifferentialTest do
       end
     end
 
-    for options <- [[extension: [tabel: true]], [extension: [table: nil]], [extension: "table"], [sanitize: []], [budget: [parse_time: -1]]] do
+    for options <- [
+          [render: [width: 2 ** 64]],
+          [render: [ol_width: 2 ** 70]],
+          [budget: [parse_time: 2 ** 64]],
+          [syntax_highlight: [engine: :bogus]]
+        ] do
+      assert catch_error(MDExNative.Comrak.markdown_to_html("x", options))
       assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.markdown_to_html("x", options)}
+    end
+
+    for options <- [
+          [extension: [tabel: true]],
+          [extension: [table: nil]],
+          [extension: "table"],
+          [{"extension", []}],
+          %{"extension" => %{}},
+          [budget: [parse_time: -1]]
+        ] do
+      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.markdown_to_html("x", options)}
+    end
+  end
+
+  test "a key given twice takes its last value and a nil group is left out, as in mdex_native" do
+    markdown = "~~s~~ | a |\n|-|\n"
+
+    for options <- [
+          [extension: [strikethrough: true, strikethrough: false]],
+          [extension: [strikethrough: false, strikethrough: true]],
+          [extension: [table: true], extension: [strikethrough: true]],
+          [extension: nil],
+          [extension: nil, parse: nil, render: nil],
+          %{extension: nil, parse: %{smart: true}, render: nil}
+        ] do
+      assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, MDExNative.Comrak.markdown_to_html(markdown, options)}
+    end
+  end
+
+  test "budget: with a limit is refused until budgets are ported" do
+    refused = {:error, %MDExPure.NotImplementedError{option: :budget}}
+
+    for budget <- [[parse_time: 100], [parse_memory: 1], %{parse_time: 5}] do
+      assert MDExPure.parse_document("x", budget: budget) == refused
+      assert MDExPure.markdown_to_html("x", budget: budget) == refused
+      assert MDExPure.markdown_to_xml("x", budget: budget) == refused
+    end
+
+    for budget <- [nil, [], [parse_time: 0, parse_memory: nil], %{parse_time: 0}] do
+      assert {:ok, _html} = MDExPure.markdown_to_html("x", budget: budget)
     end
   end
 

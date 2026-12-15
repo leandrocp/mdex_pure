@@ -1,4 +1,7 @@
 defmodule MDExPure.Options do
+  @uint64 0..18_446_744_073_709_551_615
+  @groups [:extension, :parse, :render, :budget]
+
   @extension_schema [
     strikethrough: [
       type: :boolean,
@@ -299,7 +302,7 @@ defmodule MDExPure.Options do
       doc: "Enable full info strings for code blocks."
     ],
     width: [
-      type: :non_neg_integer,
+      type: {:in, @uint64},
       default: 0,
       doc: "The wrap column when outputting CommonMark."
     ],
@@ -364,7 +367,7 @@ defmodule MDExPure.Options do
       doc: "Add classes to the output of the tasklist extension. This allows tasklists to be styled."
     ],
     ol_width: [
-      type: :non_neg_integer,
+      type: {:in, @uint64},
       default: 0,
       doc: "The minimum marker width of an ordered list when outputting CommonMark. A width lower than 3 does nothing."
     ],
@@ -402,8 +405,8 @@ defmodule MDExPure.Options do
   ]
 
   @budget_schema [
-    parse_time: [type: {:or, [:non_neg_integer, nil]}, doc: "Milliseconds the parse may take. `0` or `nil` means no limit."],
-    parse_memory: [type: {:or, [:non_neg_integer, nil]}, doc: "Bytes of heap the parse may hold. `0` or `nil` means no limit."]
+    parse_time: [type: {:or, [{:in, @uint64}, nil]}, doc: "Milliseconds the parse may take. `0` or `nil` means no limit."],
+    parse_memory: [type: {:or, [{:in, @uint64}, nil]}, doc: "Bytes of heap the parse may hold. `0` or `nil` means no limit."]
   ]
 
   @schema NimbleOptions.new!(
@@ -426,33 +429,37 @@ defmodule MDExPure.Options do
               doc: "Rendering behavior. See comrak's [Render](https://docs.rs/comrak/1.4.0/comrak/options/struct.Render.html)."
             ],
             syntax_highlight: [
-              type: {:or, [:keyword_list, nil, {:in, [false]}]},
-              default: nil,
-              doc: "Syntax highlighting of code blocks. Not ported yet: accepted and ignored, so a code block renders without highlighting."
-            ],
-            sanitize: [
-              type: {:or, [nil, {:in, [false, :clean]}, {:tuple, [{:in, [:custom]}, :map]}]},
+              type: {:or, [{:custom, __MODULE__, :syntax_highlight, []}, nil, {:in, [false]}]},
               default: nil,
               doc:
-                "Sanitizes the HTML: `:clean` with the default allowlists, or `{:custom, map}` as MDEx builds it. Not ported yet: `markdown_to_html/2` and `document_to_html/2` return `MDExPure.NotImplementedError` for anything but `nil` or `false`."
+                "Syntax highlighting of code blocks, as a keyword list or a map with `:engine` (`:lumis` or `:syntect`), `:opts` and `:inline_code`. Not ported yet: checked for that shape and ignored, so a code block renders without highlighting."
+            ],
+            sanitize: [
+              type: {:or, [nil, {:in, [false, :default, :clean]}, {:tuple, [{:in, [:custom]}, :map]}, :keyword_list]},
+              default: nil,
+              doc:
+                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `markdown_to_html/2` and `document_to_html/2` return `MDExPure.NotImplementedError` for any other value."
             ],
             budget: [
-              type: {:or, [{:keyword_list, @budget_schema}, nil]},
-              default: nil,
-              doc: "Limits on the parse. Not ported yet: accepted and ignored."
+              type: :keyword_list,
+              keys: @budget_schema,
+              default: [],
+              doc:
+                "Limits on the parse, as a keyword list, a map or `nil`. Not ported yet: `parse_document/2`, `markdown_to_html/2` and `markdown_to_xml/2` return `MDExPure.NotImplementedError` when a limit is set to anything but `0` or `nil`."
             ]
           )
 
   @moduledoc """
   The options every function of `MDExPure` takes, validated with `NimbleOptions`.
 
-  Options are a keyword list or a map, and so is each group in them. An option
-  left out takes comrak's default, so `MDExPure.markdown_to_html(markdown, [])`
+  Options are a keyword list or a map, and so is each group in them; `nil` for a
+  group is the same as leaving it out, and when a key is given twice the last one
+  wins, as in `MDExNative.Comrak`. An option left out takes comrak's default, so `MDExPure.markdown_to_html(markdown, [])`
   renders what `MDExNative.Comrak.markdown_to_html(markdown, [])` does. MDEx
   passes its own defaults, which turn `relaxed_autolinks` and `inline_code_attributes` on.
 
-  An unknown option, or a value of the wrong type, makes the function return
-  `{:error, %NimbleOptions.ValidationError{}}`.
+  An unknown option, a value of the wrong type, or options that are not a keyword
+  list or a map with atom keys make the function return `{:error, %NimbleOptions.ValidationError{}}`.
 
   ## Options
 
@@ -464,16 +471,50 @@ defmodule MDExPure.Options do
   @doc """
   Validates `options` and fills in comrak's default for every option left out.
   """
-  @spec validate(keyword() | map()) :: {:ok, keyword()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate(keyword() | map()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(options) when is_list(options) or is_map(options) do
-    options
-    |> to_keyword()
-    |> Enum.map(fn
-      {key, value} when key in [:extension, :parse, :render, :budget] -> {key, to_keyword(value)}
-      pair -> pair
-    end)
-    |> NimbleOptions.validate(@schema)
+    case to_keyword(options) do
+      {:ok, options} ->
+        options |> Enum.map(&group/1) |> NimbleOptions.validate(@schema)
+
+      :error ->
+        {:error,
+         %NimbleOptions.ValidationError{
+           keys_path: [],
+           value: options,
+           message: "expected a keyword list or a map with atom keys, got: #{inspect(options)}"
+         }}
+    end
   end
+
+  @spec group({atom(), term()}) :: {atom(), term()}
+  defp group({key, value}) when key in @groups and (is_list(value) or is_map(value) or is_nil(value)) do
+    case to_keyword(value) do
+      {:ok, keyword} -> {key, keyword}
+      :error -> {key, value}
+    end
+  end
+
+  defp group(pair), do: pair
+
+  @spec to_keyword(keyword() | map() | nil) :: {:ok, keyword()} | :error
+  defp to_keyword(nil), do: {:ok, []}
+  defp to_keyword(map) when is_map(map), do: if(Enum.all?(Map.keys(map), &is_atom/1), do: {:ok, Map.to_list(map)}, else: :error)
+  defp to_keyword(list), do: if(Keyword.keyword?(list), do: {:ok, list |> Map.new() |> Map.to_list()}, else: :error)
+
+  @doc false
+  @spec syntax_highlight(term()) :: {:ok, keyword() | map()} | {:error, String.t()}
+  def syntax_highlight(value) when is_list(value) or is_map(value) do
+    with {:ok, keyword} <- to_keyword(value),
+         true <- Keyword.get(keyword, :engine) in [nil, :lumis, :syntect],
+         true <- Keyword.get(keyword, :inline_code) in [nil, true, false] do
+      {:ok, value}
+    else
+      _ -> {:error, "expected a keyword list or a map with :engine as :lumis or :syntect and :inline_code as a boolean, got: #{inspect(value)}"}
+    end
+  end
+
+  def syntax_highlight(value), do: {:error, "expected a keyword list or a map, got: #{inspect(value)}"}
 
   @doc false
   @spec utf8(term()) :: {:ok, String.t()} | {:error, String.t()}
@@ -482,8 +523,4 @@ defmodule MDExPure.Options do
   end
 
   def utf8(value), do: {:error, "expected a string, got: #{inspect(value)}"}
-
-  @spec to_keyword(term()) :: term()
-  defp to_keyword(value) when is_map(value), do: Map.to_list(value)
-  defp to_keyword(value), do: value
 end

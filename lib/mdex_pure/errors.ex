@@ -1,15 +1,14 @@
 defmodule MDExPure.NotImplementedError do
   @moduledoc """
-  The function is part of mdex_pure's interface but has not been ported from comrak yet.
+  The function, or the option, is part of mdex_pure's interface but has not been ported from comrak yet.
   """
 
-  defexception [:function]
+  defexception [:function, :option]
 
-  @type t() :: %__MODULE__{function: {atom(), arity()}}
+  @type t() :: %__MODULE__{function: {atom(), arity()} | nil, option: atom() | nil}
 
   @impl true
   @spec message(t()) :: String.t()
-  def message(%__MODULE__{function: {name, arity}}) do
-    "MDExPure.#{name}/#{arity} is not implemented yet"
-  end
+  def message(%__MODULE__{function: {name, arity}}), do: "MDExPure.#{name}/#{arity} is not implemented yet"
+  def message(%__MODULE__{option: option}), do: "the #{inspect(option)} option of MDExPure is not implemented yet"
 end

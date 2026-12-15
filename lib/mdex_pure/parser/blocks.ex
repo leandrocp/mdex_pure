@@ -68,7 +68,8 @@ defmodule MDExPure.Parser.Blocks do
            math_dollars_block: boolean(),
            grid_table: boolean(),
            ofm_callouts: boolean(),
-           ofm_comments: boolean()
+           ofm_comments: boolean(),
+           block_directive: boolean()
          }
 
   @typep parser :: %{
@@ -149,6 +150,7 @@ defmodule MDExPure.Parser.Blocks do
            document_block()
            | block_quote_block()
            | multiline_block_quote_block()
+           | block_directive_block()
            | alert_block()
            | callout_block()
            | callout_title_block()
@@ -198,6 +200,21 @@ defmodule MDExPure.Parser.Blocks do
            required(:type) => :multiline_block_quote,
            required(:fence_length) => pos_integer(),
            required(:fence_offset) => non_neg_integer(),
+           required(:children) => [block()],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs(),
+           optional(:link_ref_defs_first) => link_ref_defs()
+         }
+
+  @typep block_directive_block :: %{
+           required(:type) => :block_directive,
+           required(:fence_length) => pos_integer(),
+           required(:fence_offset) => non_neg_integer(),
+           required(:info) => binary(),
            required(:children) => [block()],
            required(:content) => content(),
            required(:offsets) => [offset()],
@@ -569,6 +586,7 @@ defmodule MDExPure.Parser.Blocks do
            | front_matter_block()
            | block_quote_block()
            | multiline_block_quote_block()
+           | block_directive_block()
            | alert_block()
            | callout_block()
            | callout_title_block()
@@ -602,6 +620,7 @@ defmodule MDExPure.Parser.Blocks do
            | :front_matter
            | :block_quote
            | :multiline_block_quote
+           | :block_directive
            | :alert
            | :callout
            | :callout_title
@@ -680,6 +699,7 @@ defmodule MDExPure.Parser.Blocks do
            | MDExPure.FrontMatter.t()
            | MDExPure.BlockQuote.t()
            | MDExPure.MultilineBlockQuote.t()
+           | MDExPure.BlockDirective.t()
            | MDExPure.Alert.t()
            | MDExPure.Callout.t()
            | MDExPure.CalloutTitle.t()
@@ -764,7 +784,8 @@ defmodule MDExPure.Parser.Blocks do
         math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
         grid_table: Map.get(options.extension, :grid_table, false),
         ofm_callouts: Map.get(options.extension, :ofm_callouts, false),
-        ofm_comments: Map.get(options.extension, :ofm_comments, false)
+        ofm_comments: Map.get(options.extension, :ofm_comments, false),
+        block_directive: Map.get(options.extension, :block_directive, false)
       },
       grid_table_suppressed: false,
       grid_table_depth: 0,
@@ -965,6 +986,7 @@ defmodule MDExPure.Parser.Blocks do
   @spec continues(parser(), block(), [block()]) :: continuation()
   defp continues(p, %{type: :multiline_block_quote} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
   defp continues(p, %{type: :alert, multiline: true} = block, rest), do: parse_multiline_block_quote_prefix(p, block, rest)
+  defp continues(p, %{type: :block_directive} = block, rest), do: parse_block_directive_prefix(p, block, rest)
   defp continues(p, %{type: type}, _rest) when type in [:block_quote, :alert, :callout], do: parse_block_quote_prefix(p)
   defp continues(%{indent: indent} = p, %{type: :footnote_definition}, _rest) when indent >= 4, do: {true, advance_offset(p, 4, true)}
   defp continues(p, %{type: :footnote_definition}, _rest), do: {p.blank, p}
@@ -1032,14 +1054,35 @@ defmodule MDExPure.Parser.Blocks do
       end
 
     if matched >= fence_length do
-      p = advance_offset(p, matched, false)
-      p = Enum.reduce(deeper, p, fn _block, p -> close_top(p) end)
-      %{stack: [parent | below]} = p = close_top(p)
-      parent = update_in(parent.children, fn [block | children] -> [%{block | end: {p.line_number, p.curline_end_col}} | children] end)
-      {:done, %{p | stack: [parent | below]}}
+      {:done, close_fenced_container(p, matched, deeper)}
     else
       {true, skip_fence_offset(p, fence_offset)}
     end
+  end
+
+  @spec parse_block_directive_prefix(parser(), block_directive_block(), [block()]) :: {true, parser()} | {:done, parser()}
+  defp parse_block_directive_prefix(p, %{fence_length: fence_length, fence_offset: fence_offset}, deeper) do
+    matched =
+      if p.indent <= 3 and byte_at(p.line, p.first_nonspace) == ?: do
+        Scanners.close_block_directive_fence(rest(p.line, p.first_nonspace)) || 0
+      else
+        0
+      end
+
+    if matched >= fence_length do
+      {:done, close_fenced_container(p, matched, deeper)}
+    else
+      {true, skip_fence_offset(p, fence_offset)}
+    end
+  end
+
+  @spec close_fenced_container(parser(), pos_integer(), [block()]) :: parser()
+  defp close_fenced_container(p, matched, deeper) do
+    p = advance_offset(p, matched, false)
+    p = Enum.reduce(deeper, p, fn _block, p -> close_top(p) end)
+    %{stack: [parent | below]} = p = close_top(p)
+    parent = update_in(parent.children, fn [block | children] -> [%{block | end: {p.line_number, p.curline_end_col}} | children] end)
+    %{p | stack: [parent | below]}
   end
 
   @spec parse_node_item_prefix(parser(), item_block(), [block()]) :: {boolean(), parser()}
@@ -1142,7 +1185,8 @@ defmodule MDExPure.Parser.Blocks do
       else
         p = marker_run(p)
 
-        handle_callout(p) || handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) || handle_atx_heading(p) ||
+        handle_block_directive(p) || handle_callout(p) || handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) ||
+          handle_atx_heading(p) ||
           handle_atx_subtext(p) ||
           handle_ofm_comment(p) ||
           handle_code_fence(p) || handle_math_block(p) || handle_heex(p, container) ||
@@ -1195,6 +1239,29 @@ defmodule MDExPure.Parser.Blocks do
       p
     end
   end
+
+  @spec handle_block_directive(parser()) :: parser() | nil
+  defp handle_block_directive(%{enabled: %{block_directive: true}, line: line, first_nonspace: first_nonspace, offset: offset} = p) do
+    with matched when matched != nil <- Scanners.open_block_directive_fence(rest(line, first_nonspace)),
+         true <- nesting_fits?(p) do
+      info_start = first_nonspace + matched
+
+      info =
+        line
+        |> binary_part(info_start, p.curline_end_col - info_start)
+        |> Entity.unescape_html()
+        |> Strings.trim_slice()
+        |> Strings.unescape()
+
+      p
+      |> add_child(:block_directive, first_nonspace + 1, %{fence_length: matched, fence_offset: p.indent, info: info})
+      |> advance_offset(p.curline_len - offset, false)
+    else
+      _ -> nil
+    end
+  end
+
+  defp handle_block_directive(_p), do: nil
 
   @spec handle_callout(parser()) :: parser() | nil
   defp handle_callout(%{enabled: %{ofm_callouts: true}, line: line, first_nonspace: quote_start, curline_end_col: line_end} = p) do
@@ -2165,7 +2232,17 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec can_contain?(block_type(), block_type()) :: boolean()
   defp can_contain?(parent, child)
-       when parent in [:document, :block_quote, :multiline_block_quote, :alert, :callout, :callout_title, :item, :footnote_definition] or
+       when parent in [
+              :document,
+              :block_quote,
+              :multiline_block_quote,
+              :block_directive,
+              :alert,
+              :callout,
+              :callout_title,
+              :item,
+              :footnote_definition
+            ] or
               parent in [:description_details, :grid_table_cell],
        do: child != :item
 
@@ -2532,7 +2609,16 @@ defmodule MDExPure.Parser.Blocks do
         block.type in [:thematic_break, :table, :table_row, :multiline_comment] ->
           block.end
 
-        block.type in [:list, :item, :footnote_definition, :multiline_block_quote, :description_list, :description_item, :description_details] or
+        block.type in [
+          :list,
+          :item,
+          :footnote_definition,
+          :multiline_block_quote,
+          :block_directive,
+          :description_list,
+          :description_item,
+          :description_details
+        ] or
             (block.type == :alert and block.multiline) ->
           case block.children do
             [last_child | _] -> last_child.end
@@ -2820,6 +2906,20 @@ defmodule MDExPure.Parser.Blocks do
 
     node = %MDExPure.MultilineBlockQuote{
       nodes: nodes,
+      fence_length: block.fence_length,
+      fence_offset: block.fence_offset,
+      sourcepos: sourcepos(block)
+    }
+
+    {node, refmap}
+  end
+
+  defp to_node(%{type: :block_directive} = block, refmap, context) do
+    {nodes, refmap} = to_nodes(block.children, refmap, context)
+
+    node = %MDExPure.BlockDirective{
+      nodes: nodes,
+      info: block.info,
       fence_length: block.fence_length,
       fence_offset: block.fence_offset,
       sourcepos: sourcepos(block)

@@ -193,6 +193,20 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, module) |> cr(context) |> write("</blockquote>") |> lf(context)
   end
 
+  defp format_node(%MDExPure.BlockDirective{} = node, out, context, _env) do
+    out =
+      out
+      |> cr(context)
+      |> write("<div class=\"")
+      |> escape(node.info)
+      |> write("\"")
+      |> render_block_id(context)
+      |> render_sourcepos(node, context)
+      |> write(">")
+
+    node.nodes |> render_nodes(out, context, false, MDExPure.BlockDirective) |> cr(context) |> write("</div>") |> lf(context)
+  end
+
   defp format_node(%MDExPure.Alert{alert_type: alert_type, title: title} = node, out, context, _env) do
     {tag, class, title_class} =
       case context.alert_style do

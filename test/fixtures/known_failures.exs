@@ -4,9 +4,9 @@
 # it is removed from here, so this file only gets shorter.
 %{
   html: %{
-    "docs/extensions/block-directive.md" => [1..7]
+
   },
   ast: %{
-    "docs/extensions/block-directive.md" => [1..7]
+
   }
 }

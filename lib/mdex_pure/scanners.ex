@@ -90,6 +90,30 @@ defmodule MDExPure.Scanners do
   @spec close_code_fence(binary()) :: pos_integer() | nil
   def close_code_fence(s), do: matched(scan_close_code_fence(s))
 
+  defparsecp(
+    :scan_open_block_directive_fence,
+    ignore(times(ascii_char([?:]), min: 3) |> lookahead(repeat(ascii_char(not: ?\r, not: ?\n)) |> concat(line_end)))
+  )
+
+  @doc """
+  The length of the run of three or more `:` that opens a block directive. The
+  rest of the line, its info, is not part of the match.
+  """
+  @spec open_block_directive_fence(binary()) :: pos_integer() | nil
+  def open_block_directive_fence(s), do: matched(scan_open_block_directive_fence(s))
+
+  defparsecp(
+    :scan_close_block_directive_fence,
+    ignore(times(ascii_char([?:]), min: 3) |> lookahead(repeat(ascii_char([?\s, ?\t])) |> concat(line_end)))
+  )
+
+  @doc """
+  The length of the run of three or more `:` that closes a block directive,
+  when only spaces and tabs follow it on its line.
+  """
+  @spec close_block_directive_fence(binary()) :: pos_integer() | nil
+  def close_block_directive_fence(s), do: matched(scan_close_block_directive_fence(s))
+
   # [<] ('script'|'pre'|'textarea'|'style') (spacechar | [>]) { return Some(1); }
   # '<!--' { return Some(2); }
   # '<?' { return Some(3); }

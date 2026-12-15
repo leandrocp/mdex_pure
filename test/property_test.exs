@@ -207,7 +207,8 @@ defmodule MDExPure.PropertyTest do
                   :ofm_callouts,
                   :ofm_comments,
                   :inline_footnotes,
-                  :ofm_block_ids
+                  :ofm_block_ids,
+                  :block_directive
                 ]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
@@ -1065,6 +1066,50 @@ defmodule MDExPure.PropertyTest do
                    ] ++
                      ["www.a.com", "{", "}", "~", "é", "日", "\t", "[a](u)", "'", "\"", "--", "$", "%%", ":x:", "[[a]]", "^[n]", "{#i}", "{.c}", "#"] ++
                      ["\u00a0", "\ufeff", "\u3000", "[x]", "[ ]"]
+
+  @directive_fences [":::", ":::", ":::", "::::", ":::::", "::", ":::a", "::: a b", ":::a&amp;b", ":::\\*x", "::::x ^a", "::: :x", ":::  \t"]
+  @directive_prefixes ["", "", "", "", "", " ", "  ", "   ", "    ", "\t", "> ", "> > ", "- ", "  ", "1. ", "[^f]: ", ": ", ">>>"]
+  @directive_bodies [
+    "x",
+    "a b",
+    "",
+    "",
+    "- y",
+    "> q",
+    "```",
+    "$$",
+    "%%",
+    "| c |",
+    "|-|",
+    "+---+",
+    "[r]: /u",
+    "# h",
+    "---",
+    "t ^a",
+    "<div>",
+    "    code"
+  ]
+
+  property "block directives" do
+    line =
+      frequency([
+        {3, fixed_list([member_of(@directive_prefixes), member_of(@directive_fences)])},
+        {4, fixed_list([member_of(@directive_prefixes), member_of(@directive_bodies)])}
+      ])
+
+    check all(
+            lines <- list_of(line, min_length: 1, max_length: 10),
+            ending <- member_of(["", "\n", "\n", "\n\n[^f]: m\n\ny[^f] [r]\n"]),
+            line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
+            enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &Keyword.put(&1, :block_directive, enabled))
+      markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
+      assert_same_as_reference(markdown, options)
+    end
+  end
 
   property "Obsidian block identifiers" do
     body =

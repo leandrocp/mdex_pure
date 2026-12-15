@@ -173,6 +173,18 @@ defmodule MDExPure.ScalingTest do
     :block_id_headings,
     :block_id_same_name,
     :block_id_nested_emphasis,
+    :directive_nested,
+    :directive_closed,
+    :directive_unclosed_paragraphs,
+    :directive_long_info,
+    :directive_long_fence,
+    :directive_short_closers,
+    :directive_entity_info,
+    :directive_escaped_info,
+    :directive_in_quotes,
+    :directive_in_items,
+    :directive_indented_lines,
+    :directive_colon_lines,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -304,6 +316,10 @@ defmodule MDExPure.ScalingTest do
   @wikilink_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "wikilink"))
   defp options(input) when input in @wikilink_inputs,
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
+
+  @directive_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "directive_"))
+  defp options(input) when input in @directive_inputs,
+    do: [extension: [block_directive: true, ofm_block_ids: true, table: true], render: [sourcepos: true]]
 
   @block_id_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "block_id"))
   defp options(input) when input in @block_id_inputs,
@@ -453,6 +469,18 @@ defmodule MDExPure.ScalingTest do
   defp input(:block_id_headings, n), do: String.duplicate("# a ^a\n\nx ^a\n\n", n)
   defp input(:block_id_same_name, n), do: "> x ^a\n>\n" <> String.duplicate("> > y ^a\n>\n", n) <> "> z ^a\n"
   defp input(:block_id_nested_emphasis, n), do: "x ^a\n\n" <> String.duplicate("*", n) <> "b" <> String.duplicate("*", n)
+  defp input(:directive_nested, n), do: String.duplicate("::: x\n", n)
+  defp input(:directive_closed, n), do: String.duplicate(":::a\nb ^c\n:::\n", n)
+  defp input(:directive_unclosed_paragraphs, n), do: ":::a\n" <> String.duplicate("b\n\n", n)
+  defp input(:directive_long_info, n), do: ":::" <> String.duplicate("a ", n) <> "\nb\n:::"
+  defp input(:directive_long_fence, n), do: String.duplicate(":", n) <> "a\nb\n" <> String.duplicate(":", n)
+  defp input(:directive_short_closers, n), do: String.duplicate(":", n + 3) <> "\n" <> String.duplicate(":::\n", n)
+  defp input(:directive_entity_info, n), do: ":::" <> String.duplicate("&amp;", n)
+  defp input(:directive_escaped_info, n), do: ":::" <> String.duplicate("\\*", n)
+  defp input(:directive_in_quotes, n), do: String.duplicate("> :::a\n> b\n> :::\n", n)
+  defp input(:directive_in_items, n), do: String.duplicate("- :::a\n  b\n  :::\n", n)
+  defp input(:directive_indented_lines, n), do: "   :::a\n" <> String.duplicate("   b\n", n) <> ":::"
+  defp input(:directive_colon_lines, n), do: ":::a\n" <> String.duplicate("::\n", n) <> ":::"
   defp input(:inline_footnotes, n), do: String.duplicate("a ^[b] ", n)
   defp input(:inline_footnote_paragraphs, n), do: String.duplicate("a ^[b *c*]\n\n", n)
   defp input(:inline_footnote_openers, n), do: String.duplicate("^[", n)

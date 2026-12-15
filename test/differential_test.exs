@@ -701,6 +701,65 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @block_id_documents, options <- @block_id_options, do: {markdown, options})
 
+  @block_directive_options [
+    [extension: [block_directive: true], render: [sourcepos: true]],
+    [
+      extension: [
+        block_directive: true,
+        ofm_block_ids: true,
+        table: true,
+        description_lists: true,
+        alerts: true,
+        multiline_block_quotes: true,
+        ofm_callouts: true
+      ],
+      render: [sourcepos: true]
+    ],
+    [
+      extension: [
+        block_directive: true,
+        footnotes: true,
+        tasklist: true,
+        grid_table: true,
+        math_dollars: true,
+        math_dollars_block: true,
+        ofm_comments: true
+      ],
+      parse: [sourcepos_chars: true],
+      render: [sourcepos: true, unsafe: true]
+    ],
+    [extension: [block_directive: true, greentext: true, subtext: true, phoenix_heex: true], render: [compact_html: true, escape: true]],
+    [extension: [description_lists: true], render: [sourcepos: true]]
+  ]
+
+  @block_directive_documents [
+    ":::warning\nA paragraph.\n\n- item one\n- item two\n:::\n",
+    "::::outer\n:::inner\nParagraph\n:::\n::::\n\n::::\nx\n:::\ny\n::::\n",
+    ":::a\nx\n::: b\ny\n:::  \t\nz\n",
+    ":::a\nx\n   :::\n:::b\nx\n    :::\n:::\n",
+    "  :::a\n  x\n    y\n z\n:::\n\n\t:::b\nc\n:::",
+    ":::a &amp; &lt;b&gt; \\* \\: \"q\"\nx\n:::\n\n:::  spaced  \nx\n:::\n\n::: :x\n:::\n\n:::Day 1: at 10:30\n:::\n",
+    "> :::a\n> x\nlazy\n> :::\n\n> :::b\n> y\n:::\n",
+    "- :::foo\nbar\n\n- :::foo\n  a\n\nbar\n",
+    "- item one\n\n  :::foo bar\n  P1\n\n  P2\n  :::\n- item two\n",
+    ":::\n- ```rust\n  code\n:::\n\n:::\n- [a]: /u\n:::\n\n[a]\n\n:::\n1. foo\n2. bar\n:::\n",
+    "- a\n- :::b\n\n  c\n  :::\n- d\n",
+    "- a\n- :::b\n  c\n  :::\n- d\n\n:::e\n\n:::\n",
+    ":::\n\n",
+    ":::warn\n",
+    ":::",
+    ":::a\np\n:::\nlazy\n\n:::b\np\n\n:::\n",
+    ":::a\r\nx\r\n:::\r\n\r\n:::b\rx\r:::\r",
+    ":::a\nx ^b\n:::\n\n:::c\nx ^d\n\n> y ^d\n:::\n\n:::e ^f\ng\n:::\n",
+    "::\nx\n::\n\n:::a\n\\:::\n:::\n",
+    ":::a\n```\ncode\n:::\n```\n:::\n\n:::b\n| a |\n| - |\n:::\n",
+    ":::a\n[^f]: n\n\n    m\n:::\n\nx[^f]\n\nt\n: :::c\n  y\n  :::\n",
+    ":::a\n+---+\n| x |\n+---+\n:::\n\n>>>\n:::b\nx\n>>>\n:::\n",
+    String.duplicate("::: x\n", 105)
+  ]
+
+  @documents @documents ++ for(markdown <- @block_directive_documents, options <- @block_directive_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
@@ -1299,6 +1358,28 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- option_sets do
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_html/2 writes a BlockDirective as a div of its info" do
+    nodes = fn namespace ->
+      node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
+      paragraph = &node.(:Paragraph, nodes: [node.(:Text, literal: &1)])
+
+      [
+        node.(:BlockDirective, info: "a<\"&b", nodes: [paragraph.("x"), node.(:BlockDirective, info: "", nodes: [])]),
+        node.(:BlockDirective,
+          info: "c",
+          fence_length: 4,
+          nodes: [node.(:Paragraph, nodes: [node.(:Text, literal: "y"), node.(:BlockId, name: "d")]), node.(:BlockId, name: "d")]
+        )
+      ]
+    end
+
+    for options <- [[], [render: [sourcepos: true, compact_html: true]], [extension: [ofm_block_ids: true]]] do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}

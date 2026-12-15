@@ -171,46 +171,8 @@ defmodule MDExPure.Parser.Inlines do
   @typedoc "An element of what `parse_inlines/4` returns: a node, restored or not, or the task marker in front of them."
   @type parsed :: inline() | restored() | task_marker()
 
-  @typedoc "The comrak options as maps: the keys the inline phase reads are booleans, the other ones are for other phases."
-  @type comrak_options :: %{
-          extension: %{
-            optional(:strikethrough) => boolean(),
-            optional(:autolink) => boolean(),
-            optional(:shortcodes) => boolean(),
-            optional(:phoenix_heex) => boolean(),
-            optional(:subscript) => boolean(),
-            optional(:superscript) => boolean(),
-            optional(:highlight) => boolean(),
-            optional(:insert) => boolean(),
-            optional(:spoiler) => boolean(),
-            optional(:underline) => boolean(),
-            optional(:cjk_friendly_emphasis) => boolean(),
-            optional(:math_dollars) => boolean(),
-            optional(:math_code) => boolean(),
-            optional(:ofm_comments) => boolean(),
-            optional(:inline_footnotes) => boolean(),
-            optional(:ofm_block_ids) => boolean(),
-            optional(:math_latex) => boolean(),
-            optional(:wikilinks_title_before_pipe) => boolean(),
-            optional(:wikilinks_title_after_pipe) => boolean(),
-            optional(:wikilinks_ignore_embeds) => boolean(),
-            optional(:inline_code_attributes) => boolean(),
-            optional(:link_attributes) => boolean(),
-            optional(atom()) => term()
-          },
-          parse: %{
-            optional(:smart) => boolean(),
-            optional(:relaxed_autolinks) => boolean(),
-            optional(:relaxed_tasklist_matching) => boolean(),
-            optional(:escaped_char_spans) => boolean(),
-            optional(atom()) => term()
-          },
-          render: %{
-            optional(:escaped_char_spans) => boolean(),
-            optional(:ignore_empty_links) => boolean(),
-            optional(atom()) => term()
-          }
-        }
+  @typedoc "The comrak options."
+  @type comrak_options :: MDExPure.Options.t()
 
   @typedoc "A byte that `get_before_char/4` and `get_after_char/5` skip: one of a delimiter that is neither punctuation nor a letter to its neighbours."
   @type skip_byte :: ?~ | ?= | ?+
@@ -443,7 +405,7 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   @doc """
-  The options the inline phase reads, from `[extension: _, parse: _, render: _]` as maps.
+  The options the inline phase reads, from a `%MDExPure.Options{}`.
   """
   @spec options(comrak_options()) :: options()
   def options(%{extension: extension, parse: parse, render: render}) do

@@ -1,0 +1,40 @@
+name: Options
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "priv/options.exs"
+      - "priv/options.sha"
+      - "lib/mix/tasks/mdex_pure.options.ex"
+      - ".github/workflows/options.yml"
+  pull_request:
+    paths:
+      - "priv/options.exs"
+      - "priv/options.sha"
+      - "lib/mix/tasks/mdex_pure.options.ex"
+      - ".github/workflows/options.yml"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+
+    env:
+      MIX_ENV: prod
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1.24.1
+        with:
+          elixir-version: "1.19"
+          otp-version: "28"
+
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Check priv/options.exs against MDEx
+        run: mix mdex_pure.options --check

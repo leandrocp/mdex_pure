@@ -12,7 +12,7 @@ defmodule MDExPure.Xml do
   @doc """
   comrak's `format_document` of `xml.rs`: the CommonMark XML of `document`.
   """
-  @spec format_document(MDExPure.Document.t(), MDExPure.normalized_options()) :: binary()
+  @spec format_document(MDExPure.Document.t(), MDExPure.Options.t()) :: binary()
   def format_document(document, options) do
     context = %{
       sourcepos: Map.get(options.render, :sourcepos, false),

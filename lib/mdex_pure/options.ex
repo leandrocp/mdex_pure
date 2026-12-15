@@ -1,430 +1,42 @@
 defmodule MDExPure.Options do
-  @uint64 0..18_446_744_073_709_551_615
+  @contract_path Path.expand("../../priv/options.exs", __DIR__)
+  @external_resource @contract_path
+  {contract, _binding} = Code.eval_file(@contract_path)
+
+  @contract contract
   @groups [:extension, :parse, :render, :budget]
 
-  @extension_schema [
-    strikethrough: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the [strikethrough extension](https://github.github.com/gfm/#strikethrough-extension-) from the GFM spec."
-    ],
-    tagfilter: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the [tagfilter extension](https://github.github.com/gfm/#disallowed-raw-html-extension-) from the GFM spec."
-    ],
-    table: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the [table extension](https://github.github.com/gfm/#tables-extension-) from the GFM spec."
-    ],
-    grid_table: [
-      type: :boolean,
-      default: false,
-      doc:
-        "Enables [Pandoc-style grid tables](https://comrak.ee/extensions/grid-table.html), whose cells hold blocks and can span columns and rows. See `MDExPure.GridTable`."
-    ],
-    autolink: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the [autolink extension](https://github.github.com/gfm/#autolinks-extension-) from the GFM spec."
-    ],
-    tasklist: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the [task list extension](https://github.github.com/gfm/#task-list-items-extension-) from the GFM spec."
-    ],
-    superscript: [
-      type: :boolean,
-      default: false,
-      doc: "Enables superscript text using single carets: `^a^`."
-    ],
-    header_id_prefix: [
-      type: {:or, [{:custom, __MODULE__, :utf8, []}, nil]},
-      default: nil,
-      doc: "Enables the header IDs extension, with the given ID prefix."
-    ],
-    header_id_prefix_in_href: [
-      type: :boolean,
-      default: false,
-      doc: "When enabled alongside `header_id_prefix`, the prefix is also applied to the `href` anchor in the generated link."
-    ],
-    footnotes: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the footnotes extension per cmark-gfm."
-    ],
-    inline_footnotes: [
-      type: :boolean,
-      default: false,
-      doc: "With `:footnotes`, enables inline footnotes with `^[footnote content]` syntax."
-    ],
-    description_lists: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the description lists extension."
-    ],
-    front_matter_delimiter: [
-      type: {:or, [{:custom, __MODULE__, :utf8, []}, nil]},
-      default: nil,
-      doc: "Enables the front matter extension, with the given delimiter, such as `\"---\"`."
-    ],
-    multiline_block_quotes: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the multiline block quotes extension: lines between `>>>` fences."
-    ],
-    alerts: [
-      type: :boolean,
-      default: false,
-      doc: "Enables GitHub style alerts."
-    ],
-    ofm_callouts: [
-      type: :boolean,
-      default: false,
-      doc:
-        "Enables Obsidian callouts with arbitrary types, metadata, Markdown titles, and fold markers. Takes precedence over alerts; folding behavior requires application CSS/JavaScript."
-    ],
-    ofm_comments: [
-      type: :boolean,
-      default: false,
-      doc: "Enables Obsidian `%%` comments. As in Obsidian, the HTML leaves them out; the document and the XML keep them."
-    ],
-    ofm_block_ids: [
-      type: :boolean,
-      default: false,
-      doc:
-        "Enables [Obsidian block identifiers](https://comrak.ee/extensions/ofm-block-ids.html): a trailing `^name` becomes a `MDExPure.BlockId`, and HTML renders it as `id=\"^name\"` on the block it ends."
-    ],
-    math_dollars: [
-      type: :boolean,
-      default: false,
-      doc: "Enables math using dollar syntax."
-    ],
-    math_dollars_block: [
-      type: :boolean,
-      default: false,
-      doc:
-        "With `:math_dollars`, parses lines between `$$` fences as a [display math block](https://comrak.ee/extensions/math-dollars-block.html), `MDExPure.MathBlock`, instead of a paragraph of inline math."
-    ],
-    math_latex: [
-      type: :boolean,
-      default: false,
-      doc: "Enables math using LaTeX-style `\\(...\\)` and `\\[...\\]` delimiters."
-    ],
-    math_code: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the [math code extension](https://github.github.com/gfm/#math-code) from the GFM spec."
-    ],
-    shortcodes: [
-      type: :boolean,
-      default: false,
-      doc: "Phrases wrapped inside of `:` blocks, such as `:rocket:`, are replaced with emojis."
-    ],
-    wikilinks_title_after_pipe: [
-      type: :boolean,
-      default: false,
-      doc: "Enables wikilinks using title after pipe syntax: `[[url|title]]`."
-    ],
-    wikilinks_title_before_pipe: [
-      type: :boolean,
-      default: false,
-      doc: "Enables wikilinks using title before pipe syntax: `[[title|url]]`."
-    ],
-    wikilinks_ignore_embeds: [
-      type: :boolean,
-      default: false,
-      doc: "Leaves `![[url]]` embeds as literal text while still parsing ordinary wikilinks. Requires one of the wikilink title options."
-    ],
-    underline: [
-      type: :boolean,
-      default: false,
-      doc: "Enables underlines using double underscores."
-    ],
-    subscript: [
-      type: :boolean,
-      default: false,
-      doc: "Enables subscript text using single tildes."
-    ],
-    spoiler: [
-      type: :boolean,
-      default: false,
-      doc: "Enables spoilers using double vertical bars."
-    ],
-    greentext: [
-      type: :boolean,
-      default: false,
-      doc: "Requires at least one space after a `>` character to generate a blockquote, and restarts blockquote nesting across unique lines of input."
-    ],
-    subtext: [
-      type: :boolean,
-      default: false,
-      doc: "Enables Discord-style subtext: a line that starts with `-# `."
-    ],
-    highlight: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the highlight extension using double equals `==highlighted text==`, which renders a `<mark>`."
-    ],
-    insert: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the insert extension using double plus `++inserted text++`, which renders an `<ins>`."
-    ],
-    image_url_rewriter: [
-      type: {:or, [{:custom, __MODULE__, :utf8, []}, nil]},
-      default: nil,
-      doc: """
-      Rewrites image URLs with a string template, in which every `{@url}` is replaced by the URL.
+  group_schema = fn group ->
+    for {key, spec} <- Map.fetch!(contract, group) do
+      type =
+        case {spec[:type], spec[:default]} do
+          {:boolean, _default} -> :boolean
+          {:string, _default} -> {:or, [{:custom, __MODULE__, :utf8, []}, nil]}
+          {{:enum, atoms}, _default} -> {:in, atoms}
+          {{:integer, range}, nil} -> {:or, [{:in, range}, nil]}
+          {{:integer, range}, _default} -> {:in, range}
+        end
 
-      Given the image `![alt text](http://unsafe.com/image.png)` and `image_url_rewriter: "https://example.com?url={@url}"`,
-      renders `<p><img src="https://example.com?url=http://unsafe.com/image.png" alt="alt text" /></p>`.
-      """
-    ],
-    link_url_rewriter: [
-      type: {:or, [{:custom, __MODULE__, :utf8, []}, nil]},
-      default: nil,
-      doc: """
-      Rewrites link URLs with a string template, in which every `{@url}` is replaced by the URL.
-
-      Given the link `[my link](http://unsafe.example.com/bad)` and `link_url_rewriter: "https://safe.example.com/norefer?url={@url}"`,
-      renders `<p><a href="https://safe.example.com/norefer?url=http://unsafe.example.com/bad">my link</a></p>`.
-      """
-    ],
-    cjk_friendly_emphasis: [
-      type: :boolean,
-      default: false,
-      doc: "Recognizes many emphasis that appear in CJK contexts but are not recognized by plain CommonMark."
-    ],
-    header_attributes: [
-      type: :boolean,
-      default: false,
-      doc: "Enables attributes on headings: `# Title {#id .class key=value}`."
-    ],
-    fenced_code_attributes: [
-      type: :boolean,
-      default: false,
-      doc: "Enables attributes on fenced code blocks."
-    ],
-    inline_code_attributes: [
-      type: :boolean,
-      default: false,
-      doc: "Enables attributes on inline code spans."
-    ],
-    link_attributes: [
-      type: :boolean,
-      default: false,
-      doc: "Enables attributes on links and images."
-    ],
-    phoenix_heex: [
-      type: :boolean,
-      default: false,
-      doc: "Enables Phoenix HEEx components and expressions."
-    ],
-    block_directive: [
-      type: :boolean,
-      default: false,
-      doc: "Enables the container block directive extension. Uses `:::info` syntax to create `<div class=\"info\">` blocks."
-    ]
-  ]
-
-  @parse_schema [
-    smart: [
-      type: :boolean,
-      default: false,
-      doc: "Punctuation (quotes, full-stops and hyphens) are converted into 'smart' punctuation."
-    ],
-    default_info_string: [
-      type: {:or, [{:custom, __MODULE__, :utf8, []}, nil]},
-      default: nil,
-      doc: "The default info string for fenced code blocks."
-    ],
-    relaxed_tasklist_matching: [
-      type: :boolean,
-      default: false,
-      doc: "Accepts any symbol in a task list item's brackets, not only a space, `x` or `X`."
-    ],
-    relaxed_autolinks: [
-      type: :boolean,
-      default: false,
-      doc:
-        "Relax parsing of autolinks, allow links to be detected inside brackets and allow all url schemes. It is intended to allow a very specific type of autolink detection, such as `[this http://and.com that]` or `{http://foo.com}`, on a best can basis."
-    ],
-    ignore_setext: [
-      type: :boolean,
-      default: false,
-      doc: "Ignore setext headings in input."
-    ],
-    tasklist_in_table: [
-      type: :boolean,
-      default: false,
-      doc: "Parse a tasklist item if it's the only content of a table cell."
-    ],
-    leave_footnote_definitions: [
-      type: :boolean,
-      default: false,
-      doc: "Leave footnote definitions inline instead of moving them to the end of the document."
-    ],
-    leave_link_reference_definitions: [
-      type: :boolean,
-      default: false,
-      doc:
-        "Keep link reference definitions in the document as `MDExPure.LinkReferenceDefinition` nodes instead of removing them while parsing. Links that use them still hold their own url and title."
-    ],
-    escaped_char_spans: [
-      type: :boolean,
-      default: false,
-      doc: "Keep escaped characters as `MDExPure.Escaped` nodes, so the renderers can tell them apart."
-    ],
-    sourcepos_chars: [
-      type: :boolean,
-      default: false,
-      doc:
-        "Convert byte-based columns in source positions to character-based columns, so that multi-byte UTF-8 characters occupy one column instead of multiple."
-    ]
-  ]
-
-  @render_schema [
-    hardbreaks: [
-      type: :boolean,
-      default: false,
-      doc: "[Soft line breaks](http://spec.commonmark.org/0.27/#soft-line-breaks) in the input translate into hard line breaks in the output."
-    ],
-    github_pre_lang: [
-      type: :boolean,
-      default: false,
-      doc: "GitHub-style `<pre lang=\"xyz\">` is used for fenced code blocks with info tags."
-    ],
-    full_info_string: [
-      type: :boolean,
-      default: false,
-      doc: "Enable full info strings for code blocks."
-    ],
-    width: [
-      type: {:in, @uint64},
-      default: 0,
-      doc: "The wrap column when outputting CommonMark."
-    ],
-    unsafe: [
-      type: :boolean,
-      default: false,
-      doc: "Allow rendering of raw HTML and potentially dangerous links."
-    ],
-    escape: [
-      type: :boolean,
-      default: false,
-      doc: "Escape raw HTML instead of clobbering it."
-    ],
-    list_style: [
-      type: {:in, [:dash, :plus, :star]},
-      default: :dash,
-      doc: "The [bullet list marker](https://spec.commonmark.org/0.30/#bullet-list-marker) to use when outputting CommonMark."
-    ],
-    sourcepos: [
-      type: :boolean,
-      default: false,
-      doc: "Include source position attributes in HTML and XML output."
-    ],
-    attributes: [
-      type: :boolean,
-      default: false,
-      doc: """
-      With `:unsafe`, render the attributes parsed by `:header_attributes`, `:fenced_code_attributes`,
-      `:inline_code_attributes`, and `:link_attributes` on headings, code blocks (on the `<pre>`), code spans,
-      links, and images. Without it, `:unsafe` renders them on links and images only.
-      Attributes can run script like raw HTML can, so sanitize the output of untrusted input.
-      """
-    ],
-    escaped_char_spans: [
-      type: :boolean,
-      default: false,
-      doc: "Wrap escaped characters in a `<span data-escaped-char>` to allow any post-processing to recognize them."
-    ],
-    ignore_empty_links: [
-      type: :boolean,
-      default: false,
-      doc: "Ignore empty links in input."
-    ],
-    gfm_quirks: [
-      type: :boolean,
-      default: false,
-      doc: "Enables GFM quirks in HTML output which break CommonMark compatibility."
-    ],
-    prefer_fenced: [
-      type: :boolean,
-      default: false,
-      doc: "Prefer fenced code blocks when outputting CommonMark."
-    ],
-    figure_with_caption: [
-      type: :boolean,
-      default: false,
-      doc: "Render the image as a figure element with the title as its caption."
-    ],
-    tasklist_classes: [
-      type: :boolean,
-      default: false,
-      doc: "Add classes to the output of the tasklist extension. This allows tasklists to be styled."
-    ],
-    ol_width: [
-      type: {:in, @uint64},
-      default: 0,
-      doc: "The minimum marker width of an ordered list when outputting CommonMark. A width lower than 3 does nothing."
-    ],
-    experimental_minimize_commonmark: [
-      type: :boolean,
-      default: false,
-      doc: """
-      Minimise escapes used in CommonMark output by removing each individually and seeing if the resulting document roundtrips.
-      Brute-force and expensive, but produces nicer output. The result may not in fact be minimal.
-      """
-    ],
-    compact_html: [
-      type: :boolean,
-      default: false,
-      doc: "Suppress newlines in pretty-printing."
-    ],
-    alert_style: [
-      type: {:in, [:specific, :semantic]},
-      default: :specific,
-      doc: "Controls whether alerts render using specific or semantic HTML elements."
-    ],
-    grid_table_widths: [
-      type: :boolean,
-      default: false,
-      doc: "Render a `<colgroup>` in grid tables with each column's share of the total width."
-    ],
-    grid_table_width_unit: [
-      type: {:in, [:percent, :ch]},
-      default: :percent,
-      doc: """
-      The unit of the widths written by `grid_table_widths`: `:percent` writes each column's share of the total width,
-      and `:ch` writes each column's width in the source, in `ch`.
-      """
-    ]
-  ]
-
-  @budget_schema [
-    parse_time: [type: {:or, [{:in, @uint64}, nil]}, doc: "Milliseconds the parse may take. `0` or `nil` means no limit."],
-    parse_memory: [type: {:or, [{:in, @uint64}, nil]}, doc: "Bytes of heap the parse may hold. `0` or `nil` means no limit."]
-  ]
+      {key, [type: type, default: spec[:default], doc: String.replace(spec[:doc], "`MDEx.", "`MDExPure.")]}
+    end
+  end
 
   @schema NimbleOptions.new!(
             extension: [
               type: :keyword_list,
-              keys: @extension_schema,
+              keys: group_schema.(:extension),
               default: [],
               doc: "Extensions. See comrak's [Extension](https://docs.rs/comrak/1.4.0/comrak/options/struct.Extension.html)."
             ],
             parse: [
               type: :keyword_list,
-              keys: @parse_schema,
+              keys: group_schema.(:parse),
               default: [],
               doc: "Parsing behavior. See comrak's [Parse](https://docs.rs/comrak/1.4.0/comrak/options/struct.Parse.html)."
             ],
             render: [
               type: :keyword_list,
-              keys: @render_schema,
+              keys: group_schema.(:render),
               default: [],
               doc: "Rendering behavior. See comrak's [Render](https://docs.rs/comrak/1.4.0/comrak/options/struct.Render.html)."
             ],
@@ -442,7 +54,7 @@ defmodule MDExPure.Options do
             ],
             budget: [
               type: :keyword_list,
-              keys: @budget_schema,
+              keys: group_schema.(:budget),
               default: [],
               doc:
                 "Limits on the parse, as a keyword list, a map or `nil`. Not ported yet: `parse_document/2`, `markdown_to_html/2` and `markdown_to_xml/2` return `MDExPure.NotImplementedError` when a limit is set to anything but `0` or `nil`."
@@ -450,36 +62,207 @@ defmodule MDExPure.Options do
           )
 
   @moduledoc """
-  The options every function of `MDExPure` takes, validated with `NimbleOptions`.
+  The options every function of `MDExPure` takes, built from `priv/options.exs`, a copy of MDEx's options contract.
 
-  Options are a keyword list or a map, and so is each group in them; `nil` for a
-  group is the same as leaving it out, and when a key is given twice the last one
-  wins, as in `MDExNative.Comrak`. An option left out takes comrak's default, so `MDExPure.markdown_to_html(markdown, [])`
-  renders what `MDExNative.Comrak.markdown_to_html(markdown, [])` does. MDEx
-  passes its own defaults, which turn `relaxed_autolinks` and `inline_code_attributes` on.
+  `validate/1` checks options and returns a `%MDExPure.Options{}` with every option set, comrak's default for the
+  ones left out. Every function of `MDExPure` takes that struct as it is, without checking it again, so a caller who
+  renders many documents with the same options builds the struct once:
 
-  An unknown option, a value of the wrong type, or options that are not a keyword
-  list or a map with atom keys make the function return `{:error, %NimbleOptions.ValidationError{}}`.
+      options = MDExPure.Options.validate!(extension: [table: true])
+      MDExPure.markdown_to_html(markdown, options)
+
+  A function given a keyword list or a map validates it on each call. Options and each group in them are a keyword
+  list or a map; `nil` for a group is the same as leaving it out, and when a key is given twice the last one wins,
+  as in `MDExNative.Comrak`. An option left out takes comrak's default, so `MDExPure.markdown_to_html(markdown, [])`
+  renders what `MDExNative.Comrak.markdown_to_html(markdown, [])` does. MDEx passes its own defaults, which turn
+  `relaxed_autolinks` and `inline_code_attributes` on.
+
+  An unknown option, a value of the wrong type, or options that are not a keyword list or a map with atom keys make
+  `validate/1` and the functions of `MDExPure` return `{:error, %NimbleOptions.ValidationError{}}`. A struct built by
+  hand, such as `%MDExPure.Options{extension: %{table: 1}}`, is not checked.
 
   ## Options
 
   #{NimbleOptions.docs(@schema)}
   """
 
-  @type t :: unquote(NimbleOptions.option_typespec(@schema))
+  value_type = fn spec ->
+    case {spec[:type], spec[:default]} do
+      {:boolean, _default} -> quote(do: boolean())
+      {:string, _default} -> quote(do: String.t() | nil)
+      {{:enum, atoms}, _default} -> atoms |> Enum.reverse() |> Enum.reduce(&{:|, [], [&1, &2]})
+      {{:integer, _range}, nil} -> quote(do: non_neg_integer() | nil)
+      {{:integer, _range}, _default} -> quote(do: non_neg_integer())
+    end
+  end
+
+  group_type = fn group -> {:%{}, [], for({key, spec} <- Map.fetch!(contract, group), do: {key, value_type.(spec)})} end
+
+  @typedoc "The `extension:` options, every one set."
+  @type extension :: unquote(group_type.(:extension))
+
+  @typedoc "The `parse:` options, every one set."
+  @type parse :: unquote(group_type.(:parse))
+
+  @typedoc "The `render:` options, every one set."
+  @type render :: unquote(group_type.(:render))
+
+  @typedoc "The `budget:` options, every one set."
+  @type budget :: unquote(group_type.(:budget))
+
+  @typedoc "The `syntax_highlight:` option as given."
+  @type syntax_highlight :: keyword() | map() | false | nil
+
+  @typedoc "The `sanitize:` option as given."
+  @type sanitize :: :default | :clean | {:custom, map()} | keyword() | false | nil
+
+  @typedoc "The validated options, as every function of `MDExPure` reads them."
+  @type t :: %__MODULE__{
+          extension: extension(),
+          parse: parse(),
+          render: render(),
+          syntax_highlight: syntax_highlight(),
+          sanitize: sanitize(),
+          budget: budget()
+        }
+
+  @typedoc "The options of the schema above, as a keyword list or a map, with each group a keyword list, a map or `nil`."
+  @type input :: unquote(NimbleOptions.option_typespec(@schema)) | map()
+
+  defaults = Map.new(@groups, fn group -> {group, Map.new(Map.fetch!(contract, group), fn {key, spec} -> {key, spec[:default]} end)} end)
+
+  defstruct extension: defaults.extension,
+            parse: defaults.parse,
+            render: defaults.render,
+            syntax_highlight: nil,
+            sanitize: nil,
+            budget: defaults.budget
 
   @doc """
-  Validates `options` and fills in comrak's default for every option left out.
+  The contract `priv/options.exs` this module is built from, as `Code.eval_file/1` reads it.
   """
-  @spec validate(keyword() | map()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec contract() :: %{required(atom()) => keyword()}
+  def contract, do: @contract
+
+  @doc """
+  The `NimbleOptions` schema built from `contract/0`.
+  """
+  @spec schema() :: NimbleOptions.t()
+  def schema, do: @schema
+
+  @doc """
+  Validates `options` and returns them as a struct with comrak's default for every option left out.
+
+  A `%MDExPure.Options{}` is returned as it is.
+  """
+  @spec validate(t() | input()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  def validate(%__MODULE__{} = options), do: {:ok, options}
+
   def validate(options) when is_list(options) or is_map(options) do
+    case put_all(options, %__MODULE__{}) do
+      {:ok, validated} -> {:ok, validated}
+      :error -> validate_with_schema(options)
+    end
+  end
+
+  @doc """
+  Same as `validate/1`, but raises `NimbleOptions.ValidationError`.
+  """
+  @spec validate!(t() | input()) :: t()
+  def validate!(options) do
+    case validate(options) do
+      {:ok, validated} -> validated
+      {:error, error} -> raise error
+    end
+  end
+
+  @spec put_all([{term(), term()}] | map() | term(), t()) :: {:ok, t()} | :error
+  defp put_all([], acc), do: {:ok, acc}
+
+  defp put_all([{key, value} | rest], acc) do
+    case put(key, value, acc) do
+      {:ok, acc} -> put_all(rest, acc)
+      :error -> :error
+    end
+  end
+
+  defp put_all(map, acc) when is_map(map), do: put_all(Map.to_list(map), acc)
+  defp put_all(_options, _acc), do: :error
+
+  @spec put(term(), term(), t()) :: {:ok, t()} | :error
+  defp put(group, value, acc) when group in @groups do
+    case put_group(group, value, group_defaults(group)) do
+      {:ok, map} -> {:ok, %{acc | group => map}}
+      :error -> :error
+    end
+  end
+
+  defp put(:syntax_highlight, value, acc) when value in [nil, false], do: {:ok, %{acc | syntax_highlight: value}}
+
+  defp put(:syntax_highlight, value, acc) when is_list(value) or is_map(value) do
+    case syntax_highlight(value) do
+      {:ok, value} -> {:ok, %{acc | syntax_highlight: value}}
+      {:error, _message} -> :error
+    end
+  end
+
+  defp put(:sanitize, value, acc) when value in [nil, false, :default, :clean], do: {:ok, %{acc | sanitize: value}}
+  defp put(:sanitize, {:custom, map} = value, acc) when is_map(map), do: {:ok, %{acc | sanitize: value}}
+
+  defp put(:sanitize, value, acc) when is_list(value) do
+    if Keyword.keyword?(value), do: {:ok, %{acc | sanitize: value}}, else: :error
+  end
+
+  defp put(_key, _value, _acc), do: :error
+
+  @spec put_group(atom(), term(), map()) :: {:ok, map()} | :error
+  defp put_group(_group, nil, acc), do: {:ok, acc}
+  defp put_group(_group, [], acc), do: {:ok, acc}
+
+  defp put_group(group, [{key, value} | rest], acc) do
+    if valid?(group, key, value), do: put_group(group, rest, %{acc | key => value}), else: :error
+  end
+
+  defp put_group(group, map, acc) when is_map(map), do: put_group(group, Map.to_list(map), acc)
+  defp put_group(_group, _value, _acc), do: :error
+
+  @spec group_defaults(atom()) :: map()
+  for group <- @groups do
+    defp group_defaults(unquote(group)), do: unquote(Macro.escape(Map.fetch!(defaults, group)))
+  end
+
+  @spec valid?(atom(), term(), term()) :: boolean()
+  for group <- @groups, {key, spec} <- Map.fetch!(contract, group) do
+    case spec[:type] do
+      :boolean ->
+        defp valid?(unquote(group), unquote(key), value) when is_boolean(value), do: true
+
+      :string ->
+        defp valid?(unquote(group), unquote(key), nil), do: true
+        defp valid?(unquote(group), unquote(key), value) when is_binary(value), do: String.valid?(value)
+
+      {:enum, atoms} ->
+        defp valid?(unquote(group), unquote(key), value) when value in unquote(atoms), do: true
+
+      {:integer, first..last//1} ->
+        if spec[:default] == nil, do: defp(valid?(unquote(group), unquote(key), nil), do: true)
+
+        defp valid?(unquote(group), unquote(key), value) when is_integer(value) and value >= unquote(first) and value <= unquote(last),
+          do: true
+    end
+  end
+
+  defp valid?(_group, _key, _value), do: false
+
+  @spec validate_with_schema(input()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  defp validate_with_schema(options) do
     case to_keyword(options) do
       {:ok, options} ->
         grouped = Enum.map(options, &group/1)
 
         case Enum.find(grouped, fn {_key, value} -> is_list(value) and List.improper?(value) end) do
           nil ->
-            NimbleOptions.validate(grouped, @schema)
+            with {:ok, validated} <- NimbleOptions.validate(grouped, @schema), do: {:ok, to_struct(validated)}
 
           {key, value} ->
             {:error,
@@ -499,6 +282,18 @@ defmodule MDExPure.Options do
            message: "expected a keyword list or a map with atom keys, got: #{inspect(options)}"
          }}
     end
+  end
+
+  @spec to_struct(keyword()) :: t()
+  defp to_struct(validated) do
+    %__MODULE__{
+      extension: Map.new(Keyword.fetch!(validated, :extension)),
+      parse: Map.new(Keyword.fetch!(validated, :parse)),
+      render: Map.new(Keyword.fetch!(validated, :render)),
+      syntax_highlight: Keyword.fetch!(validated, :syntax_highlight),
+      sanitize: Keyword.fetch!(validated, :sanitize),
+      budget: Map.new(Keyword.fetch!(validated, :budget))
+    }
   end
 
   @spec group({atom(), term()}) :: {atom(), term()}

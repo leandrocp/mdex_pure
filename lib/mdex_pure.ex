@@ -13,7 +13,8 @@ defmodule MDExPure do
   `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table`, `ofm_callouts`, `ofm_comments`, `inline_footnotes`, `ofm_block_ids`, `block_directive`, the two URL rewriters, the three wikilink options and the four math options,
   and the four attribute options, as `parse_document/2`, `markdown_to_html/2`, `document_to_html/2`, `markdown_to_xml/2`, `document_to_xml/2` and `document_to_commonmark/2`.
   `MDExPure.Options` documents and validates every option; an unknown option or a value of the
-  wrong type returns `{:error, %NimbleOptions.ValidationError{}}`.
+  wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
+  `%MDExPure.Options{}` that `MDExPure.Options.validate/1` returns without checking it again.
   `anchorize/1` and `dangerous_url?/1` work; `safe_html/2` reports
   `MDExPure.NotImplementedError`, and so do `markdown_to_html/2` and
   `document_to_html/2` when `sanitize:` is set, because the sanitizer is not ported yet.
@@ -30,14 +31,8 @@ defmodule MDExPure do
   @type html :: String.t()
   @type xml :: String.t()
 
-  @typedoc "The options of `MDExPure.Options`, as a keyword list or a map, with each group a keyword list or a map."
-  @type options :: MDExPure.Options.t() | map()
-
-  @typedoc "One group of comrak options by name, with every option of the group set."
-  @type option_group :: %{optional(atom()) => term()}
-
-  @typedoc "The options as the parser and the renderer read them: every group as a map."
-  @type normalized_options :: %{extension: option_group(), parse: option_group(), render: option_group()}
+  @typedoc "A `%MDExPure.Options{}`, used as it is, or the options it is built from, validated on each call."
+  @type options :: MDExPure.Options.t() | MDExPure.Options.input()
 
   @typedoc "A node of a document: the `MDExPure.Document` or one of the blocks and inlines under it."
   @type ast_node ::
@@ -149,11 +144,11 @@ defmodule MDExPure do
   defp not_implemented(name), do: {:error, %NotImplementedError{function: {name, 2}}}
 
   @spec options(options(), [:sanitize | :budget]) ::
-          {:ok, normalized_options()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
+          {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
   defp options(options, unported) do
     with {:ok, validated} <- MDExPure.Options.validate(options),
          nil <- Enum.find(unported, &set?(&1, validated)) do
-      {:ok, normalize(validated)}
+      {:ok, validated}
     else
       :sanitize -> not_implemented(:safe_html)
       :budget -> {:error, %NotImplementedError{option: :budget}}
@@ -162,15 +157,6 @@ defmodule MDExPure do
   end
 
   @spec set?(:sanitize | :budget, MDExPure.Options.t()) :: boolean()
-  defp set?(:sanitize, validated), do: Keyword.fetch!(validated, :sanitize) not in [nil, false]
-  defp set?(:budget, validated), do: validated |> Keyword.fetch!(:budget) |> Enum.any?(fn {_limit, value} -> value not in [nil, 0] end)
-
-  @spec normalize(keyword()) :: normalized_options()
-  defp normalize(validated) do
-    %{
-      extension: Map.new(Keyword.fetch!(validated, :extension)),
-      parse: Map.new(Keyword.fetch!(validated, :parse)),
-      render: Map.new(Keyword.fetch!(validated, :render))
-    }
-  end
+  defp set?(:sanitize, %MDExPure.Options{sanitize: sanitize}), do: sanitize not in [nil, false]
+  defp set?(:budget, %MDExPure.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
 end

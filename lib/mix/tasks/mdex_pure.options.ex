@@ -1,0 +1,64 @@
+defmodule Mix.Tasks.MdexPure.Options do
+  @shortdoc "Copies MDEx's options contract into priv/options.exs"
+
+  @moduledoc """
+  Copies `priv/options.exs` from MDEx at a commit and records the commit in `priv/options.sha`:
+
+      mix mdex_pure.options 481e83a4a9a90d43520f2ae1a115f4ea89155b57
+
+  With `--check`, fails when `priv/options.exs` differs from MDEx's file at the commit in `priv/options.sha`:
+
+      mix mdex_pure.options --check
+  """
+
+  use Mix.Task
+
+  @compile {:no_warn_undefined, :public_key}
+
+  @contract_path "priv/options.exs"
+  @sha_path "priv/options.sha"
+  @url "https://raw.githubusercontent.com/leandrocp/mdex/~s/priv/options.exs"
+
+  @impl Mix.Task
+  @spec run([String.t()]) :: :ok
+  def run(["--check"]) do
+    sha = @sha_path |> File.read!() |> String.trim()
+
+    if File.read!(@contract_path) == download!(sha) do
+      Mix.shell().info("#{@contract_path} equals MDEx's at #{sha}")
+    else
+      Mix.raise("#{@contract_path} differs from MDEx's at #{sha}. Change it in MDEx, then run `mix mdex_pure.options <sha>`")
+    end
+  end
+
+  def run([sha]) do
+    unless sha =~ ~r/\A[0-9a-f]{40}\z/, do: Mix.raise("expected the full SHA of a commit of MDEx, got: #{sha}")
+
+    File.write!(@contract_path, download!(sha))
+    File.write!(@sha_path, sha <> "\n")
+    Mix.shell().info("Copied #{@contract_path} from MDEx at #{sha}")
+  end
+
+  def run(_args), do: Mix.raise("usage: mix mdex_pure.options <sha> | mix mdex_pure.options --check")
+
+  @spec download!(String.t()) :: binary()
+  defp download!(sha) do
+    Enum.each([:inets, :ssl, :public_key], &Mix.ensure_application!/1)
+    {:ok, _started} = Application.ensure_all_started(:inets)
+    {:ok, _started} = Application.ensure_all_started(:ssl)
+
+    url = :io_lib.format(@url, [sha])
+
+    ssl = [
+      verify: :verify_peer,
+      cacerts: :public_key.cacerts_get(),
+      customize_hostname_check: [match_fun: :public_key.pkix_verify_hostname_match_fun(:https)]
+    ]
+
+    case :httpc.request(:get, {url, []}, [ssl: ssl], body_format: :binary) do
+      {:ok, {{_version, 200, _reason}, _headers, body}} -> body
+      {:ok, {{_version, status, _reason}, _headers, _body}} -> Mix.raise("GET #{url} returned #{status}")
+      {:error, reason} -> Mix.raise("GET #{url} failed: #{inspect(reason)}")
+    end
+  end
+end

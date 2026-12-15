@@ -21,8 +21,8 @@ defmodule MDExPure.CommonMark.Analysis do
     MDExPure.Underline
   ]
 
-  @typedoc "The options as `MDExPure.Options` fills them in, every group as a map."
-  @type options :: %{extension: map(), parse: map(), render: map()}
+  @typedoc "The comrak options."
+  @type options :: MDExPure.Options.t()
 
   @typedoc "For each of `<`, `` ` ``, `$` and `%`, the folded names of the footnote references a later inline may close a span of that kind over."
   @type spans :: {MapSet.t(binary()), MapSet.t(binary()), MapSet.t(binary()), MapSet.t(binary())}

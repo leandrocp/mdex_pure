@@ -26,44 +26,8 @@ defmodule MDExPure.Html do
                            MDExPure.TaskItem
                          ]
 
-  @typedoc "The `render:` options the renderer reads, among the other ones of the group."
-  @type render_options :: %{
-          optional(:unsafe) => boolean(),
-          optional(:escape) => boolean(),
-          optional(:hardbreaks) => boolean(),
-          optional(:sourcepos) => boolean(),
-          optional(:github_pre_lang) => boolean(),
-          optional(:full_info_string) => boolean(),
-          optional(:gfm_quirks) => boolean(),
-          optional(:compact_html) => boolean(),
-          optional(:escaped_char_spans) => boolean(),
-          optional(:figure_with_caption) => boolean(),
-          optional(:grid_table_widths) => boolean(),
-          optional(:grid_table_width_unit) => width_unit(),
-          optional(:tasklist_classes) => boolean(),
-          optional(:alert_style) => alert_style(),
-          optional(:attributes) => boolean(),
-          optional(atom()) => term()
-        }
-
-  @typedoc "The `extension:` options the renderer reads, among the other ones of the group."
-  @type extension_options :: %{
-          optional(:math_code) => boolean(),
-          optional(:tagfilter) => boolean(),
-          optional(:header_id_prefix) => binary() | nil,
-          optional(:header_id_prefix_in_href) => boolean(),
-          optional(:phoenix_heex) => boolean(),
-          optional(:ofm_block_ids) => boolean(),
-          optional(:image_url_rewriter) => binary() | nil,
-          optional(:link_url_rewriter) => binary() | nil,
-          optional(atom()) => term()
-        }
-
-  @typedoc "The `parse:` options the renderer reads, among the other ones of the group."
-  @type parse_options :: %{optional(:relaxed_autolinks) => boolean(), optional(atom()) => term()}
-
-  @typedoc "The comrak options, each group as a map."
-  @type options :: %{extension: extension_options(), parse: parse_options(), render: render_options()}
+  @typedoc "The comrak options."
+  @type options :: MDExPure.Options.t()
 
   @typedoc "The unit of the column widths of a grid table."
   @type width_unit :: :percent | :ch

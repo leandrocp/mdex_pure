@@ -33,6 +33,9 @@ defmodule MDExPure do
   @type html :: String.t()
   @type xml :: String.t()
 
+  @typedoc "What every MDExPure function takes: the `MDExPure.Options` struct, used as it is, or a keyword list or a map, checked on each call."
+  @type options :: MDExPure.Options.t() | [MDExPure.Options.option()] | map()
+
   @typedoc "A node of a document: the `MDExPure.Document` or one of the blocks and inlines under it."
   @type ast_node ::
           MDExPure.Document.t()
@@ -100,33 +103,33 @@ defmodule MDExPure do
   @spec comrak_version() :: String.t()
   def comrak_version, do: @comrak_version
 
-  @spec parse_document(markdown(), MDExPure.Options.options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
+  @spec parse_document(markdown(), MDExPure.options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
   def parse_document(markdown, options \\ []) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], markdown), do: {:ok, Blocks.parse(markdown, options)}
   end
 
-  @spec markdown_to_html(markdown(), MDExPure.Options.options()) :: {:ok, html()} | {:error, Exception.t()}
+  @spec markdown_to_html(markdown(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:sanitize, :budget], markdown),
          do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
-  @spec document_to_html(MDExPure.Document.t(), MDExPure.Options.options()) :: {:ok, html()} | {:error, Exception.t()}
+  @spec document_to_html(MDExPure.Document.t(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
   def document_to_html(%MDExPure.Document{} = document, options \\ []) do
     with {:ok, options} <- options(options, [:sanitize]), do: {:ok, Html.format_document(document, options)}
   end
 
-  @spec markdown_to_xml(markdown(), MDExPure.Options.options()) :: {:ok, xml()} | {:error, Exception.t()}
+  @spec markdown_to_xml(markdown(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], markdown), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
-  @spec document_to_xml(MDExPure.Document.t(), MDExPure.Options.options()) :: {:ok, xml()} | {:error, Exception.t()}
+  @spec document_to_xml(MDExPure.Document.t(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
   def document_to_xml(%MDExPure.Document{} = document, options \\ []) do
     with {:ok, options} <- options(options, []), do: {:ok, Xml.format_document(document, options)}
   end
 
-  @spec document_to_commonmark(MDExPure.Document.t(), MDExPure.Options.options()) :: {:ok, markdown()} | {:error, Exception.t()}
+  @spec document_to_commonmark(MDExPure.Document.t(), MDExPure.options()) :: {:ok, markdown()} | {:error, Exception.t()}
   def document_to_commonmark(%MDExPure.Document{} = document, options \\ []) do
     with {:ok, options} <- options(options, []), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
   end
@@ -143,11 +146,11 @@ defmodule MDExPure do
   @spec not_implemented(atom()) :: {:error, NotImplementedError.t()}
   defp not_implemented(name), do: {:error, %NotImplementedError{function: {name, 2}}}
 
-  @spec options(MDExPure.Options.options(), [:sanitize | :budget]) ::
+  @spec options(MDExPure.options(), [:sanitize | :budget]) ::
           {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
   defp options(options, unported), do: options(options, unported, "")
 
-  @spec options(MDExPure.Options.options(), [:sanitize | :budget], markdown()) ::
+  @spec options(MDExPure.options(), [:sanitize | :budget], markdown()) ::
           {:ok, MDExPure.Options.t()}
           | {:error, NimbleOptions.ValidationError.t() | InvalidInputError.t() | NotImplementedError.t()}
   defp options(options, unported, markdown) do

@@ -132,9 +132,6 @@ defmodule MDExPure.Options do
   @typedoc "One option, such as `extension: [table: true]`."
   @type option :: unquote(NimbleOptions.option_typespec(@schema))
 
-  @typedoc "What every MDExPure function takes: the struct, used as it is, or a keyword list or a map, checked on each call."
-  @type options :: t() | [option()] | map()
-
   defaults = Map.new(@groups, fn group -> {group, Map.new(Map.fetch!(contract, group), fn {key, spec} -> {key, spec[:default]} end)} end)
 
   defstruct extension: defaults.extension,
@@ -161,7 +158,7 @@ defmodule MDExPure.Options do
 
   A `%MDExPure.Options{}` is returned as it is.
   """
-  @spec validate(options() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate(MDExPure.options() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(%__MODULE__{} = options), do: {:ok, options}
 
   def validate(options) when is_list(options) or is_map(options) do
@@ -176,7 +173,7 @@ defmodule MDExPure.Options do
   @doc """
   Same as `validate/1`, but raises `NimbleOptions.ValidationError`.
   """
-  @spec validate!(options() | not_options()) :: t()
+  @spec validate!(MDExPure.options() | not_options()) :: t()
   def validate!(options) do
     case validate(options) do
       {:ok, validated} -> validated

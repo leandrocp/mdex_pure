@@ -15,12 +15,14 @@ defmodule MDExPure do
   `MDExPure.Options` documents and validates every option; an unknown option or a value of the
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDExPure.Options{}` that `MDExPure.Options.validate/1` returns without checking it again.
+  Markdown that is not valid UTF-8 returns `{:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}`.
   `anchorize/1` and `dangerous_url?/1` work; `safe_html/2` reports
   `MDExPure.NotImplementedError`, and so do `markdown_to_html/2` and
   `document_to_html/2` when `sanitize:` is set, because the sanitizer is not ported yet.
   """
 
   alias MDExPure.Html
+  alias MDExPure.InvalidInputError
   alias MDExPure.NotImplementedError
   alias MDExPure.Parser.Blocks
   alias MDExPure.Xml
@@ -103,12 +105,13 @@ defmodule MDExPure do
 
   @spec parse_document(markdown(), options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
   def parse_document(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget]), do: {:ok, Blocks.parse(markdown, options)}
+    with {:ok, options} <- options(options, [:budget], markdown), do: {:ok, Blocks.parse(markdown, options)}
   end
 
   @spec markdown_to_html(markdown(), options()) :: {:ok, html()} | {:error, Exception.t()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:sanitize, :budget]), do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
+    with {:ok, options} <- options(options, [:sanitize, :budget], markdown),
+         do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
   @spec document_to_html(MDExPure.Document.t(), options()) :: {:ok, html()} | {:error, Exception.t()}
@@ -118,7 +121,7 @@ defmodule MDExPure do
 
   @spec markdown_to_xml(markdown(), options()) :: {:ok, xml()} | {:error, Exception.t()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget]), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
+    with {:ok, options} <- options(options, [:budget], markdown), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
   @spec document_to_xml(MDExPure.Document.t(), options()) :: {:ok, xml()} | {:error, Exception.t()}
@@ -145,11 +148,18 @@ defmodule MDExPure do
 
   @spec options(options(), [:sanitize | :budget]) ::
           {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
-  defp options(options, unported) do
+  defp options(options, unported), do: options(options, unported, "")
+
+  @spec options(options(), [:sanitize | :budget], markdown()) ::
+          {:ok, MDExPure.Options.t()}
+          | {:error, NimbleOptions.ValidationError.t() | InvalidInputError.t() | NotImplementedError.t()}
+  defp options(options, unported, markdown) do
     with {:ok, validated} <- MDExPure.Options.validate(options),
+         true <- String.valid?(markdown),
          nil <- Enum.find(unported, &set?(&1, validated)) do
       {:ok, validated}
     else
+      false -> {:error, %InvalidInputError{reason: :invalid_utf8}}
       :sanitize -> not_implemented(:safe_html)
       :budget -> {:error, %NotImplementedError{option: :budget}}
       {:error, _error} = error -> error

@@ -87,14 +87,21 @@ defmodule MDExPure.FuzzTest do
       render: Enum.zip(@render_flags, render)
     ]
 
-    {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
-    {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+    if String.valid?(markdown) do
+      {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+      {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
 
-    assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
-    assert {:ok, document} = MDExPure.parse_document(markdown, options)
-    assert document == Fixtures.to_pure(reference_document)
-    assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
-    assert MDExPure.document_to_xml(document, options) == MDExNative.Comrak.markdown_to_xml(markdown, options)
-    assert MDExPure.document_to_commonmark(document, options) == MDExNative.Comrak.document_to_commonmark(reference_document, options)
+      assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
+      assert {:ok, document} = MDExPure.parse_document(markdown, options)
+      assert document == Fixtures.to_pure(reference_document)
+      assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
+      assert MDExPure.document_to_xml(document, options) == MDExNative.Comrak.markdown_to_xml(markdown, options)
+      assert MDExPure.document_to_commonmark(document, options) == MDExNative.Comrak.document_to_commonmark(reference_document, options)
+    else
+      for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
+        assert {:error, %{reason: :invalid_utf8}} = apply(MDExNative.Comrak, function, [markdown, options])
+        assert apply(MDExPure, function, [markdown, options]) == {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}
+      end
+    end
   end
 end

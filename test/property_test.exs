@@ -1149,6 +1149,24 @@ defmodule MDExPure.PropertyTest do
   end
 
   # `text` padded to `width` columns, or spaces when it is wider.
+  property "Markdown of random bytes is refused or parsed as in mdex_native" do
+    check all(
+            parts <-
+              list_of(one_of([string(:printable, max_length: 6), binary(max_length: 4), member_of(["*", "\n", "[", "`", "<"])]), max_length: 12)
+          ) do
+      markdown = IO.iodata_to_binary(parts)
+
+      if String.valid?(markdown) do
+        assert_same_as_reference(markdown, [])
+      else
+        for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
+          assert {:error, %{reason: :invalid_utf8}} = apply(MDExNative.Comrak, function, [markdown, []])
+          assert {markdown, {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}} == {markdown, apply(MDExPure, function, [markdown, []])}
+        end
+      end
+    end
+  end
+
   defp grid_fit(text, width) do
     columns =
       text

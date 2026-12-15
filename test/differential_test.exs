@@ -1265,6 +1265,43 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
+  test "Markdown that is not valid UTF-8 returns InvalidInputError, as in mdex_native" do
+    functions = [:parse_document, :markdown_to_html, :markdown_to_xml]
+
+    inputs = [
+      <<97, 255, 98>>,
+      <<0xE2, 0x82>>,
+      <<0xC0, 0x80>>,
+      <<0xED, 0xA0, 0x80>>,
+      <<0xF4, 0x90, 0x80, 0x80>>,
+      "# heading\n\n" <> <<0x80>>,
+      "valid" <> <<0xF0, 0x9F, 0x98>>
+    ]
+
+    for markdown <- inputs, function <- functions, options <- [[], [sanitize: :default], [budget: [parse_time: 5]]] do
+      assert {:error, %{reason: :invalid_utf8}} = apply(MDExNative.Comrak, function, [markdown, options])
+
+      assert {markdown, function, options, {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}} ==
+               {markdown, function, options, apply(MDExPure, function, [markdown, options])}
+    end
+
+    for function <- functions do
+      assert catch_error(apply(MDExNative.Comrak, function, [<<255>>, [extension: [table: 1]]]))
+      assert {:error, %NimbleOptions.ValidationError{}} = apply(MDExPure, function, [<<255>>, [extension: [table: 1]]])
+    end
+
+    assert Exception.message(%MDExPure.InvalidInputError{reason: :invalid_utf8}) ==
+             Exception.message(%MDExNative.InvalidInputError{reason: :invalid_utf8})
+
+    assert Exception.message(%MDExPure.InvalidInputError{reason: :invalid_document}) ==
+             Exception.message(%MDExNative.InvalidInputError{reason: :invalid_document})
+
+    for markdown <- ["\uFFFF", "\u{10FFFF}", "\uFEFF", <<0>>] do
+      assert {:ok, _html} = MDExNative.Comrak.markdown_to_html(markdown, [])
+      assert {:ok, _html} = MDExPure.markdown_to_html(markdown, [])
+    end
+  end
+
   test "a key given twice takes its last value and a nil group is left out, as in mdex_native" do
     markdown = "~~s~~ | a |\n|-|\n"
 

@@ -114,7 +114,7 @@ defmodule MDExPure.Parser.PhoenixHeex do
   end
 
   @spec closing_tag_end(binary(), binary()) :: pos_integer() | nil
-  defp closing_tag_end(s, name), do: closing_tag_end(s, name, 0)
+  def closing_tag_end(s, name), do: closing_tag_end(s, name, 0)
 
   @spec closing_tag_end(binary(), binary(), non_neg_integer()) :: pos_integer() | nil
   defp closing_tag_end(s, name, from) do
@@ -134,8 +134,8 @@ defmodule MDExPure.Parser.PhoenixHeex do
   end
 
   @spec self_closing_tag_end(binary()) :: pos_integer() | nil
-  defp self_closing_tag_end(<<?<, _::binary>> = s) when byte_size(s) >= 4, do: self_closing_tag_end(s, 1)
-  defp self_closing_tag_end(_s), do: nil
+  def self_closing_tag_end(<<?<, _::binary>> = s) when byte_size(s) >= 4, do: self_closing_tag_end(s, 1)
+  def self_closing_tag_end(_s), do: nil
 
   @spec self_closing_tag_end(binary(), non_neg_integer()) :: pos_integer() | nil
   defp self_closing_tag_end(s, i) when i + 1 >= byte_size(s), do: nil

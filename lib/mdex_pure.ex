@@ -11,10 +11,10 @@ defmodule MDExPure do
   the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
   the extensions `alerts`, `shortcodes`, `phoenix_heex`, `subscript`, `superscript`, `highlight`, `insert`, `spoiler`,
   `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table`, `ofm_callouts`, `ofm_comments`, `inline_footnotes`, `ofm_block_ids`, `block_directive`, the two URL rewriters, the three wikilink options and the four math options,
-  and the four attribute options, as `parse_document/2`, `markdown_to_html/2`, `document_to_html/2`, `markdown_to_xml/2` and `document_to_xml/2`.
+  and the four attribute options, as `parse_document/2`, `markdown_to_html/2`, `document_to_html/2`, `markdown_to_xml/2`, `document_to_xml/2` and `document_to_commonmark/2`.
   `MDExPure.Options` documents and validates every option; an unknown option or a value of the
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`.
-  `anchorize/1` and `dangerous_url?/1` work; the remaining functions report
+  `anchorize/1` and `dangerous_url?/1` work; `safe_html/2` reports
   `MDExPure.NotImplementedError`, and so do `markdown_to_html/2` and
   `document_to_html/2` when `sanitize:` is set, because the sanitizer is not ported yet.
   """
@@ -132,8 +132,8 @@ defmodule MDExPure do
   end
 
   @spec document_to_commonmark(MDExPure.Document.t(), options()) :: {:ok, markdown()} | {:error, Exception.t()}
-  def document_to_commonmark(%MDExPure.Document{}, options \\ []) do
-    with {:ok, _options} <- MDExPure.Options.validate(options), do: not_implemented(:document_to_commonmark)
+  def document_to_commonmark(%MDExPure.Document{} = document, options \\ []) do
+    with {:ok, options} <- options(options, []), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
   end
 
   @spec anchorize(String.t()) :: String.t()

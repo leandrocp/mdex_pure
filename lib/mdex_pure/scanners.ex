@@ -288,6 +288,15 @@ defmodule MDExPure.Scanners do
 
   def tasklist(_s), do: nil
 
+  # scheme [:], scheme = [A-Za-z][A-Za-z0-9.+-]{1,31}
+  defparsecp(:scan_scheme, ignore(ascii_char(alpha) |> times(ascii_char([?., ?+, ?- | alnum]), min: 1, max: 31) |> ascii_char([?:])))
+
+  @doc """
+  The length of a URI scheme and the `:` after it.
+  """
+  @spec scheme(binary()) :: pos_integer() | nil
+  def scheme(s), do: matched(scan_scheme(s))
+
   # scheme [:][^\x01-\x20\xff<>]*[>], scheme = [A-Za-z][A-Za-z0-9.+-]{1,31}
   defparsecp(
     :scan_autolink_uri,

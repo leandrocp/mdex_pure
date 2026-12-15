@@ -193,7 +193,8 @@ defmodule MDExPure.PropertyTest do
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
-                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths]
+                  [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths, :prefer_fenced] ++
+                  [:experimental_minimize_commonmark]
 
   # The extensions that are ported, each on in one document out of two.
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
@@ -253,14 +254,19 @@ defmodule MDExPure.PropertyTest do
           default_info_string <- member_of([nil, nil, "rs", " x y ", " "]),
           render <- flags(@render_flags),
           alert_style <- member_of([:specific, :specific, :semantic]),
-          grid_table_width_unit <- member_of([:percent, :percent, :ch])
+          grid_table_width_unit <- member_of([:percent, :percent, :ch]),
+          width <- member_of([0, 0, 0, 1, 12, 40, 80]),
+          list_style <- member_of([:dash, :dash, :plus, :star]),
+          ol_width <- member_of([0, 0, 3, 6, 20])
         ) do
       [
         extension:
           [front_matter_delimiter: front_matter_delimiter, header_id_prefix: header_id_prefix] ++
             [image_url_rewriter: image_url_rewriter, link_url_rewriter: link_url_rewriter] ++ extension,
         parse: [default_info_string: default_info_string] ++ parse,
-        render: [alert_style: alert_style, grid_table_width_unit: grid_table_width_unit] ++ render
+        render:
+          [alert_style: alert_style, grid_table_width_unit: grid_table_width_unit, width: width, list_style: list_style, ol_width: ol_width] ++
+            render
       ]
     end
   end
@@ -1166,5 +1172,6 @@ defmodule MDExPure.PropertyTest do
     assert document == Fixtures.to_pure(reference_document)
     assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
     assert MDExPure.document_to_xml(document, options) == MDExNative.Comrak.markdown_to_xml(markdown, options)
+    assert MDExPure.document_to_commonmark(document, options) == MDExNative.Comrak.document_to_commonmark(reference_document, options)
   end
 end

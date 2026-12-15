@@ -795,13 +795,16 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @url_rewriter_documents, options <- @url_rewriter_options, do: {markdown, options})
 
-  test "documents, HTML and XML of hand-written documents" do
+  test "documents, HTML, XML and CommonMark of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
 
       assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, Fixtures.to_pure(reference_document)}}
       assert {markdown, MDExPure.markdown_to_html(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_html(markdown, options)}
       assert {markdown, MDExPure.markdown_to_xml(markdown, options)} == {markdown, MDExNative.Comrak.markdown_to_xml(markdown, options)}
+
+      assert {markdown, MDExPure.document_to_commonmark(Fixtures.to_pure(reference_document), options)} ==
+               {markdown, MDExNative.Comrak.document_to_commonmark(reference_document, options)}
     end
   end
 
@@ -1506,7 +1509,7 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "document_to_xml/2 writes every node, also in trees the parser does not build" do
+  test "document_to_xml/2 and document_to_commonmark/2 write every node, also in trees the parser does not build" do
     nodes = fn namespace ->
       node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
       text = &node.(:Text, literal: &1)
@@ -1579,6 +1582,70 @@ defmodule MDExPure.DifferentialTest do
       reference = MDExNative.Comrak.document_to_xml(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_xml(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+
+    for options <- [[], [extension: [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]]],
+        {pure, native} <- Enum.zip(nodes.(MDExPure), nodes.(MDExNative.Comrak)),
+        native.__struct__ not in [MDExNative.Comrak.TableRow, MDExNative.Comrak.GridTable] do
+      reference = MDExNative.Comrak.document_to_commonmark(%MDExNative.Comrak.Document{nodes: [native]}, options)
+
+      assert {options, native, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: [pure]}, options)} == {options, native, reference}
+    end
+  end
+
+  test "document_to_commonmark/2 writes trees the parser does not build" do
+    nodes = fn namespace ->
+      node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
+      text = &node.(:Text, literal: &1)
+      paragraph = &node.(:Paragraph, nodes: &1)
+      attrs = struct!(Module.concat(namespace, Attributes), id: "i d", classes: ["", "c"], pairs: [{"1x", "v"}, {"k", "a&\"b"}, {"ID", "z"}])
+
+      [
+        paragraph.([
+          node.(:Emph, nodes: [text.(" a "), node.(:Strong, nodes: [text.("b")])]),
+          node.(:Strong, nodes: [node.(:Strong, nodes: [text.("q")])]),
+          node.(:Link, url: "u v", title: "", nodes: [text.("l")]),
+          node.(:Link, url: "http://a.b", title: "", nodes: [text.("http://a.b")]),
+          node.(:Link, url: "x", title: "t\\", attrs: attrs, nodes: [node.(:Link, url: "y", title: "", nodes: [text.("in")])]),
+          node.(:Image, url: "", title: "t\"", nodes: [text.("^i")]),
+          node.(:EscapedTag, literal: "@@", nodes: [text.("e")]),
+          node.(:Code, literal: "a``b`", attrs: attrs, num_backticks: 1),
+          node.(:SoftBreak, []),
+          node.(:Strikethrough, nodes: [node.(:Strikethrough, nodes: [text.("s")])]),
+          node.(:LineBreak, [])
+        ]),
+        node.(:Heading, level: 2, attrs: attrs, nodes: [text.("h"), node.(:SoftBreak, []), node.(:HtmlInline, literal: "<b>}")]),
+        node.(:List,
+          list_type: :bullet,
+          tight: false,
+          nodes: [
+            node.(:ListItem, nodes: [node.(:CodeBlock, fenced: false, info: "", literal: "- - -\n")]),
+            node.(:ListItem, nodes: [])
+          ]
+        ),
+        node.(:List, list_type: :ordered, start: 0, nodes: [node.(:TaskItem, marker: "`", nodes: [paragraph.([node.(:Code, literal: "c")])])]),
+        node.(:CodeBlock, fenced: true, info: "```", literal: "```\n~~~~\n", attrs: attrs),
+        node.(:HtmlBlock, block_type: 1, literal: "  <pre>\nx\n"),
+        node.(:HtmlBlock, block_type: 2, literal: "<!--\n"),
+        node.(:BlockDirective, info: ":a", nodes: [node.(:BlockDirective, info: "b:c", nodes: [node.(:MathBlock, literal: "::::\n")])]),
+        node.(:Callout, callout_type: "", metadata: nil, fold: :expanded, nodes: [paragraph.([text.("c")])]),
+        node.(:Callout, callout_type: "a]", nodes: [node.(:CalloutTitle, nodes: [paragraph.([text.("t")])])]),
+        node.(:Alert, alert_type: :tip, title: " +t\n", nodes: []),
+        node.(:Alert, alert_type: :note, title: "-x", nodes: [])
+      ]
+    end
+
+    all = [
+      extension:
+        [strikethrough: true, table: true, autolink: true, tasklist: true, footnotes: true, alerts: true, ofm_callouts: true] ++
+          [math_dollars: true, math_dollars_block: true, block_directive: true, header_attributes: true, link_attributes: true] ++
+          [inline_code_attributes: true, fenced_code_attributes: true, underline: true, grid_table: true]
+    ]
+
+    for options <- [[], all, Keyword.put(all, :render, width: 8, list_style: :plus, gfm_quirks: true)] do
+      reference = MDExNative.Comrak.document_to_commonmark(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
     end
   end
 

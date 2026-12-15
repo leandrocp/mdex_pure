@@ -814,7 +814,7 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   @spec split_off_front_matter(binary(), term()) :: {front_matter :: binary(), stop :: pos_integer()} | nil
-  defp split_off_front_matter(md, delimiter) when is_binary(delimiter) and delimiter != "" do
+  def split_off_front_matter(md, delimiter) when is_binary(delimiter) and delimiter != "" do
     start = if match?(<<0xFEFF::utf8, _::binary>>, md), do: 3, else: 0
 
     with {first_end, newlines} when newlines > 0 <- line_end(md, start),
@@ -829,7 +829,7 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  defp split_off_front_matter(_md, _delimiter), do: nil
+  def split_off_front_matter(_md, _delimiter), do: nil
 
   @spec front_matter_closer_end(binary(), offset(), binary()) :: pos_integer() | nil
   defp front_matter_closer_end(md, pos, delimiter) do

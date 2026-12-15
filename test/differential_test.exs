@@ -1455,6 +1455,9 @@ defmodule MDExPure.DifferentialTest do
           is_task_list: true,
           nodes: [node.(:TaskItem, checked: true, marker: "x", nodes: [])]
         ),
+        node.(:TaskItem, checked: true, marker: "", nodes: []),
+        node.(:TaskItem, checked: false, marker: "x", nodes: []),
+        node.(:TaskItem, checked: false, marker: " ", nodes: []),
         node.(:DescriptionList,
           nodes: [node.(:DescriptionItem, tight: true, nodes: [node.(:DescriptionTerm, nodes: []), node.(:DescriptionDetails, nodes: [])])]
         ),

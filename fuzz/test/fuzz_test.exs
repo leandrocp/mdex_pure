@@ -25,6 +25,7 @@ defmodule MDExPure.FuzzTest do
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
+  @embeds List.replace_at(@all, length(@parse_flags ++ @render_flags) + Enum.find_index(@extensions, &(&1 == :wikilinks_ignore_embeds)), false)
 
   @tag timeout: 2_000
   fuzz "mdex_pure matches mdex_native",
@@ -73,7 +74,7 @@ defmodule MDExPure.FuzzTest do
          {">a\n>> b\n> c\nlazy\n>\n\n-# s *e* #\n-#\n- -# t\n  -#\tu\nx\n-# v\n", @all, nil, nil, nil, nil},
          {">>>>\na\n>>>\n- b\n>>>\nc\n>>>>\n\n>>> [!NOTE] T\nd\n\n> e\n>>>\n   >>>\nf\n", @all, nil, nil, nil, nil},
          {"[[a]] ![[b|c\nd]] [[e\\|f|g\\*&amp;]] [x [[h]] y](/u) [[i]\n\n| [[j\\|k]] |\n|-|\n| ![[l]] [[ |\n", @all, nil, nil, nil, nil},
-         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", List.replace_at(@all, -1, false), nil, nil, nil, nil}
+         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", @embeds, nil, nil, nil, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))

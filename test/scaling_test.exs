@@ -245,20 +245,20 @@ defmodule MDExPure.ScalingTest do
   @heex_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heex_"))
   @delimiter_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "delimiter_"))
 
-  for input <- @inputs do
-    test "#{input} takes linear work" do
-      work = work(input(unquote(input), @size), options(unquote(input)))
-      doubled = work(input(unquote(input), 2 * @size), options(unquote(input)))
+  for input <- @inputs, render <- [:markdown_to_html, :markdown_to_xml] do
+    test "#{input} takes linear work in #{render}" do
+      work = work(input(unquote(input), @size), options(unquote(input)), unquote(render))
+      doubled = work(input(unquote(input), 2 * @size), options(unquote(input)), unquote(render))
 
       assert doubled / work < @max_growth, "#{unquote(input)}: #{work} reductions at #{@size}, #{doubled} at #{2 * @size}"
     end
   end
 
-  defp work(markdown, options) do
+  defp work(markdown, options, render) do
     task =
       Task.async(fn ->
         {:reductions, before} = Process.info(self(), :reductions)
-        {:ok, _html} = MDExPure.markdown_to_html(markdown, options)
+        {:ok, _output} = apply(MDExPure, render, [markdown, options])
         {:reductions, after_} = Process.info(self(), :reductions)
         after_ - before
       end)

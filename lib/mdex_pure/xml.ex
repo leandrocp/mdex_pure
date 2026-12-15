@@ -47,11 +47,19 @@ defmodule MDExPure.Xml do
   defp format_children(%MDExPure.Table{nodes: rows, alignments: alignments}, indent, _inherited, context),
     do: Enum.map(rows, &format_node(&1, indent, alignments, context))
 
-  defp format_children(%MDExPure.TableRow{header: true, nodes: cells}, indent, alignments, context) when is_list(alignments) do
-    cells |> Enum.with_index() |> Enum.map(fn {cell, ix} -> format_node(cell, indent, Enum.at(alignments, ix), context) end)
-  end
+  defp format_children(%MDExPure.TableRow{header: true, nodes: cells}, indent, alignments, context) when is_list(alignments),
+    do: format_header_cells(cells, alignments, indent, context)
 
   defp format_children(node, indent, _inherited, context), do: node |> Map.get(:nodes, []) |> Enum.map(&format_node(&1, indent, nil, context))
+
+  @spec format_header_cells([MDExPure.ast_node()], [alignment()], non_neg_integer(), context()) :: iodata()
+  defp format_header_cells([], _alignments, _indent, _context), do: []
+
+  defp format_header_cells([cell | cells], [alignment | alignments], indent, context),
+    do: [format_node(cell, indent, alignment, context) | format_header_cells(cells, alignments, indent, context)]
+
+  defp format_header_cells([cell | cells], [], indent, context),
+    do: [format_node(cell, indent, nil, context) | format_header_cells(cells, [], indent, context)]
 
   @spec spaces(non_neg_integer()) :: binary()
   defp spaces(indent), do: :binary.copy(" ", min(indent, @max_indent))
@@ -153,7 +161,7 @@ defmodule MDExPure.Xml do
   defp attributes(%module{name: name}, _inherited, _context) when module in [MDExPure.FootnoteDefinition, MDExPure.FootnoteReference],
     do: {attribute("label", Html.escape(name)), nil}
 
-  defp attributes(%MDExPure.TaskItem{checked: checked}, _inherited, _context), do: {attribute("completed", Atom.to_string(checked)), nil}
+  defp attributes(%MDExPure.TaskItem{marker: marker}, _inherited, _context), do: {attribute("completed", Atom.to_string(marker != "")), nil}
   defp attributes(%MDExPure.ShortCode{code: code}, _inherited, _context), do: {attribute("id", Html.escape(code)), nil}
 
   defp attributes(%MDExPure.Math{display_math: display, literal: literal}, _inherited, _context),

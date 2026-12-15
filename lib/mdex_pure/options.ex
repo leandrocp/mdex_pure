@@ -176,7 +176,7 @@ defmodule MDExPure.Options do
     end
   end
 
-  @spec put_all([{term(), term()}] | map() | term(), t()) :: {:ok, t()} | :error
+  @spec put_all(maybe_improper_list({term(), term()}, term()) | term(), t()) :: {:ok, t()} | :error
   defp put_all([], acc), do: {:ok, acc}
 
   defp put_all([{key, value} | rest], acc) do
@@ -188,7 +188,7 @@ defmodule MDExPure.Options do
 
   defp put_all(_options, _acc), do: :error
 
-  @spec pairs(list() | map() | nil | term()) :: list() | term()
+  @spec pairs(map() | nil | value) :: [{term(), term()}] | value when value: term()
   defp pairs(nil), do: []
   defp pairs(map) when is_map(map), do: Map.to_list(map)
   defp pairs(value), do: value

@@ -7,21 +7,22 @@ on:
       - "priv/options.exs"
       - "priv/options.sha"
       - "lib/mix/tasks/mdex_pure.options.ex"
+      - "lib/mdex_pure/options.ex"
+      - "test/options_test.exs"
       - ".github/workflows/options.yml"
   pull_request:
     paths:
       - "priv/options.exs"
       - "priv/options.sha"
       - "lib/mix/tasks/mdex_pure.options.ex"
+      - "lib/mdex_pure/options.ex"
+      - "test/options_test.exs"
       - ".github/workflows/options.yml"
   workflow_dispatch:
 
 jobs:
   check:
     runs-on: ubuntu-24.04
-
-    env:
-      MIX_ENV: prod
 
     steps:
       - name: Checkout
@@ -38,3 +39,8 @@ jobs:
 
       - name: Check priv/options.exs against MDEx
         run: mix mdex_pure.options --check
+
+      - name: Run the options tests
+        env:
+          MIX_ENV: test
+        run: mix test test/options_test.exs

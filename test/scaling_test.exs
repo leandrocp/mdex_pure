@@ -320,7 +320,7 @@ defmodule MDExPure.ScalingTest do
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
 
   defp options(input) when input in [:url_rewriter_links, :url_rewriter_long_url],
-    do: [extension: [image_url_rewriter: "https://r.example/?u={@url}&v={@url}", link_url_rewriter: "{@url}#{@url}", autolink: true]]
+    do: [extension: [image_url_rewriter: "https://r.example/?u={@url}&v={@url}", link_url_rewriter: "{@url}\#{@url}", autolink: true]]
 
   @directive_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "directive_"))
   defp options(input) when input in @directive_inputs,

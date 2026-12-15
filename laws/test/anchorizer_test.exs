@@ -2,8 +2,6 @@ defmodule MDExPureLaws.AnchorizerTest do
   use ExUnit.Case, async: true
   use Lynx.Case
 
-  @moduletag timeout: 300_000
-
   alias MDExPure.Anchorizer
   alias MDExPure.Unicode
 

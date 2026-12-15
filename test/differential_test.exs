@@ -1631,7 +1631,10 @@ defmodule MDExPure.DifferentialTest do
         node.(:Callout, callout_type: "", metadata: nil, fold: :expanded, nodes: [paragraph.([text.("c")])]),
         node.(:Callout, callout_type: "a]", nodes: [node.(:CalloutTitle, nodes: [paragraph.([text.("t")])])]),
         node.(:Alert, alert_type: :tip, title: " +t\n", nodes: []),
-        node.(:Alert, alert_type: :note, title: "-x", nodes: [])
+        node.(:Alert, alert_type: :note, title: "-x", nodes: []),
+        paragraph.([node.(:HtmlInline, literal: "<b>"), node.(:Emph, nodes: [node.(:SoftBreak, [])])]),
+        paragraph.([node.(:HtmlInline, literal: "</b>"), node.(:Strong, nodes: [node.(:LineBreak, [])]), text.("t")]),
+        paragraph.([node.(:HtmlInline, literal: "<a href=\"x\">"), node.(:Strikethrough, nodes: [text.(""), node.(:SoftBreak, [])])])
       ]
     end
 

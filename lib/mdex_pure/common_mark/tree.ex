@@ -168,7 +168,7 @@ defmodule MDExPure.CommonMark.Tree do
   one sibling at a time, as comrak's lazy `following_siblings().skip(1)` and
   `preceding_siblings().skip(1)` do.
   """
-  @spec find_sibling(t(), id(), :next | :previous, (id() -> as_boolean(term()))) :: id() | nil
+  @spec find_sibling(t(), id(), :next | :previous, (id() -> boolean())) :: id() | nil
   def find_sibling(tree, id, direction, fun) do
     case parent(tree, id) do
       nil ->
@@ -184,7 +184,7 @@ defmodule MDExPure.CommonMark.Tree do
   The first child of `id` for which `fun` is true, from the first child with
   `:next` and from the last with `:previous`.
   """
-  @spec find_child(t(), id(), :next | :previous, (id() -> as_boolean(term()))) :: id() | nil
+  @spec find_child(t(), id(), :next | :previous, (id() -> boolean())) :: id() | nil
   def find_child(tree, id, direction, fun) do
     kids = elem(tree.children, id)
     find_at(kids, if(direction == :next, do: 0, else: tuple_size(kids) - 1), step(direction), fun)
@@ -194,7 +194,7 @@ defmodule MDExPure.CommonMark.Tree do
   defp step(:next), do: 1
   defp step(:previous), do: -1
 
-  @spec find_at(tuple(), integer(), 1 | -1, (id() -> as_boolean(term()))) :: id() | nil
+  @spec find_at(tuple(), integer(), 1 | -1, (id() -> boolean())) :: id() | nil
   defp find_at(kids, position, _step, _fun) when position < 0 or position >= tuple_size(kids), do: nil
 
   defp find_at(kids, position, step, fun) do

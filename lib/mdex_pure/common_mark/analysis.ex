@@ -87,8 +87,6 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec fold(binary()) :: binary()
   def fold(name), do: Strings.normalize_label(name, :fold)
 
-  ## Directive fences
-
   @spec directive_fences(Tree.t()) :: %{optional(Tree.id()) => pos_integer()}
   defp directive_fences(tree), do: tree |> fence_run(0, %{}) |> elem(1)
 
@@ -135,8 +133,6 @@ defmodule MDExPure.CommonMark.Analysis do
   defp longest_byte_sequence(<<byte, rest::binary>>, byte, longest, current), do: longest_byte_sequence(rest, byte, longest, current + 1)
   defp longest_byte_sequence(<<_other, rest::binary>>, byte, longest, current), do: longest_byte_sequence(rest, byte, max(longest, current), 0)
   defp longest_byte_sequence(<<>>, _byte, longest, current), do: max(longest, current)
-
-  ## Footnotes
 
   @spec spanned_footnote_names(Tree.t()) :: spans()
   defp spanned_footnote_names(tree) do
@@ -333,8 +329,6 @@ defmodule MDExPure.CommonMark.Analysis do
     end)
   end
 
-  ## Links
-
   @spec links_holding_links(Tree.t(), map()) :: {MapSet.t(Tree.id()), %{optional(Tree.id()) => binary()}}
   defp links_holding_links(tree, extension) do
     {_holds, holding, encoded} = link_walk(tree, 0, false, extension, {MapSet.new(), %{}})
@@ -497,8 +491,6 @@ defmodule MDExPure.CommonMark.Analysis do
 
   defp bare_value?(rest), do: rest == <<>>
 
-  ## Lists
-
   @spec rebulleted_lists(Tree.t(), byte()) :: MapSet.t(Tree.id())
   defp rebulleted_lists(tree, bullet) do
     for id <- Tree.descendants(tree, 0),
@@ -523,8 +515,6 @@ defmodule MDExPure.CommonMark.Analysis do
     Tree.previous_sibling(tree, id) == nil and
       Tree.is?(tree, Tree.parent(tree, id), [MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionDetails])
   end
-
-  ## Blanks
 
   @spec blanks(Tree.t(), boolean(), boolean(), MapSet.t(Tree.id())) :: blanks()
   defp blanks(tree, comments, empty_links, unlabelled) do
@@ -602,8 +592,8 @@ defmodule MDExPure.CommonMark.Analysis do
       %MDExPure.Text{literal: ""} ->
         false
 
-      %MDExPure.CommentInline{literal: literal} when not (blanks.comments and true) ->
-        if inline_comment_holds?(literal), do: nil_or(blanks, id), else: false
+      %MDExPure.CommentInline{} when not blanks.comments ->
+        false
 
       %MDExPure.CommentInline{literal: literal} ->
         if inline_comment_holds?(literal), do: Map.get(blanks.containers, id), else: false
@@ -615,9 +605,6 @@ defmodule MDExPure.CommonMark.Analysis do
         Map.get(blanks.containers, id)
     end
   end
-
-  @spec nil_or(blanks(), Tree.id()) :: false
-  defp nil_or(_blanks, _id), do: false
 
   @spec inline_comment_holds?(binary()) :: boolean()
   def inline_comment_holds?(literal), do: not String.contains?(literal, ["\n", "\r", "%%"]) and not String.ends_with?(literal, "%")

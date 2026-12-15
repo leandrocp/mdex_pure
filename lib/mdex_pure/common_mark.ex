@@ -1730,7 +1730,7 @@ defmodule MDExPure.CommonMark do
       Scanners.html_block_start_7(first_line_ended) != nil and
         (byte_size(first_line) < byte_size(literal) or
            case following_in_block(st, id) do
-             {:ok, next} -> Analysis.line_break?(st.tree, next) and not writes_backslash?(st, next)
+             {:ok, next} -> Analysis.is_line_break?(st.tree, st.analysis.blanks, next) and not writes_backslash?(st, next)
              {:error, block} -> not (block != nil and blank_line_follows?(st, block))
            end)
 

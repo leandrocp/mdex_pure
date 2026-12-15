@@ -155,7 +155,7 @@ defmodule MDExPure.Options do
 
   A `%MDExPure.Options{}` is returned as it is.
   """
-  @spec validate(t() | input()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate(t() | input() | term()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(%__MODULE__{} = options), do: {:ok, options}
 
   def validate(options) when is_list(options) or is_map(options) do
@@ -165,10 +165,12 @@ defmodule MDExPure.Options do
     end
   end
 
+  def validate(options), do: validate_with_schema(options)
+
   @doc """
   Same as `validate/1`, but raises `NimbleOptions.ValidationError`.
   """
-  @spec validate!(t() | input()) :: t()
+  @spec validate!(t() | input() | term()) :: t()
   def validate!(options) do
     case validate(options) do
       {:ok, validated} -> validated
@@ -270,9 +272,9 @@ defmodule MDExPure.Options do
   defp valid?(_group, _key, _value), do: false
 
   @doc false
-  @spec validate_with_schema(input()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate_with_schema(t() | input() | term()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate_with_schema(options) do
-    case to_keyword(options) do
+    case if(is_nil(options), do: :error, else: to_keyword(options)) do
       {:ok, options} ->
         grouped = Enum.map(options, &group/1)
 
@@ -322,7 +324,7 @@ defmodule MDExPure.Options do
 
   defp group(pair), do: pair
 
-  @spec to_keyword(keyword() | map() | nil) :: {:ok, keyword()} | :error
+  @spec to_keyword(term()) :: {:ok, keyword()} | :error
   defp to_keyword(nil), do: {:ok, []}
   defp to_keyword(map) when is_map(map), do: if(Enum.all?(Map.keys(map), &is_atom/1), do: {:ok, Map.to_list(map)}, else: :error)
   defp to_keyword(list), do: if(Keyword.keyword?(list), do: {:ok, list |> Map.new() |> Map.to_list()}, else: :error)

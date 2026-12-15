@@ -1251,6 +1251,9 @@ defmodule MDExPure.DifferentialTest do
           [extension: [table: nil]],
           [extension: "table"],
           [{"extension", []}],
+          [extension: [{:strikethrough, true} | :x]],
+          [render: [{:unsafe, true} | :x]],
+          [sanitize: [{:rm_tags, []} | :x]],
           %{"extension" => %{}},
           [budget: [parse_time: -1]]
         ] do

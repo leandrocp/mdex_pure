@@ -475,7 +475,21 @@ defmodule MDExPure.Options do
   def validate(options) when is_list(options) or is_map(options) do
     case to_keyword(options) do
       {:ok, options} ->
-        options |> Enum.map(&group/1) |> NimbleOptions.validate(@schema)
+        grouped = Enum.map(options, &group/1)
+
+        case Enum.find(grouped, fn {_key, value} -> is_list(value) and List.improper?(value) end) do
+          nil ->
+            NimbleOptions.validate(grouped, @schema)
+
+          {key, value} ->
+            {:error,
+             %NimbleOptions.ValidationError{
+               key: key,
+               keys_path: [],
+               value: value,
+               message: "expected a keyword list for #{inspect(key)}, got: #{inspect(value)}"
+             }}
+        end
 
       :error ->
         {:error,

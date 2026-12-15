@@ -89,6 +89,7 @@ defmodule MDExPure.Parser.Blocks do
            curline_len: non_neg_integer(),
            curline_end_col: offset(),
            marker_run: marker_run() | nil,
+           close_fence: {first_nonspace :: offset(), matched :: non_neg_integer()} | nil,
            callout_titles: non_neg_integer(),
            enabled: enabled(),
            grid_table_suppressed: boolean(),
@@ -771,6 +772,7 @@ defmodule MDExPure.Parser.Blocks do
       curline_len: 0,
       curline_end_col: 0,
       marker_run: nil,
+      close_fence: nil,
       callout_titles: 0,
       # One key for every extension: with more than 32 keys this map is a hash
       # map, which made `parse_document` 15% slower on every document.
@@ -932,6 +934,7 @@ defmodule MDExPure.Parser.Blocks do
     %{
       p
       | marker_run: nil,
+        close_fence: nil,
         offset: 0,
         column: column,
         first_nonspace: 0,
@@ -1062,18 +1065,21 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec parse_block_directive_prefix(parser(), block_directive_block(), [block()]) :: {true, parser()} | {:done, parser()}
   defp parse_block_directive_prefix(p, %{fence_length: fence_length, fence_offset: fence_offset}, deeper) do
-    matched =
-      if p.indent <= 3 and byte_at(p.line, p.first_nonspace) == ?: do
-        Scanners.close_block_directive_fence(rest(p.line, p.first_nonspace)) || 0
-      else
-        0
-      end
+    {p, matched} = if p.indent <= 3 and byte_at(p.line, p.first_nonspace) == ?:, do: close_fence(p), else: {p, 0}
 
     if matched >= fence_length do
       {:done, close_fenced_container(p, matched, deeper)}
     else
       {true, skip_fence_offset(p, fence_offset)}
     end
+  end
+
+  @spec close_fence(parser()) :: {parser(), non_neg_integer()}
+  defp close_fence(%{close_fence: {first_nonspace, matched}, first_nonspace: first_nonspace} = p), do: {p, matched}
+
+  defp close_fence(p) do
+    matched = Scanners.close_block_directive_fence(rest(p.line, p.first_nonspace)) || 0
+    {%{p | close_fence: {p.first_nonspace, matched}}, matched}
   end
 
   @spec close_fenced_container(parser(), pos_integer(), [block()]) :: parser()

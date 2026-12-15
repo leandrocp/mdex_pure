@@ -11,8 +11,9 @@ defmodule MDExPure do
   the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
   the extensions `alerts`, `shortcodes`, `phoenix_heex`, `subscript`, `superscript`, `highlight`, `insert`, `spoiler`,
   `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table`, `ofm_callouts`, `ofm_comments`, `inline_footnotes`, `ofm_block_ids`, `block_directive`, the two URL rewriters, the three wikilink options and the four math options,
-  and the four attribute options, as `parse_document/2`, `markdown_to_html/2`, `document_to_html/2`, `markdown_to_xml/2` and `document_to_xml/2`. The README lists the options
-  that are read; the others, which includes the other extensions, are ignored.
+  and the four attribute options, as `parse_document/2`, `markdown_to_html/2`, `document_to_html/2`, `markdown_to_xml/2` and `document_to_xml/2`.
+  `MDExPure.Options` documents and validates every option; an unknown option or a value of the
+  wrong type returns `{:error, %NimbleOptions.ValidationError{}}`.
   `anchorize/1` and `dangerous_url?/1` work; the remaining functions report
   `MDExPure.NotImplementedError`, and so do `markdown_to_html/2` and
   `document_to_html/2` when `sanitize:` is set, because the sanitizer is not ported yet.
@@ -29,10 +30,10 @@ defmodule MDExPure do
   @type html :: String.t()
   @type xml :: String.t()
 
-  @typedoc "Comrak options as `[extension: _, parse: _, render: _]`, each a keyword list or a map."
-  @type options :: keyword() | map()
+  @typedoc "The options of `MDExPure.Options`, as a keyword list or a map, with each group a keyword list or a map."
+  @type options :: MDExPure.Options.t() | map()
 
-  @typedoc "One group of comrak options by name. A value is whatever the caller passed: an option that is not read is ignored."
+  @typedoc "One group of comrak options by name, with every option of the group set."
   @type option_group :: %{optional(atom()) => term()}
 
   @typedoc "The options as the parser and the renderer read them: every group as a map."
@@ -106,7 +107,9 @@ defmodule MDExPure do
   def comrak_version, do: @comrak_version
 
   @spec parse_document(markdown(), options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
-  def parse_document(markdown, options \\ []) when is_binary(markdown), do: {:ok, Blocks.parse(markdown, options(options))}
+  def parse_document(markdown, options \\ []) when is_binary(markdown) do
+    with {:ok, options} <- options(options), do: {:ok, Blocks.parse(markdown, options)}
+  end
 
   @spec markdown_to_html(markdown(), options()) :: {:ok, html()} | {:error, Exception.t()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
@@ -120,15 +123,18 @@ defmodule MDExPure do
 
   @spec markdown_to_xml(markdown(), options()) :: {:ok, xml()} | {:error, Exception.t()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
-    options = options(options)
-    {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
+    with {:ok, options} <- options(options), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
   @spec document_to_xml(MDExPure.Document.t(), options()) :: {:ok, xml()} | {:error, Exception.t()}
-  def document_to_xml(%MDExPure.Document{} = document, options \\ []), do: {:ok, Xml.format_document(document, options(options))}
+  def document_to_xml(%MDExPure.Document{} = document, options \\ []) do
+    with {:ok, options} <- options(options), do: {:ok, Xml.format_document(document, options)}
+  end
 
   @spec document_to_commonmark(MDExPure.Document.t(), options()) :: {:ok, markdown()} | {:error, Exception.t()}
-  def document_to_commonmark(%MDExPure.Document{}, options \\ []), do: not_implemented(:document_to_commonmark, options)
+  def document_to_commonmark(%MDExPure.Document{}, options \\ []) do
+    with {:ok, _options} <- MDExPure.Options.validate(options), do: not_implemented(:document_to_commonmark)
+  end
 
   @spec anchorize(String.t()) :: String.t()
   def anchorize(text) when is_binary(text), do: MDExPure.Anchorizer.new() |> MDExPure.Anchorizer.anchorize(text) |> elem(0)
@@ -139,22 +145,25 @@ defmodule MDExPure do
   @spec safe_html(html(), keyword()) :: html()
   def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, function: {:safe_html, 2})
 
-  @spec not_implemented(atom(), options()) :: {:error, NotImplementedError.t()}
-  defp not_implemented(name, _options), do: {:error, %NotImplementedError{function: {name, 2}}}
+  @spec not_implemented(atom()) :: {:error, NotImplementedError.t()}
+  defp not_implemented(name), do: {:error, %NotImplementedError{function: {name, 2}}}
 
-  @spec html_options(options()) :: {:ok, normalized_options()} | {:error, NotImplementedError.t()}
+  @spec html_options(options()) :: {:ok, normalized_options()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
   defp html_options(options) do
-    if Map.new(options)[:sanitize] in [nil, false], do: {:ok, options(options)}, else: not_implemented(:safe_html, options)
+    with {:ok, validated} <- MDExPure.Options.validate(options) do
+      if Keyword.fetch!(validated, :sanitize) in [nil, false], do: {:ok, normalize(validated)}, else: not_implemented(:safe_html)
+    end
   end
 
-  # Callers pass keyword lists (as to `MDExNative.Comrak`) or the maps MDEx builds.
-  @spec options(options()) :: normalized_options()
-  defp options(options) do
-    options = Map.new(options)
-    %{extension: group(options[:extension]), parse: group(options[:parse]), render: group(options[:render])}
-  end
+  @spec options(options()) :: {:ok, normalized_options()} | {:error, NimbleOptions.ValidationError.t()}
+  defp options(options), do: with({:ok, validated} <- MDExPure.Options.validate(options), do: {:ok, normalize(validated)})
 
-  @spec group(keyword() | map() | nil) :: option_group()
-  defp group(nil), do: %{}
-  defp group(group), do: Map.new(group)
+  @spec normalize(keyword()) :: normalized_options()
+  defp normalize(validated) do
+    %{
+      extension: Map.new(Keyword.fetch!(validated, :extension)),
+      parse: Map.new(Keyword.fetch!(validated, :parse)),
+      render: Map.new(Keyword.fetch!(validated, :render))
+    }
+  end
 end

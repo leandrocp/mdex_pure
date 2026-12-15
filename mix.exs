@@ -39,6 +39,7 @@ defmodule MDExPure.MixProject do
 
   defp deps do
     [
+      {:nimble_options, "~> 1.0"},
       {:nimble_parsec, "~> 1.0"},
       # The reference implementation every test compares against: comrak 1.4.0.
       {:mdex_native, "== 0.3.7", only: [:dev, :test]},

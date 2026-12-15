@@ -1185,7 +1185,7 @@ defmodule MDExPure.DifferentialTest do
     refused = {:error, %MDExPure.NotImplementedError{function: {:safe_html, 2}}}
     {:ok, document} = MDExPure.parse_document(markdown)
 
-    for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
+    for sanitize <- [:clean, {:custom, %{}}] do
       assert MDExPure.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.document_to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
     end
@@ -1198,6 +1198,58 @@ defmodule MDExPure.DifferentialTest do
       assert MDExPure.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
       assert MDExPure.document_to_html(document, options) == {:ok, "<script>attack()</script>\n"}
     end
+  end
+
+  test "an option of the wrong type is refused, as mdex_native refuses it" do
+    {:ok, document} = MDExPure.parse_document("[a](u)")
+
+    for options <- [
+          [extension: [table: 1]],
+          [extension: [table: :yes]],
+          [parse: [smart: "false"]],
+          [render: [unsafe: 0]],
+          [parse: [default_info_string: :elixir]],
+          [extension: [header_id_prefix: 1]],
+          [extension: [front_matter_delimiter: :---]],
+          [extension: [link_url_rewriter: :x]],
+          [extension: [image_url_rewriter: <<255, "{@url}">>]],
+          [extension: [link_url_rewriter: <<255, "{@url}">>]],
+          [render: [alert_style: :fancy]],
+          [render: [list_style: :dot]],
+          [render: [grid_table_width_unit: :px]],
+          [render: [width: "80"]],
+          [render: [width: -1]],
+          [render: [ol_width: -1]],
+          %{extension: %{tagfilter: "yes"}, render: %{unsafe: true}}
+        ] do
+      assert catch_error(MDExNative.Comrak.markdown_to_html("no link here", options))
+
+      for result <- [
+            MDExPure.parse_document("no link here", options),
+            MDExPure.markdown_to_html("no link here", options),
+            MDExPure.markdown_to_xml("no link here", options),
+            MDExPure.document_to_html(document, options),
+            MDExPure.document_to_xml(document, options),
+            MDExPure.document_to_commonmark(document, options)
+          ] do
+        assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, result}
+      end
+    end
+
+    for options <- [[extension: [tabel: true]], [extension: [table: nil]], [extension: "table"], [sanitize: []], [budget: [parse_time: -1]]] do
+      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.markdown_to_html("x", options)}
+    end
+  end
+
+  test "options left out take comrak's defaults, also when given as maps" do
+    markdown = "a www.b.c `d`{.e}\n\n1. f\n"
+
+    for options <- [[], %{}, [extension: [], parse: [], render: []], %{extension: %{}, parse: %{}, render: %{}}] do
+      assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, [])
+    end
+
+    options = %{extension: %{table: true, autolink: true}, render: %{sourcepos: true}}
+    assert MDExPure.markdown_to_html(markdown, options) == MDExNative.Comrak.markdown_to_html(markdown, options)
   end
 
   test "document_to_html/2 writes a Raw node as it is" do

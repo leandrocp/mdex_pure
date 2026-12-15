@@ -129,8 +129,11 @@ defmodule MDExPure.Options do
   @typedoc "A value that is neither a list nor a map, which `validate/1` refuses with a `NimbleOptions.ValidationError`."
   @type not_options :: atom() | number() | bitstring() | tuple() | pid() | port() | reference() | fun()
 
-  @typedoc "The options of the schema above, as a keyword list or a map, with each group a keyword list, a map or `nil`."
-  @type input :: [unquote(NimbleOptions.option_typespec(@schema))] | map()
+  @typedoc "One option, such as `extension: [table: true]`."
+  @type option :: unquote(NimbleOptions.option_typespec(@schema))
+
+  @typedoc "What every MDExPure function takes: the struct, used as it is, or a keyword list or a map, checked on each call."
+  @type options :: t() | [option()] | map()
 
   defaults = Map.new(@groups, fn group -> {group, Map.new(Map.fetch!(contract, group), fn {key, spec} -> {key, spec[:default]} end)} end)
 
@@ -158,7 +161,7 @@ defmodule MDExPure.Options do
 
   A `%MDExPure.Options{}` is returned as it is.
   """
-  @spec validate(t() | input() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate(options() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(%__MODULE__{} = options), do: {:ok, options}
 
   def validate(options) when is_list(options) or is_map(options) do
@@ -173,7 +176,7 @@ defmodule MDExPure.Options do
   @doc """
   Same as `validate/1`, but raises `NimbleOptions.ValidationError`.
   """
-  @spec validate!(t() | input() | not_options()) :: t()
+  @spec validate!(options() | not_options()) :: t()
   def validate!(options) do
     case validate(options) do
       {:ok, validated} -> validated
@@ -275,7 +278,7 @@ defmodule MDExPure.Options do
   defp valid?(_group, _key, _value), do: false
 
   @doc false
-  @spec validate_with_schema(input() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate_with_schema([option()] | map() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate_with_schema(options) do
     case if(is_nil(options), do: :error, else: to_keyword(options)) do
       {:ok, options} ->

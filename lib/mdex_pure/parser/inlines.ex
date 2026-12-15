@@ -592,8 +592,7 @@ defmodule MDExPure.Parser.Inlines do
 
   # What comrak does with a new `Subject`: `parse_inline` until the input ends,
   # `process_emphasis(0)` and `clear_brackets`, and, for the texts, what
-  # `postprocess_text_nodes` does once the document is whole. `last` is what
-  # comrak appends to the block after that loop.
+  # `postprocess_text_nodes` does once the document is whole.
   @spec parse_subject(t(), task() | nil, last :: [node_token()]) :: {[parsed()], t()}
   defp parse_subject(subject, task, last) do
     {subject, tokens} = parse_inline(subject, 0, [])

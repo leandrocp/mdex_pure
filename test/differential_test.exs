@@ -1342,7 +1342,12 @@ defmodule MDExPure.DifferentialTest do
         node.(:FootnoteDefinition, name: "f", total_references: 1, nodes: [paragraph.([text.("n"), id.("fn")])]),
         node.(:Heading, level: 1, nodes: [text.("h")]),
         id.("top"),
-        paragraph.([text.("last"), id.("h")])
+        paragraph.([text.("last"), id.("h")]),
+        quote_of.([node.(:List, tight: true, nodes: [item.([paragraph.([text.("t"), id.("x")])]), id.("a")])]),
+        quote_of.([item.([paragraph.([text.("t"), id.("a")])])]),
+        quote_of.([node.(:TaskItem, checked: false, marker: " ", nodes: [paragraph.([text.("t"), id.("a")])])]),
+        quote_of.([node.(:DescriptionList, nodes: [id.("a")])]),
+        quote_of.([node.(:DescriptionItem, nodes: [paragraph.([text.("t"), id.("a")])])])
       ]
     end
 

@@ -31,7 +31,7 @@ defmodule MDExPure.Parser.Math do
   @spec closing_dollar(binary(), offset(), pos_integer()) :: offset() | nil
   def closing_dollar(input, pos, open) when open == 1 or open == 2 do
     case input do
-      <<_::binary-size(pos), byte, _::binary>> when open == 1 and isspace(byte) -> nil
+      <<_::binary-size(^pos), byte, _::binary>> when open == 1 and isspace(byte) -> nil
       _ -> closing_dollar(input, pos, pos, open)
     end
   end
@@ -54,9 +54,9 @@ defmodule MDExPure.Parser.Math do
       closing_dollar(input, content_start, found + 1, open)
     else
       case input do
-        <<_::binary-size(found), ?$, byte, _::binary>> when open == 1 and isdigit(byte) -> nil
-        <<_::binary-size(found), ?$, _::binary>> when open == 1 -> found + 1
-        <<_::binary-size(found), ?$, ?$, _::binary>> -> found + 2
+        <<_::binary-size(^found), ?$, byte, _::binary>> when open == 1 and isdigit(byte) -> nil
+        <<_::binary-size(^found), ?$, _::binary>> when open == 1 -> found + 1
+        <<_::binary-size(^found), ?$, ?$, _::binary>> -> found + 2
         _ -> closing_dollar(input, content_start, found + 1, open)
       end
     end
@@ -87,7 +87,7 @@ defmodule MDExPure.Parser.Math do
 
       {found, 1} ->
         case input do
-          <<_::binary-size(found), ?\\, ^closing, _::binary>> -> found
+          <<_::binary-size(^found), ?\\, ^closing, _::binary>> -> found
           _ -> closing_latex(input, found + 2, closing)
         end
     end

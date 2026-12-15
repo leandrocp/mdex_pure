@@ -595,7 +595,7 @@ defmodule MDExPure.Parser.Inlines do
   defp handle_open_bracket(%{input: input, wikilinks: mode} = subject, pos, tokens) do
     wikilink =
       case input do
-        <<_::binary-size(pos), "[[", _::binary>> when mode != nil -> handle_wikilink(subject, pos, false)
+        <<_::binary-size(^pos), "[[", _::binary>> when mode != nil -> handle_wikilink(subject, pos, false)
         _ -> nil
       end
 
@@ -609,7 +609,7 @@ defmodule MDExPure.Parser.Inlines do
   defp handle_bang(%{input: input, wikilink_embeds: embeds} = subject, pos, tokens) do
     wikilink =
       case input do
-        <<_::binary-size(pos), "![[", _::binary>> when embeds -> handle_wikilink(subject, pos, true)
+        <<_::binary-size(^pos), "![[", _::binary>> when embeds -> handle_wikilink(subject, pos, true)
         _ -> nil
       end
 
@@ -623,8 +623,8 @@ defmodule MDExPure.Parser.Inlines do
   @spec handle_image_opener(t(), offset(), [token()]) :: step()
   defp handle_image_opener(%{input: input} = subject, pos, tokens) do
     case input do
-      <<_::binary-size(pos), "![^", _::binary>> -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
-      <<_::binary-size(pos), "![", _::binary>> -> push_bracket(subject, true, {:text, sourcepos(subject, pos, pos + 1), "!["}, pos + 2, tokens)
+      <<_::binary-size(^pos), "![^", _::binary>> -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
+      <<_::binary-size(^pos), "![", _::binary>> -> push_bracket(subject, true, {:text, sourcepos(subject, pos, pos + 1), "!["}, pos + 2, tokens)
       _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
     end
   end
@@ -661,7 +661,7 @@ defmodule MDExPure.Parser.Inlines do
 
   defp wikilink_label(%{input: input} = subject, text_start, offset, stop, origin, nodes) do
     case input do
-      <<_::binary-size(offset), ?\\, byte, _::binary>> when offset + 1 < stop and ispunct(byte) ->
+      <<_::binary-size(^offset), ?\\, byte, _::binary>> when offset + 1 < stop and ispunct(byte) ->
         nodes = wikilink_text(subject, text_start, offset, origin, nodes)
         span = wikilink_span(subject, origin, offset, offset + 2)
 
@@ -833,8 +833,8 @@ defmodule MDExPure.Parser.Inlines do
   @spec handle_latex_math(t(), offset()) :: math_scan()
   defp handle_latex_math(%{input: input} = subject, startpos) do
     case input do
-      <<_::binary-size(startpos), ?\\, ?(, _::binary>> -> latex_math(subject, startpos, ?), false, :unclosed_latex_inline)
-      <<_::binary-size(startpos), ?\\, ?[, _::binary>> -> latex_math(subject, startpos, ?], true, :unclosed_latex_display)
+      <<_::binary-size(^startpos), ?\\, ?(, _::binary>> -> latex_math(subject, startpos, ?), false, :unclosed_latex_inline)
+      <<_::binary-size(^startpos), ?\\, ?[, _::binary>> -> latex_math(subject, startpos, ?], true, :unclosed_latex_display)
       _ -> {subject, nil}
     end
   end
@@ -846,7 +846,7 @@ defmodule MDExPure.Parser.Inlines do
 
     {endpos, subject} =
       case input do
-        <<_::binary-size(leading_run_end), ^closing, _::binary>> when rem(leading_run_end - content_start, 2) == 1 ->
+        <<_::binary-size(^leading_run_end), ^closing, _::binary>> when rem(leading_run_end - content_start, 2) == 1 ->
           {leading_run_end - 1, subject}
 
         _ ->
@@ -875,7 +875,7 @@ defmodule MDExPure.Parser.Inlines do
     opendollars = content_start - startpos
 
     case input do
-      <<_::binary-size(content_start), ?`, _::binary>> when opendollars == 1 and subject.math_code ->
+      <<_::binary-size(^content_start), ?`, _::binary>> when opendollars == 1 and subject.math_code ->
         case handle_code_math(subject, startpos) do
           {subject, nil} -> {subject, startpos + 1, [{:text, sourcepos(subject, startpos, startpos), "$"} | tokens]}
           {subject, math, pos} -> {subject, pos, [{:node, math} | tokens]}
@@ -903,7 +903,7 @@ defmodule MDExPure.Parser.Inlines do
 
     {endpos, subject} = scan_to_closing_backtick(subject, content_start, openticks)
 
-    if endpos != nil and match?(<<_::binary-size(endpos), ?$, _::binary>>, input) do
+    if endpos != nil and match?(<<_::binary-size(^endpos), ?$, _::binary>>, input) do
       pos = endpos + 1
       literal = Strings.normalize_code(binary_part(input, content_start, endpos - openticks - content_start))
       math = %Math{dollar_math: false, display_math: false, literal: literal, sourcepos: sourcepos(subject, startpos, pos - 1)}
@@ -920,7 +920,7 @@ defmodule MDExPure.Parser.Inlines do
       # comrak wraps the character in an `Escaped` node, which `postprocess_text_nodes`
       # turns back into text unless `escaped_char_spans` is set. The text is at
       # the character, without the backslash.
-      <<_::binary-size(startpos), ?\\, byte, _::binary>> when ispunct(byte) ->
+      <<_::binary-size(^startpos), ?\\, byte, _::binary>> when ispunct(byte) ->
         text = sourcepos(subject, startpos + 1, startpos + 1)
 
         token =
@@ -937,7 +937,7 @@ defmodule MDExPure.Parser.Inlines do
 
         {subject, startpos + 2, [token | tokens]}
 
-      <<_::binary-size(startpos), ?\\, ?\n, _::binary>> ->
+      <<_::binary-size(^startpos), ?\\, ?\n, _::binary>> ->
         node = %LineBreak{sourcepos: sourcepos(subject, startpos, eol_end(subject, startpos + 1))}
         {next_line(subject, startpos + 2), skip_spaces(input, startpos + 2), [{:node, node} | tokens]}
 
@@ -1153,8 +1153,8 @@ defmodule MDExPure.Parser.Inlines do
   @spec handle_period(t(), offset(), [token()]) :: step()
   defp handle_period(%{input: input} = subject, pos, tokens) do
     case input do
-      <<_::binary-size(pos), "...", _::binary>> -> {subject, pos + 3, [{:text, sourcepos(subject, pos, pos + 2), "\u2026"} | tokens]}
-      <<_::binary-size(pos), "..", _::binary>> -> {subject, pos + 2, [{:text, sourcepos(subject, pos, pos + 1), ".."} | tokens]}
+      <<_::binary-size(^pos), "...", _::binary>> -> {subject, pos + 3, [{:text, sourcepos(subject, pos, pos + 2), "\u2026"} | tokens]}
+      <<_::binary-size(^pos), "..", _::binary>> -> {subject, pos + 2, [{:text, sourcepos(subject, pos, pos + 1), ".."} | tokens]}
       _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "."} | tokens]}
     end
   end
@@ -1162,7 +1162,7 @@ defmodule MDExPure.Parser.Inlines do
   @spec handle_guillemet_close(t(), offset(), [token()]) :: step()
   defp handle_guillemet_close(%{input: input} = subject, pos, tokens) do
     case input do
-      <<_::binary-size(pos), ">>", _::binary>> -> {subject, pos + 2, [{:text, sourcepos(subject, pos, pos + 1), "\u00BB"} | tokens]}
+      <<_::binary-size(^pos), ">>", _::binary>> -> {subject, pos + 2, [{:text, sourcepos(subject, pos, pos + 1), "\u00BB"} | tokens]}
       _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), ">"} | tokens]}
     end
   end
@@ -1731,7 +1731,7 @@ defmodule MDExPure.Parser.Inlines do
   @spec skip_spaces(binary(), offset()) :: offset()
   defp skip_spaces(input, pos) do
     case input do
-      <<_::binary-size(pos), byte, _::binary>> when byte == ?\s or byte == ?\t -> skip_spaces(input, pos + 1)
+      <<_::binary-size(^pos), byte, _::binary>> when byte == ?\s or byte == ?\t -> skip_spaces(input, pos + 1)
       _ -> pos
     end
   end
@@ -1739,7 +1739,7 @@ defmodule MDExPure.Parser.Inlines do
   # The offset after the run of `byte` that starts at `pos`.
   @spec take_while(binary(), offset(), byte()) :: offset()
   defp take_while(input, pos, byte) do
-    <<_::binary-size(pos), rest::binary>> = input
+    <<_::binary-size(^pos), rest::binary>> = input
     take_while_run(rest, pos, byte)
   end
 
@@ -1836,7 +1836,7 @@ defmodule MDExPure.Parser.Inlines do
   @spec char_at(binary(), offset()) :: char()
   defp char_at(input, pos) do
     case input do
-      <<_::binary-size(pos), char::utf8, _::binary>> -> read_char(char)
+      <<_::binary-size(^pos), char::utf8, _::binary>> -> read_char(char)
       # Not reached with valid UTF-8, which is all comrak can be given.
       _ -> 0xFFFD
     end
@@ -1914,7 +1914,7 @@ defmodule MDExPure.Parser.Inlines do
   # The raw label that starts with the "[" at `startpos`, trimmed, and the offset after its "]".
   @spec link_label(binary(), offset()) :: {label :: binary(), stop :: pos_integer()} | nil
   defp link_label(input, startpos) do
-    with <<_::binary-size(startpos), ?[, rest::binary>> <- input,
+    with <<_::binary-size(^startpos), ?[, rest::binary>> <- input,
          endpos when is_integer(endpos) <- link_label_end(rest, startpos + 1, 0) do
       {Strings.trim_slice(binary_part(input, startpos + 1, endpos - startpos - 1)), endpos + 1}
     else
@@ -1972,7 +1972,7 @@ defmodule MDExPure.Parser.Inlines do
   @spec parse_reference_inline(binary()) :: {consumed :: pos_integer(), definition() | nil} | nil
   def parse_reference_inline(content) do
     with {label, pos} when label != <<>> <- link_label(content, 0),
-         <<_::binary-size(pos), ?:, _::binary>> <- content,
+         <<_::binary-size(^pos), ?:, _::binary>> <- content,
          pos = spnl(content, pos + 1),
          {url, matchlen} <- manual_scan_link_url(binary_part(content, pos, byte_size(content) - pos)),
          beforetitle = pos + matchlen,
@@ -2016,8 +2016,8 @@ defmodule MDExPure.Parser.Inlines do
   @spec skip_line_end(binary(), offset()) :: offset() | nil
   defp skip_line_end(input, pos) do
     case input do
-      <<_::binary-size(pos), ?\n, _::binary>> -> pos + 1
-      <<_::binary-size(pos)>> -> pos
+      <<_::binary-size(^pos), ?\n, _::binary>> -> pos + 1
+      <<_::binary-size(^pos)>> -> pos
       _ -> nil
     end
   end

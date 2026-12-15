@@ -763,7 +763,7 @@ defmodule MDExPure.Parser.Blocks do
   @spec front_matter_delimiter_line?(line(), binary()) :: boolean()
   defp front_matter_delimiter_line?(line, delimiter) do
     case line do
-      <<^delimiter::binary-size(byte_size(delimiter)), rest::binary>> -> blank_rest?(rest)
+      <<^delimiter::binary-size(byte_size(^delimiter)), rest::binary>> -> blank_rest?(rest)
       _ -> false
     end
   end

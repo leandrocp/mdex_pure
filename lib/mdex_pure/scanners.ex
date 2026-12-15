@@ -229,7 +229,7 @@ defmodule MDExPure.Scanners do
   @spec footnote_definition(binary()) :: pos_integer() | nil
   def footnote_definition(<<"[^", rest::binary>>) do
     with {size, 1} when size > 0 <- :binary.match(rest, ["]", " ", "\t", "\r", "\n"]),
-         <<_name::binary-size(size), "]:", after_colon::binary>> <- rest do
+         <<_name::binary-size(^size), "]:", after_colon::binary>> <- rest do
       size + 4 + byte_size(after_colon) - byte_size(trim_leading_blanks(after_colon))
     else
       _ -> nil
@@ -251,7 +251,7 @@ defmodule MDExPure.Scanners do
   @spec tasklist(binary()) :: {size :: pos_integer(), symbol :: binary()} | nil
   def tasklist(<<?[, rest::binary>>) do
     with {size, 1} when size > 0 <- :binary.match(rest, ["]", "\r", "\n"]),
-         <<matched::binary-size(size), ?], after_bracket::binary>> <- rest do
+         <<matched::binary-size(^size), ?], after_bracket::binary>> <- rest do
       case after_bracket do
         <<byte, _::binary>> when byte == ?\s or byte == ?\t -> {size + 3, matched}
         <<>> -> {size + 2, matched}
@@ -547,7 +547,7 @@ defmodule MDExPure.Scanners do
   def table_cell(s, true) do
     case spoiler_cell(s, 0, true, false, 0) do
       0 -> if match?(<<?\\, _::binary>>, s), do: 1
-      matched -> if match?(<<_::binary-size(matched), ?\\, _::binary>>, s), do: matched + 1, else: matched
+      matched -> if match?(<<_::binary-size(^matched), ?\\, _::binary>>, s), do: matched + 1, else: matched
     end
   end
 

@@ -68,7 +68,7 @@ defmodule MDExPure.Entity do
 
   @spec unescape_html(binary(), non_neg_integer(), iolist()) :: nonempty_improper_list(iolist(), binary())
   defp unescape_html(src, pos, acc) do
-    <<before::binary-size(pos), rest::binary>> = src
+    <<before::binary-size(^pos), rest::binary>> = src
 
     {replacement, size} =
       case unescape(rest) do
@@ -76,7 +76,7 @@ defmodule MDExPure.Entity do
         found -> found
       end
 
-    <<_entity::binary-size(size), src::binary>> = rest
+    <<_entity::binary-size(^size), src::binary>> = rest
     acc = [acc, before, replacement]
 
     case :binary.match(src, "&") do

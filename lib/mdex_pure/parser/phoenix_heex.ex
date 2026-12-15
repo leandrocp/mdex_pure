@@ -76,8 +76,8 @@ defmodule MDExPure.Parser.PhoenixHeex do
 
   defp scan_end(s, i, closer) do
     case s do
-      <<_::binary-size(i), quote, _::binary>> when quote == ?" or quote == ?' -> scan_end(s, skip_quoted_string(s, i + 1, quote), closer)
-      <<_::binary-size(i), ^closer::binary-size(byte_size(closer)), _::binary>> -> true
+      <<_::binary-size(^i), quote, _::binary>> when quote == ?" or quote == ?' -> scan_end(s, skip_quoted_string(s, i + 1, quote), closer)
+      <<_::binary-size(^i), ^closer::binary-size(byte_size(^closer)), _::binary>> -> true
       _ -> scan_end(s, i + 1, closer)
     end
   end
@@ -142,9 +142,9 @@ defmodule MDExPure.Parser.PhoenixHeex do
 
   defp self_closing_tag_end(s, i) do
     case s do
-      <<_::binary-size(i), quote, _::binary>> when quote == ?" or quote == ?' -> self_closing_tag_end(s, skip_quoted_string(s, i + 1, quote))
-      <<_::binary-size(i), "/>", _::binary>> -> i + 2
-      <<_::binary-size(i), ?>, _::binary>> -> nil
+      <<_::binary-size(^i), quote, _::binary>> when quote == ?" or quote == ?' -> self_closing_tag_end(s, skip_quoted_string(s, i + 1, quote))
+      <<_::binary-size(^i), "/>", _::binary>> -> i + 2
+      <<_::binary-size(^i), ?>, _::binary>> -> nil
       _ -> self_closing_tag_end(s, i + 1)
     end
   end
@@ -152,13 +152,13 @@ defmodule MDExPure.Parser.PhoenixHeex do
   @spec inline_end(binary(), non_neg_integer(), marks() | nil) :: {pos_integer() | nil, marks() | nil}
   def inline_end(input, start, marks) do
     case input do
-      <<_::binary-size(start), ?{, _::binary>> ->
+      <<_::binary-size(^start), ?{, _::binary>> ->
         from(input, marks, start + 1, 0)
 
-      <<_::binary-size(start), "<%", kind, _, _::binary>> ->
+      <<_::binary-size(^start), "<%", kind, _, _::binary>> ->
         cond do
           kind == ?! and byte_size(input) - start >= 7 ->
-            if match?(<<_::binary-size(start), "<%!--", _::binary>>, input), do: from(input, marks, start + 5, 4), else: {nil, marks}
+            if match?(<<_::binary-size(^start), "<%!--", _::binary>>, input), do: from(input, marks, start + 5, 4), else: {nil, marks}
 
           kind == ?# ->
             from(input, marks, start + 3, 3)

@@ -80,25 +80,25 @@ defmodule MDExPure.CodeBraces do
   @spec tag_open(state(), lt :: pos(), text_start :: pos()) :: binary()
   defp tag_open(%{bin: bin, size: size} = st, lt, ls) do
     case bin do
-      <<_::binary-size(lt), ?<, c, _::binary>> when is_alpha(c) ->
+      <<_::binary-size(^lt), ?<, c, _::binary>> when is_alpha(c) ->
         tag(st, :start, lt, ls, lt + 1)
 
-      <<_::binary-size(lt), "</", c, _::binary>> when is_alpha(c) ->
+      <<_::binary-size(^lt), "</", c, _::binary>> when is_alpha(c) ->
         tag(st, :end, lt, ls, lt + 2)
 
-      <<_::binary-size(lt), "</">> ->
+      <<_::binary-size(^lt), "</">> ->
         finish(st, ls, size)
 
-      <<_::binary-size(lt), "</", _::binary>> ->
+      <<_::binary-size(^lt), "</", _::binary>> ->
         until_gt(st, lt, ls, lt + 2)
 
-      <<_::binary-size(lt), "<!-->", _::binary>> ->
+      <<_::binary-size(^lt), "<!-->", _::binary>> ->
         data(text(st, ls, lt), lt + 5, lt + 5)
 
-      <<_::binary-size(lt), "<!--->", _::binary>> ->
+      <<_::binary-size(^lt), "<!--->", _::binary>> ->
         data(text(st, ls, lt), lt + 6, lt + 6)
 
-      <<_::binary-size(lt), "<!--", _::binary>> ->
+      <<_::binary-size(^lt), "<!--", _::binary>> ->
         st = text(st, ls, lt)
 
         case :binary.match(bin, ["-->", "--!>"], scope: {lt + 4, size - lt - 4}) do
@@ -106,7 +106,7 @@ defmodule MDExPure.CodeBraces do
           {at, length} -> data(st, at + length, at + length)
         end
 
-      <<_::binary-size(lt), "<![CDATA[", _::binary>> when hd(st.ns) != :html ->
+      <<_::binary-size(^lt), "<![CDATA[", _::binary>> when hd(st.ns) != :html ->
         st = text(st, ls, lt)
 
         case :binary.match(bin, "]]>", scope: {lt + 9, size - lt - 9}) do
@@ -114,10 +114,10 @@ defmodule MDExPure.CodeBraces do
           {at, 3} -> data(text(st, lt + 9, at), at + 3, at + 3)
         end
 
-      <<_::binary-size(lt), "<!", _::binary>> ->
+      <<_::binary-size(^lt), "<!", _::binary>> ->
         until_gt(st, lt, ls, lt + 2)
 
-      <<_::binary-size(lt), "<?", _::binary>> ->
+      <<_::binary-size(^lt), "<?", _::binary>> ->
         until_gt(st, lt, ls, lt + 2)
 
       _ ->
@@ -402,7 +402,7 @@ defmodule MDExPure.CodeBraces do
   @spec end_tag?(bin :: binary(), pos(), tag_name()) :: boolean()
   defp end_tag?(bin, pos, name) do
     case bin do
-      <<_::binary-size(pos), candidate::binary-size(byte_size(name)), c, _::binary>> when ends_name(c) -> String.downcase(candidate, :ascii) == name
+      <<_::binary-size(^pos), candidate::binary-size(byte_size(^name)), c, _::binary>> when ends_name(c) -> String.downcase(candidate, :ascii) == name
       _ -> false
     end
   end
@@ -410,7 +410,7 @@ defmodule MDExPure.CodeBraces do
   @spec script?(bin :: binary(), pos()) :: boolean()
   defp script?(bin, pos) do
     case bin do
-      <<_::binary-size(pos), candidate::binary-size(6), _::binary>> -> String.downcase(candidate, :ascii) == "script"
+      <<_::binary-size(^pos), candidate::binary-size(6), _::binary>> -> String.downcase(candidate, :ascii) == "script"
       _ -> false
     end
   end
@@ -423,10 +423,10 @@ defmodule MDExPure.CodeBraces do
 
       {lt, 1} ->
         case bin do
-          <<_::binary-size(lt), "</", _::binary>> ->
+          <<_::binary-size(^lt), "</", _::binary>> ->
             if end_tag?(bin, lt + 2, name), do: tag(st, :end, lt, ls, lt + 2, action), else: script(st, lt + 2, ls, end_tag)
 
-          <<_::binary-size(lt), "<!--", rest::binary>> ->
+          <<_::binary-size(^lt), "<!--", rest::binary>> ->
             escaped_dashes(rest, st, lt + 4, ls, end_tag)
 
           _ ->

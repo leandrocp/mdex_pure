@@ -41,7 +41,7 @@ defmodule MDExPure.Parser.Autolink do
   def url_match(_input, pos, _relaxed, {dead_zone_end, _, _} = state) when pos < dead_zone_end, do: {nil, state}
 
   def url_match(input, pos, relaxed, state) do
-    with <<_::binary-size(pos), "://", _, _::binary>> <- input,
+    with <<_::binary-size(^pos), "://", _, _::binary>> <- input,
          rewind = alpha_before(input, pos, 0),
          true <- relaxed or (scheme?(binary_part(input, pos - rewind, rewind)) and hostchar_at?(input, pos + 3)),
          true <- domain_delim_ok(input, pos + 3, true, relaxed),
@@ -61,7 +61,7 @@ defmodule MDExPure.Parser.Autolink do
 
   def www_match(input, pos, relaxed, state) do
     with true <- pos == 0 or www_before?(:binary.at(input, pos - 1)),
-         <<_::binary-size(pos), "www.", _::binary>> <- input,
+         <<_::binary-size(^pos), "www.", _::binary>> <- input,
          true <- domain_delim_ok(input, pos + 4, relaxed, relaxed),
          {extent, state} when extent != nil <- autolink_extent(input, pos, 4, relaxed, state) do
       {{0, autolink_delim(input, pos, extent - pos, relaxed)}, state}
@@ -87,7 +87,7 @@ defmodule MDExPure.Parser.Autolink do
   @spec hostchar_at?(binary(), offset()) :: boolean()
   defp hostchar_at?(input, pos) do
     case input do
-      <<_::binary-size(pos), char::utf8, _::binary>> -> valid_hostchar?(char)
+      <<_::binary-size(^pos), char::utf8, _::binary>> -> valid_hostchar?(char)
       _ -> false
     end
   end
@@ -98,7 +98,7 @@ defmodule MDExPure.Parser.Autolink do
 
   @spec host_size(binary(), offset()) :: non_neg_integer()
   defp host_size(input, start) do
-    <<_::binary-size(start), data::binary>> = input
+    <<_::binary-size(^start), data::binary>> = input
     byte_size(data) - byte_size(after_host(data))
   end
 
@@ -152,24 +152,24 @@ defmodule MDExPure.Parser.Autolink do
   @spec delim_reaches?(binary(), offset(), boolean()) :: boolean()
   defp delim_reaches?(input, pos, relaxed) do
     case input do
-      <<_::binary-size(pos), byte, _::binary>> when byte == ?< or isspace(byte) ->
+      <<_::binary-size(^pos), byte, _::binary>> when byte == ?< or isspace(byte) ->
         true
 
-      <<_::binary-size(pos), byte, _::binary>> when link_end_assortment(byte) or byte == ?; or byte == ?) ->
+      <<_::binary-size(^pos), byte, _::binary>> when link_end_assortment(byte) or byte == ?; or byte == ?) ->
         delim_reaches?(input, pos + 1, relaxed)
 
-      <<_::binary-size(pos), byte, _::binary>> when relaxed and (byte == ?] or byte == ?}) ->
+      <<_::binary-size(^pos), byte, _::binary>> when relaxed and (byte == ?] or byte == ?}) ->
         delim_reaches?(input, pos + 1, relaxed)
 
-      <<_::binary-size(pos), ?&, rest::binary>> ->
+      <<_::binary-size(^pos), ?&, rest::binary>> ->
         name = alpha_run(rest, 0)
 
         case rest do
-          <<_::binary-size(name), ?;, _::binary>> when name > 0 -> delim_reaches?(input, pos + name + 2, relaxed)
+          <<_::binary-size(^name), ?;, _::binary>> when name > 0 -> delim_reaches?(input, pos + name + 2, relaxed)
           _ -> false
         end
 
-      <<_::binary-size(pos), _, _::binary>> ->
+      <<_::binary-size(^pos), _, _::binary>> ->
         false
 
       _ ->
@@ -186,7 +186,7 @@ defmodule MDExPure.Parser.Autolink do
     do: {extent_end, state}
 
   defp autolink_extent(input, pos, skip, relaxed, {dead_zone_end, extent_start, extent_end}) do
-    <<_::binary-size(pos + skip), rest::binary>> = input
+    <<_::binary-size(^pos + ^skip), rest::binary>> = input
 
     case extent_end(rest, pos + skip, relaxed and :binary.at(input, pos + skip - 1)) do
       {:dead_zone, stop} -> {nil, {stop, extent_start, extent_end}}

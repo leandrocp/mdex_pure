@@ -93,7 +93,7 @@ defmodule MDExPure.Parser.GridTable.Layout do
 
   defp filled?(text, pos, stop, fill) do
     case text do
-      <<_::binary-size(pos), ^fill, _::binary>> -> filled?(text, pos + 1, stop, fill)
+      <<_::binary-size(^pos), ^fill, _::binary>> -> filled?(text, pos + 1, stop, fill)
       _ -> false
     end
   end

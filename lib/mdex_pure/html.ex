@@ -639,7 +639,7 @@ defmodule MDExPure.Html do
       size = byte_size(tag)
 
       case name do
-        <<start::binary-size(size), next, rest::binary>> ->
+        <<start::binary-size(^size), next, rest::binary>> ->
           String.downcase(start, :ascii) == tag and (next in ~c" \t\n\r>" or (next == ?/ and match?(<<?>, _::binary>>, rest)))
 
         _ ->

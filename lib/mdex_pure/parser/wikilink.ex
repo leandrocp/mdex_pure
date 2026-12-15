@@ -26,7 +26,7 @@ defmodule MDExPure.Parser.Wikilink do
   @spec url_link_label(binary(), offset(), mode()) :: {url :: range(), label :: range(), stop :: offset()} | nil
   def url_link_label(input, pos, mode) do
     case input do
-      <<_::binary-size(pos), ?[, _::binary>> -> left(input, pos, component(input, pos), mode)
+      <<_::binary-size(^pos), ?[, _::binary>> -> left(input, pos, component(input, pos), mode)
       _ -> nil
     end
   end
@@ -38,8 +38,8 @@ defmodule MDExPure.Parser.Wikilink do
     left = trimmed_range(input, pos + 1, left_end)
 
     case input do
-      <<_::binary-size(left_end), "]]", _::binary>> -> {left, left, left_end + 2}
-      <<_::binary-size(left_end), ?|, _::binary>> -> right(input, left, component(input, left_end), left_end, mode)
+      <<_::binary-size(^left_end), "]]", _::binary>> -> {left, left, left_end + 2}
+      <<_::binary-size(^left_end), ?|, _::binary>> -> right(input, left, component(input, left_end), left_end, mode)
       _ -> nil
     end
   end
@@ -51,8 +51,8 @@ defmodule MDExPure.Parser.Wikilink do
     right = trimmed_range(input, right_start + 1, right_end)
 
     case input do
-      <<_::binary-size(right_end), "]]", _::binary>> when mode == :title_first -> {right, left, right_end + 2}
-      <<_::binary-size(right_end), "]]", _::binary>> -> {left, right, right_end + 2}
+      <<_::binary-size(^right_end), "]]", _::binary>> when mode == :title_first -> {right, left, right_end + 2}
+      <<_::binary-size(^right_end), "]]", _::binary>> -> {left, right, right_end + 2}
       _ -> nil
     end
   end
@@ -66,7 +66,7 @@ defmodule MDExPure.Parser.Wikilink do
   @spec component(binary(), offset()) :: offset() | nil
   def component(input, pos) do
     case input do
-      <<_::binary-size(pos), byte, rest::binary>> when byte == ?[ or byte == ?| -> component_end(rest, pos + 1, 0)
+      <<_::binary-size(^pos), byte, rest::binary>> when byte == ?[ or byte == ?| -> component_end(rest, pos + 1, 0)
       _ -> nil
     end
   end

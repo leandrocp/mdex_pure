@@ -124,7 +124,7 @@ defmodule MDExPure.Parser.Attributes do
   @spec scan_from(binary(), non_neg_integer()) :: scanned()
   defp scan_from(input, offset) do
     case input do
-      <<_::binary-size(offset), ?{, rest::binary>> -> scan(rest, offset + 1, :betwixt, %Attributes{}, {[], []})
+      <<_::binary-size(^offset), ?{, rest::binary>> -> scan(rest, offset + 1, :betwixt, %Attributes{}, {[], []})
       _ -> {:error, []}
     end
   end

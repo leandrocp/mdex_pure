@@ -317,6 +317,7 @@ defmodule MDExPure.DifferentialTest do
     {"$a\\\\\\$b$ c$ $$d\\$$ $$e\\$$$ \\$f$ $g\\$\n", extension: [math_dollars: true], render: [sourcepos: true]},
     {"$`a`$ $``b`c``$ $` d `$ $`e\nf`$ g $`h` $ $`i $`j`$`k`$ $$`l`$$ $`m``$\n", extension: [math_code: true], render: [sourcepos: true]},
     {"$`a`${.c} `b`{.d} $`e`$ $f$ $$g$$\n", extension: [math_code: true, inline_code_attributes: true], render: [attributes: true, unsafe: true]},
+    {"~~~math\va\n~~~\n\n```math\fb\n```\n\n```math c\n```\n\n```math\td\n```\n\n```math\re\n```\n", extension: [math_code: true]},
     {"\\(a\\) \\[b\\] \\(\\) \\[\\] \\(c\nd\\) e \\(f\\\\)g\\) \\(\\\\\\) \\(\\\\\\\\\\) \\(h\\]\\) \\[i\\)\\]\n",
      extension: [math_latex: true], render: [sourcepos: true]},
     {"\\(a \\[b \\(c\n\n\\(d\\) \\[e\\] \\(f \\(g\\) \\[h\n", extension: [math_latex: true], render: [sourcepos: true]},

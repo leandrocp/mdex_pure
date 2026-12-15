@@ -189,7 +189,7 @@ defmodule MDExPure.Xml do
   defp attributes(_node, _inherited, _context), do: {[], nil}
 
   @spec math_info?(binary()) :: boolean()
-  defp math_info?(info), do: info |> :binary.split([" ", "\t", "\n", "\v", "\f", "\r"]) |> hd() == "math"
+  defp math_info?(info), do: info |> :binary.split([" ", "\t", "\n", "\r"]) |> hd() == "math"
 
   @spec name(MDExPure.ast_node()) :: binary()
   defp name(%MDExPure.Document{}), do: "document"

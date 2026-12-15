@@ -194,6 +194,16 @@ defmodule MDExPure.Options do
   defp pairs(value), do: value
 
   @spec put(term(), term(), t()) :: {:ok, t()} | :error
+  defp put(group, map, acc) when group in @groups and is_map(map) do
+    defaults = group_defaults(group)
+
+    cond do
+      not :maps.fold(fn key, value, valid -> valid and valid?(group, key, value) end, true, map) -> :error
+      map_size(map) == map_size(defaults) -> {:ok, %{acc | group => map}}
+      true -> {:ok, %{acc | group => Map.merge(defaults, map)}}
+    end
+  end
+
   defp put(group, value, acc) when group in @groups do
     case put_group(group, pairs(value), group_defaults(group)) do
       {:ok, map} -> {:ok, %{acc | group => map}}

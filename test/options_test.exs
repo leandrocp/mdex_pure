@@ -110,7 +110,8 @@ defmodule MDExPure.OptionsTest do
 
       pairs = list_of(frequency([{20, one_of(pairs)}, {1, tuple({constant(:nope), boolean()})}]), max_length: 8)
       junk = if shapes?, do: member_of([nil, "x", 1]), else: member_of(["x", 1])
-      {constant(group), frequency([{20, shape.(pairs)}, {1, junk}])}
+      full = if shapes?, do: [{4, map(pairs, &Map.merge(Map.fetch!(Options.validate!([]), group), Map.new(&1)))}], else: []
+      {constant(group), frequency([{20, shape.(pairs)}, {1, junk} | full])}
     end
 
     sanitize = [nil, false, :default, :clean, :x, {:custom, %{}}, {:custom, %{a: 1}}, {:custom, %{"a" => 1}}, [a: 1], "x"]

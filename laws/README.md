@@ -12,7 +12,7 @@ The first run builds Lynx's Lean library in about three minutes. The Laws workfl
 
 ## Proven so far
 
-- `MDExPure.Parser.Cjk.cjk?/1` and `MDExPure.Unicode.punctuation?/1` return `true` or `false` for every integer.
+- `MDExPure.Parser.Cjk.cjk?/1` and `MDExPure.Unicode.punctuation?/1` return `true` or `false` for every integer, and `cjk?/1` returns `false` for every integer below 0x1100.
 - `MDExPure.Strings.trim_slice/1` and `MDExPure.Strings.unescape/1` return, for every binary, a binary that is not longer than the input.
 - `MDExPure.Html.escape/1` returns, for every binary, iodata without a `<`, `>`, `"` or NUL byte.
 - `MDExPure.Strings.normalize_code/1` and `MDExPure.Strings.unquote_title/1`, the step of `clean_title/1` that removes the quotes or parentheses around a link title, return, for every binary, a binary of the same size or two bytes shorter.

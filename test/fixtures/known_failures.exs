@@ -9,8 +9,6 @@
     "docs/extensions/footnotes.md" => [29],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/ofm-callouts.md" => [30],
-    "docs/extensions/ofm-comments.md" => [1..4, 6..10, 12..13, 16..20],
     "docs/extensions/superscript-subscript.md" => [25, 29]
   },
   ast: %{
@@ -19,8 +17,6 @@
     "docs/extensions/footnotes.md" => [29],
     "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/ofm-callouts.md" => [30],
-    "docs/extensions/ofm-comments.md" => [1..4, 6..10, 12..13, 16..20],
     "docs/extensions/superscript-subscript.md" => [25, 29]
   }
 }

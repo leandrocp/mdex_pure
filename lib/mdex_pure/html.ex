@@ -90,7 +90,13 @@ defmodule MDExPure.Html do
            optional(:footnote_definition) => MDExPure.FootnoteDefinition.t()
          }
 
-  @typep env :: %{tight: boolean(), parent: module() | nil, previous: module() | nil, next: module() | nil}
+  @typep env :: %{
+           tight: boolean(),
+           parent: module() | nil,
+           previous: module() | nil,
+           next: module() | nil,
+           following: [MDExPure.ast_node()]
+         }
   @typep column_alignments :: tuple()
   @typep attribute :: {name :: binary(), value :: binary()}
   @typep written_id :: binary() | {:heading, id :: binary()}
@@ -158,8 +164,8 @@ defmodule MDExPure.Html do
         [] -> nil
       end
 
-    out = format_node(node, out, context, %{tight: tight, parent: parent, previous: previous, next: next})
-    render_nodes(rest, out, context, tight, parent, module)
+    out = format_node(node, out, context, %{tight: tight, parent: parent, previous: previous, next: next, following: rest})
+    render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: module))
   end
 
   defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
@@ -413,7 +419,7 @@ defmodule MDExPure.Html do
   end
 
   defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, context, env) do
-    out |> cr_beside(env.previous, context, env) |> raw_html(literal, context) |> cr_beside(env.next, context, env)
+    out |> cr_beside(env.previous, context, env) |> raw_html(literal, context) |> cr_beside(next_block(env.following), context, env)
   end
 
   defp format_node(%MDExPure.ThematicBreak{} = node, out, context, _env) do
@@ -447,6 +453,7 @@ defmodule MDExPure.Html do
   # HTML renders nothing for a link reference definition.
   defp format_node(%MDExPure.LinkReferenceDefinition{}, out, _context, _env), do: out
   defp format_node(%MDExPure.FrontMatter{}, out, _context, _env), do: out
+  defp format_node(%module{}, out, _context, _env) when module in [MDExPure.CommentInline, MDExPure.MultilineComment], do: out
 
   defp format_node(%MDExPure.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
   defp format_node(%MDExPure.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
@@ -469,7 +476,7 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.Raw{literal: literal}, out, _context, _env), do: write(out, literal)
 
   defp format_node(%MDExPure.HeexBlock{literal: literal}, out, context, env) do
-    out |> cr_beside(env.previous, context, env) |> write(literal) |> cr_beside(env.next, context, env)
+    out |> cr_beside(env.previous, context, env) |> write(literal) |> cr_beside(next_block(env.following), context, env)
   end
 
   defp format_node(%MDExPure.SoftBreak{} = node, out, %{hardbreaks: true} = context, _env) do
@@ -925,6 +932,11 @@ defmodule MDExPure.Html do
   @spec cr_beside(out(), sibling :: module() | nil, context(), env()) :: out()
   defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
+
+  @spec next_block([MDExPure.ast_node()]) :: module() | nil
+  defp next_block([%MDExPure.MultilineComment{} | rest]), do: next_block(rest)
+  defp next_block([%module{} | _rest]), do: module
+  defp next_block([]), do: nil
 
   @spec write(out(), iodata()) :: out()
   defp write({html, lf, footnotes}, iodata) do

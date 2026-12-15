@@ -525,6 +525,65 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @callout_documents, options <- @callout_options, do: {markdown, options})
 
+  @comment_options [
+    [extension: [ofm_comments: true], render: [sourcepos: true]],
+    [
+      extension: [ofm_comments: true, ofm_callouts: true, multiline_block_quotes: true, footnotes: true, table: true, grid_table: true],
+      parse: [leave_link_reference_definitions: true, sourcepos_chars: true],
+      render: [sourcepos: true, unsafe: true]
+    ],
+    [extension: [ofm_comments: true, footnotes: true, description_lists: true, subtext: true], render: [compact_html: true]],
+    [extension: [ofm_comments: true, phoenix_heex: true], render: [compact_html: true, unsafe: true]],
+    [extension: [table: true], render: [sourcepos: true]]
+  ]
+
+  @comment_documents [
+    "x %%aa%% tail\n\n%%%%tail\n\n%%aa%%# heading\n\n%%a%b%%tail\n\nx %%aa\nbb%% tail\n\n%%a%b\ncc%%tail\n",
+    "% %% %%% a%% a%%% %%%%% b %%%%%% c %%%%%%% d\n",
+    "100% %%inline%% \\%\\%text\\%\\% \\%%%hidden%% %\\%a%%\n",
+    "*%%a*%%* `%%a`%% %%`a%%` [%%a](b%%) [a %%c%% b](u) ![a %%c%% b](u) <a %%> %% %%<b>%% %%&amp;%%\n",
+    "# h %%c%% t\n\n## %%c%% ##\n\nh %%c%%\n===\n\nx %%c%%  \ny %%d%%\\\nz\n",
+    "| a %%h%% | b |\n|---|---|\n| %%c%% | d |\n| %%e | f%% |\n",
+    "%%é日%% x é%%日%%\n\n日%%本\n語%%\n",
+    "x %%a%%\r\ny %%b\r\nz%% w\r\n",
+    "`%%inline%%`\n\n```\n%%\n# text\n%%\n```\n\n    %%\n    a%%\n",
+    "%%\n# aa\n\n- bb\n%%tail",
+    "%%aa\nbb%%_tail_\nnext",
+    "before\n%%\naa%%# heading",
+    "%%\naa\n\nbb",
+    "   %%\r\naa%%bb",
+    "%%",
+    "%%\n\n",
+    "%%\nabc\n\n",
+    "* %%\n\n=\n",
+    "%%  x\ny %%z\n\n%%x",
+    "%%\n%%\n%%\n%%\n",
+    "> %%\n> aa%%bb\n\n> %%\naa%%bb\n",
+    ">\t%%\n>\tx%%y\n\n%%\n\ta%%\tb\n",
+    "- before\n  %%\n  hidden%%\n  after\n- %%\n  hidden%%\n- next",
+    "- %%\n  a\n\n  b%%after\n- next",
+    "- before\n  %%\n  hidden%%after\n- next",
+    "- a\n  %%\n  x%%\n  %%\n  y%%\n  b\n- %%\n  x%%\n  c\n",
+    "- %%\n\n  a%%\n- c\n\n1. %%\na%%\n2. b\n",
+    "- <div>\n  %%\n  x%%\n  %%\n  y%%\n  para\n- para\n  %%\n  x%%\n  <div>\n  %%\n  z%%\n  para\n",
+    "%%\na%%%%\nb%%c %%\nd\n%%e",
+    "%%\na%%> q\n> r\n\n%%\na%%- x\n- y\n\n%%\na%%```\ncode\n```\n\n%%\na%%    code\n",
+    "%%\na%%b\n===\n\n%%\na%%[r]: /u\n\n[r]\n\n%%\na%%<div>\nb\n",
+    "p\n%%\nq%%r\ns\n\n# h\n%%\n",
+    "[^f]: %%\n    a%%b\n\nx[^f] y[^g]\n\n[^g]: a\n    %%\n    x%%\n",
+    ">>>\n%%\na%%\n>>>\nb\n\n> [!note] %%\n> a%%b\n\n> [!note] T\n> %%\n> a%%b\n",
+    "term\n: %%\n  a%%b\n\n-# s %%c%%\n%%\na%%-# t\n",
+    "+-----+\n| %%  |\n| a%%b|\n+-----+\n| c   |\n+-----+\n\n| a |\n|---|\n%%\nx%%| b |\n",
+    "%%\n\n\n\na%%\n\n\nb\n\n%%\na\\%%b\n\n%%\na%%%\nc%%\n",
+    "%%\né日%%é日 *x*\n",
+    "- <.a>x</.a>\n  %%\n  c%%\n  %%\n  d%%\n  para\n  %%\n  e%%\n  <.b />\n- b\n",
+    "%%\na%%#\n\n%%\na%%# \n\n%%\na%%- \n\n%%\na%%```\n",
+    "%%\na%%\t#",
+    "%%\na%%\t- b\n\n%%\na%%#\tb\n"
+  ]
+
+  @documents @documents ++ for(markdown <- @comment_documents, options <- @comment_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
@@ -973,6 +1032,50 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true]], [render: [compact_html: true, escape: true]]] do
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_html/2 writes no comment and looks past a block comment for a paragraph without tags" do
+    nodes = fn namespace ->
+      text = &struct!(Module.concat(namespace, Text), literal: &1)
+      paragraph = &struct!(Module.concat(namespace, Paragraph), nodes: [text.(&1)])
+      html = &struct!(Module.concat(namespace, HtmlBlock), block_type: 6, literal: &1)
+      heex = &struct!(Module.concat(namespace, HeexBlock), node: "tag", literal: &1)
+      comment = &struct!(Module.concat(namespace, MultilineComment), literal: &1, closed: true)
+      inline_comment = &struct!(Module.concat(namespace, CommentInline), literal: &1)
+      item = &struct!(Module.concat(namespace, ListItem), nodes: &1)
+      list = &struct!(Module.concat(namespace, List), tight: &1, nodes: &2)
+
+      [
+        struct!(Module.concat(namespace, Heading), level: 1, nodes: [text.("a"), inline_comment.("<b>"), text.("c")]),
+        struct!(Module.concat(namespace, Paragraph),
+          nodes: [
+            inline_comment.("x"),
+            struct!(Module.concat(namespace, Image), url: "/s", title: "", nodes: [text.("d"), inline_comment.("e"), text.("f")]),
+            struct!(Module.concat(namespace, Emph), nodes: [inline_comment.("g")])
+          ]
+        ),
+        comment.("<i>"),
+        list.(true, [
+          item.([paragraph.("a"), comment.("x"), paragraph.("b")]),
+          item.([paragraph.("a"), comment.("x"), comment.("y"), paragraph.("b"), comment.("z")]),
+          item.([comment.("x"), paragraph.("b")]),
+          item.([html.("<div>"), comment.("x"), paragraph.("b"), comment.("y"), comment.("z"), html.("<p>"), comment.("w")]),
+          item.([html.("<div>"), comment.("x")]),
+          item.([comment.("x"), html.("<div>"), comment.("y"), html.("<p>")]),
+          item.([heex.("<.a />"), comment.("x"), comment.("y"), paragraph.("b"), comment.("z"), heex.("<.b />"), comment.("w")]),
+          item.([comment.("x")])
+        ]),
+        list.(false, [item.([paragraph.("a"), comment.("x"), paragraph.("b")]), item.([html.("<div>"), comment.("x"), paragraph.("b")])]),
+        struct!(Module.concat(namespace, FootnoteDefinition), name: "f", total_references: 1, nodes: [paragraph.("n"), comment.("x")]),
+        struct!(Module.concat(namespace, FootnoteDefinition), name: "g", total_references: 1, nodes: [comment.("x"), paragraph.("n")])
+      ]
+    end
+
+    for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true, unsafe: true]]] do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}

@@ -136,6 +136,18 @@ defmodule MDExPure.ScalingTest do
     :callout_unclosed_markers,
     :callout_footnote_titles,
     :callout_reference_titles,
+    :comment_inline,
+    :comment_inline_unclosed_lines,
+    :comment_inline_long,
+    :comment_percent_run,
+    :comment_single_percents,
+    :comment_blocks,
+    :comment_block_long,
+    :comment_block_unclosed,
+    :comment_block_reopened,
+    :comment_block_closer_line,
+    :comment_block_in_quotes,
+    :comment_blocks_in_item,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -268,6 +280,9 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @wikilink_inputs,
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
 
+  @comment_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "comment"))
+  defp options(input) when input in @comment_inputs, do: [extension: [ofm_comments: true], render: [sourcepos: true, unsafe: true]]
+
   @callout_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "callout"))
   defp options(input) when input in @callout_inputs,
     do: [extension: [ofm_callouts: true, footnotes: true], render: [sourcepos: true]]
@@ -389,6 +404,18 @@ defmodule MDExPure.ScalingTest do
   defp input(:callout_title_separator_run, n), do: "> [!a]" <> String.duplicate(" ", n) <> "T\n"
   defp input(:callout_unclosed_markers, n), do: String.duplicate("> [!note\n\n", n)
   defp input(:callout_footnote_titles, n), do: String.duplicate("> [!note] [^a]: b\n\n", n) <> "c[^a]\n"
+  defp input(:comment_inline, n), do: String.duplicate("a %%b%% ", n)
+  defp input(:comment_inline_unclosed_lines, n), do: String.duplicate("a %%b\n", n)
+  defp input(:comment_inline_long, n), do: "a %%" <> String.duplicate("b", n) <> "%% c %%" <> String.duplicate("d", n)
+  defp input(:comment_percent_run, n), do: "a " <> String.duplicate("%", n)
+  defp input(:comment_single_percents, n), do: String.duplicate("% ", n) <> "%%"
+  defp input(:comment_blocks, n), do: String.duplicate("%%\na\n%%\n\n", n)
+  defp input(:comment_block_long, n), do: "%%\n" <> String.duplicate("a % b\n\n", n) <> "%%tail\n"
+  defp input(:comment_block_unclosed, n), do: "%%\n" <> String.duplicate("# a\n- b\n", n)
+  defp input(:comment_block_reopened, n), do: "%%\n" <> String.duplicate("a%%%%\n", n)
+  defp input(:comment_block_closer_line, n), do: "%%\na" <> String.duplicate("%% ", n) <> "\n"
+  defp input(:comment_block_in_quotes, n), do: String.duplicate("> ", min(n, 90)) <> "%%\n" <> String.duplicate("a\n", n)
+  defp input(:comment_blocks_in_item, n), do: "- a\n" <> String.duplicate("  %%\n  b%%\n", n) <> "  <div>\n"
   defp input(:callout_reference_titles, n), do: Enum.map_join(1..n, "\n", &"> [!note] [a#{&1}]: /u\n") <> "\n[a1]\n"
   defp input(:wikilinks, n), do: String.duplicate("[[a|b]] ", n) <> "\n"
   defp input(:wikilink_embeds, n), do: String.duplicate("![[a|b]] ", n) <> "\n"

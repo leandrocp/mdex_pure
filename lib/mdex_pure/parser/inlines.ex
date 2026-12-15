@@ -31,6 +31,7 @@ defmodule MDExPure.Parser.Inlines do
 
   alias MDExPure.{
     Code,
+    CommentInline,
     Emph,
     Entity,
     Escaped,
@@ -56,7 +57,7 @@ defmodule MDExPure.Parser.Inlines do
   }
 
   alias MDExPure.{Math, ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Attributes, Autolink, Cjk, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
+  alias MDExPure.Parser.{Attributes, Autolink, Cjk, Comments, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
 
   @maxbackticks 80
@@ -95,6 +96,7 @@ defmodule MDExPure.Parser.Inlines do
     cjk_friendly_emphasis: false,
     math_dollars: false,
     math_code: false,
+    ofm_comments: false,
     math_latex: false,
     wikilinks: nil,
     wikilink_embeds: false,
@@ -173,6 +175,7 @@ defmodule MDExPure.Parser.Inlines do
             optional(:cjk_friendly_emphasis) => boolean(),
             optional(:math_dollars) => boolean(),
             optional(:math_code) => boolean(),
+            optional(:ofm_comments) => boolean(),
             optional(:math_latex) => boolean(),
             optional(:wikilinks_title_before_pipe) => boolean(),
             optional(:wikilinks_title_after_pipe) => boolean(),
@@ -219,6 +222,7 @@ defmodule MDExPure.Parser.Inlines do
           required(:cjk_friendly_emphasis) => boolean(),
           required(:math_dollars) => boolean(),
           required(:math_code) => boolean(),
+          required(:ofm_comments) => boolean(),
           required(:math_latex) => boolean(),
           required(:wikilinks) => Wikilink.mode() | nil,
           required(:wikilink_embeds) => boolean(),
@@ -306,6 +310,7 @@ defmodule MDExPure.Parser.Inlines do
            cjk_friendly_emphasis: boolean(),
            math_dollars: boolean(),
            math_code: boolean(),
+           ofm_comments: boolean(),
            math_latex: boolean(),
            wikilinks: Wikilink.mode() | nil,
            wikilink_embeds: boolean(),
@@ -433,6 +438,7 @@ defmodule MDExPure.Parser.Inlines do
     spoiler = Map.get(extension, :spoiler, false)
     math_dollars = Map.get(extension, :math_dollars, false)
     math_code = Map.get(extension, :math_code, false)
+    ofm_comments = Map.get(extension, :ofm_comments, false)
 
     wikilinks =
       case {Map.get(extension, :wikilinks_title_before_pipe, false), Map.get(extension, :wikilinks_title_after_pipe, false)} do
@@ -454,7 +460,8 @@ defmodule MDExPure.Parser.Inlines do
         if(spoiler, do: ~c"|", else: []) ++
         if(shortcodes, do: ~c":", else: []) ++
         if(phoenix_heex, do: ~c"{", else: []) ++
-        if(math_dollars or math_code, do: ~c"$", else: [])
+        if(math_dollars or math_code, do: ~c"$", else: []) ++
+        if(ofm_comments, do: ~c"%", else: [])
 
     %{
       special: :binary.compile_pattern(for(byte <- special, do: <<byte>>) ++ if(autolink, do: ["www.", "://"], else: [])),
@@ -473,6 +480,7 @@ defmodule MDExPure.Parser.Inlines do
       cjk_friendly_emphasis: Map.get(extension, :cjk_friendly_emphasis, false),
       math_dollars: math_dollars,
       math_code: math_code,
+      ofm_comments: ofm_comments,
       math_latex: Map.get(extension, :math_latex, false),
       wikilinks: wikilinks,
       wikilink_embeds: wikilinks != nil and not Map.get(extension, :wikilinks_ignore_embeds, false),
@@ -521,6 +529,7 @@ defmodule MDExPure.Parser.Inlines do
       cjk_friendly_emphasis: options.cjk_friendly_emphasis,
       math_dollars: options.math_dollars,
       math_code: options.math_code,
+      ofm_comments: options.ofm_comments,
       math_latex: options.math_latex,
       wikilinks: options.wikilinks,
       wikilink_embeds: options.wikilink_embeds,
@@ -576,6 +585,7 @@ defmodule MDExPure.Parser.Inlines do
         ?| when subject.spoiler -> handle_delim(subject, pos, tokens, ?|)
         ?{ when subject.phoenix_heex -> handle_heex_inline(subject, pos, tokens, &handle_byte/3)
         ?$ when subject.math_dollars or subject.math_code -> handle_dollars(subject, pos, tokens)
+        ?% when subject.ofm_comments -> handle_ofm_comment(subject, pos, tokens)
         ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "", &handle_shortcodes_colon/3)
         ?: when subject.shortcodes -> handle_shortcodes_colon(subject, pos, tokens)
         ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/4, "http://", &handle_byte/3)
@@ -893,6 +903,22 @@ defmodule MDExPure.Parser.Inlines do
             text = binary_part(input, startpos, opendollars)
             {subject, content_start, [{:text, sourcepos(subject, startpos, content_start - 1), text} | tokens]}
         end
+    end
+  end
+
+  @spec handle_ofm_comment(t(), offset(), [token()]) :: step()
+  defp handle_ofm_comment(%{input: input} = subject, startpos, tokens) do
+    endpos =
+      case input do
+        <<_::binary-size(^startpos), "%%", _::binary>> -> Comments.inline_end(input, startpos + 2)
+        _ -> nil
+      end
+
+    if endpos do
+      literal = binary_part(input, startpos + 2, endpos - startpos - 3)
+      {subject, endpos + 1, [{:node, %CommentInline{literal: literal, sourcepos: sourcepos(subject, startpos, endpos)}} | tokens]}
+    else
+      {subject, startpos + 1, [{:text, sourcepos(subject, startpos, startpos), "%"} | tokens]}
     end
   end
 

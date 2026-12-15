@@ -15,6 +15,7 @@ defmodule MDExPure.Parser.Blocks do
   alias MDExPure.Entity
   alias MDExPure.Parser.Attributes
   alias MDExPure.Parser.Callouts
+  alias MDExPure.Parser.Comments
   alias MDExPure.Parser.Footnotes
   alias MDExPure.Parser.GridTable.Layout
   alias MDExPure.Parser.Inlines
@@ -66,7 +67,8 @@ defmodule MDExPure.Parser.Blocks do
            description_lists: boolean(),
            math_dollars_block: boolean(),
            grid_table: boolean(),
-           ofm_callouts: boolean()
+           ofm_callouts: boolean(),
+           ofm_comments: boolean()
          }
 
   @typep parser :: %{
@@ -437,6 +439,19 @@ defmodule MDExPure.Parser.Blocks do
            optional(:link_ref_defs_after) => link_ref_defs()
          }
 
+  @typep multiline_comment_block :: %{
+           required(:type) => :multiline_comment,
+           required(:literal) => binary(),
+           required(:closed) => boolean(),
+           required(:children) => [],
+           required(:content) => content(),
+           required(:offsets) => [offset()],
+           required(:start) => position(),
+           required(:end) => position(),
+           required(:last_line_blank) => boolean(),
+           optional(:link_ref_defs_after) => link_ref_defs()
+         }
+
   @typep thematic_break_block :: %{
            required(:type) => :thematic_break,
            required(:children) => [],
@@ -569,6 +584,7 @@ defmodule MDExPure.Parser.Blocks do
            | subtext_block()
            | code_block()
            | math_block()
+           | multiline_comment_block()
            | heex_block()
            | html_block()
            | thematic_break_block()
@@ -601,6 +617,7 @@ defmodule MDExPure.Parser.Blocks do
            | :subtext
            | :code_block
            | :math_block
+           | :multiline_comment
            | :heex_block
            | :html_block
            | :thematic_break
@@ -746,7 +763,8 @@ defmodule MDExPure.Parser.Blocks do
         description_lists: Map.get(options.extension, :description_lists, false),
         math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
         grid_table: Map.get(options.extension, :grid_table, false),
-        ofm_callouts: Map.get(options.extension, :ofm_callouts, false)
+        ofm_callouts: Map.get(options.extension, :ofm_callouts, false),
+        ofm_comments: Map.get(options.extension, :ofm_comments, false)
       },
       grid_table_suppressed: false,
       grid_table_depth: 0,
@@ -1101,7 +1119,7 @@ defmodule MDExPure.Parser.Blocks do
   defp open_new_blocks(p, all_matched, maybe_lazy) do
     container = container(p)
 
-    if container.type in [:code_block, :html_block, :heex_block, :math_block, :grid_table] do
+    if container.type in [:code_block, :html_block, :heex_block, :math_block, :multiline_comment, :grid_table] do
       p
     else
       p = find_first_nonspace(p)
@@ -1126,6 +1144,7 @@ defmodule MDExPure.Parser.Blocks do
 
         handle_callout(p) || handle_alert(p) || handle_multiline_blockquote(p) || handle_blockquote(p) || handle_atx_heading(p) ||
           handle_atx_subtext(p) ||
+          handle_ofm_comment(p) ||
           handle_code_fence(p) || handle_math_block(p) || handle_heex(p, container) ||
           handle_html_block(p, container) ||
           handle_setext_heading(p, container)
@@ -1377,6 +1396,17 @@ defmodule MDExPure.Parser.Blocks do
       p |> advance_offset(startpos + matched - p.offset, false) |> add_child(:subtext, startpos + 1)
     end
   end
+
+  @spec handle_ofm_comment(parser()) :: parser() | nil
+  defp handle_ofm_comment(%{enabled: %{ofm_comments: true}, first_nonspace: first_nonspace, offset: offset} = p) do
+    if Comments.block_start?(rest(p.line, first_nonspace)) do
+      p
+      |> add_child(:multiline_comment, first_nonspace + 1, %{literal: "", closed: false})
+      |> advance_offset(first_nonspace + 2 - offset, false)
+    end
+  end
+
+  defp handle_ofm_comment(_p), do: nil
 
   @spec handle_code_fence(parser()) :: parser() | nil
   defp handle_code_fence(p) do
@@ -2146,7 +2176,7 @@ defmodule MDExPure.Parser.Blocks do
   defp can_contain?(_parent, _child), do: false
 
   @spec accepts_lines?(block_type()) :: boolean()
-  defp accepts_lines?(type), do: type in [:paragraph, :heading, :subtext, :code_block, :heex_block, :math_block]
+  defp accepts_lines?(type), do: type in [:paragraph, :heading, :subtext, :code_block, :heex_block, :math_block, :multiline_comment]
 
   @spec close_unmatched_blocks(parser()) :: parser()
   defp close_unmatched_blocks(%{unmatched: 0} = p), do: p
@@ -2209,15 +2239,19 @@ defmodule MDExPure.Parser.Blocks do
           {unmatched, container}
       end
 
+    comment_blank =
+      container.type == :multiline_comment and elem(container.start, 0) != p.line_number and (p.blank or container.last_line_blank)
+
     last_line_blank =
-      p.blank and
-        case container.type do
-          type when type in [:block_quote, :multiline_block_quote, :alert, :callout, :callout_title] -> false
-          type when type in [:heading, :subtext, :thematic_break, :math_block] -> false
-          :code_block -> not container.fenced
-          :item -> container.children != [] or unmatched != [] or elem(container.start, 0) != p.line_number
-          _ -> true
-        end
+      comment_blank or
+        (p.blank and
+           case container.type do
+             type when type in [:block_quote, :multiline_block_quote, :alert, :callout, :callout_title] -> false
+             type when type in [:heading, :subtext, :thematic_break, :math_block, :multiline_comment] -> false
+             :code_block -> not container.fenced
+             :item -> container.children != [] or unmatched != [] or elem(container.start, 0) != p.line_number
+             _ -> true
+           end)
 
     container = %{container | last_line_blank: last_line_blank}
     ancestors = Enum.map(ancestors, &%{&1 | last_line_blank: false})
@@ -2242,6 +2276,20 @@ defmodule MDExPure.Parser.Blocks do
   @spec add_text(parser()) :: parser()
   defp add_text(%{stack: [%{type: type} | _]} = p) when type in [:code_block, :math_block], do: add_line(p, p.line)
   defp add_text(%{stack: [%{type: :grid_table} | _]} = p), do: add_grid_table_line(p)
+
+  defp add_text(%{stack: [%{type: :multiline_comment} | _]} = p) do
+    case Comments.block_end(p.line, p.offset) do
+      nil ->
+        add_line(p, p.line)
+
+      end_offset ->
+        p = add_line(p, binary_part(p.line, 0, end_offset))
+        %{stack: [comment | below]} = p = advance_offset(p, end_offset + 2 - p.offset, false)
+        p = %{p | stack: [%{comment | closed: true, end: {p.line_number, p.offset}} | below]} |> close_top() |> find_first_nonspace()
+
+        if p.blank, do: p, else: p |> open_new_blocks(true, false) |> add_text_to_container(false)
+    end
+  end
 
   defp add_text(%{stack: [%{type: :html_block, block_type: type} | _]} = p) do
     p = add_line(p, p.line)
@@ -2293,7 +2341,7 @@ defmodule MDExPure.Parser.Blocks do
   defp add_line(%{stack: [block | below]} = p, line) do
     # Keep the end column of the line as written, before a tab is expanded.
     block =
-      if not p.blank and block.type in [:code_block, :html_block, :heex_block, :math_block],
+      if not p.blank and block.type in [:code_block, :html_block, :heex_block, :math_block, :multiline_comment],
         do: %{block | end: {p.line_number, p.curline_end_col}},
         else: block
 
@@ -2476,7 +2524,7 @@ defmodule MDExPure.Parser.Blocks do
     block_end =
       cond do
         # These set their end themselves.
-        block.type in [:thematic_break, :table, :table_row] ->
+        block.type in [:thematic_break, :table, :table_row, :multiline_comment] ->
           block.end
 
         block.type in [:list, :item, :footnote_definition, :multiline_block_quote, :description_list, :description_item, :description_details] or
@@ -2547,6 +2595,7 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp finalize(p, %{type: :grid_table} = table, _last_content_end), do: finalize_grid_table(p, table)
+  defp finalize(p, %{type: :multiline_comment} = comment, _last_content_end), do: {%{comment | literal: content(comment)}, p}
 
   defp finalize(p, %{type: :callout_title} = title, _last_content_end) do
     {if(title.children != [], do: title), %{p | callout_titles: p.callout_titles - 1}}
@@ -2960,6 +3009,10 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :math_block} = block, refmap, _context) do
     {%MDExPure.MathBlock{fence_offset: block.fence_offset, literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
+  end
+
+  defp to_node(%{type: :multiline_comment} = block, refmap, _context) do
+    {%MDExPure.MultilineComment{literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :grid_table} = block, refmap, context) do

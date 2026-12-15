@@ -200,7 +200,7 @@ defmodule MDExPure.PropertyTest do
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
-                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts]
+                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -840,6 +840,103 @@ defmodule MDExPure.PropertyTest do
             max_runs: 1_000
           ) do
       options = Keyword.update!(options, :extension, &Keyword.put(&1, :ofm_callouts, enabled))
+      markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
+      assert_same_as_reference(markdown, options)
+    end
+  end
+
+  @comment_prefixes [
+    "",
+    "",
+    "",
+    "",
+    "",
+    " ",
+    "  ",
+    "   ",
+    "    ",
+    "\t",
+    "> ",
+    "> ",
+    ">",
+    "> > ",
+    "- ",
+    "- ",
+    "1. ",
+    "- - ",
+    "> - ",
+    "[^f]: ",
+    ": ",
+    ">\t"
+  ]
+  @comment_closer_tails ["", "", "y", " z", "# h", "- i", "> q", "%%", " %%", "```", "<div>", "[r]: /u", "| a |", "    c", "\tc", "*e*", "===", "---"]
+  @comment_pieces [
+                    "%%",
+                    "%%",
+                    "%%",
+                    "%%",
+                    "%",
+                    "%%%",
+                    "a",
+                    "b",
+                    " ",
+                    " ",
+                    "  ",
+                    "*",
+                    "**",
+                    "_",
+                    "`",
+                    "\\",
+                    "# ",
+                    "- ",
+                    "> ",
+                    "```",
+                    "<div>",
+                    "</div>"
+                  ] ++
+                    ["<!--", "-->", "[r]", "[r]: /u", "[^f]", "[^f]: n", "| a | b |", "|---|---|", "+---+", "$$", "---", "===", ">>>", "-# ", ": "] ++
+                    [
+                      "x",
+                      "é",
+                      "日",
+                      "\t",
+                      "[!note]",
+                      "[a](u)",
+                      "![a](u)",
+                      "<b>",
+                      "&amp;",
+                      "www.a.com",
+                      "{",
+                      "}",
+                      "<%= a %>",
+                      "~",
+                      "==",
+                      "||",
+                      "'",
+                      "--"
+                    ]
+
+  property "Obsidian comments" do
+    body =
+      frequency([
+        {3, constant("%%")},
+        {2, fixed_list([member_of(["a", "b c", "x"]), constant("%%"), member_of(@comment_closer_tails)])},
+        {2, fixed_list([constant("%%"), member_of(["a", " b ", "", "é"]), member_of(["%%", "%%", "", "%"]), member_of(["", " t", "%%", "x%%"])])},
+        {1, constant("")},
+        {4, list_of(member_of(@comment_pieces), min_length: 1, max_length: 5)}
+      ])
+
+    line = fixed_list([member_of(@comment_prefixes), body, member_of(["", "", "", "", " ", "  ", "\\"])])
+
+    check all(
+            lines <- list_of(line, min_length: 1, max_length: 8),
+            ending <- member_of(["", "\n", "\n", "\n\n[^f]: m\n\ny[^f] [r]\n"]),
+            line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
+            enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &Keyword.put(&1, :ofm_comments, enabled))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
       assert_same_as_reference(markdown, options)
     end

@@ -148,6 +148,18 @@ defmodule MDExPure.ScalingTest do
     :comment_block_closer_line,
     :comment_block_in_quotes,
     :comment_blocks_in_item,
+    :inline_footnotes,
+    :inline_footnote_paragraphs,
+    :inline_footnote_openers,
+    :inline_footnote_nested,
+    :inline_footnote_empty,
+    :inline_footnote_blank,
+    :inline_footnote_long,
+    :inline_footnote_lines,
+    :inline_footnote_unclosed_lines,
+    :inline_footnote_closers,
+    :inline_footnote_escapes,
+    :inline_footnote_cells,
     :heex_open_braces,
     :heex_unclosed_expressions,
     :heex_unclosed_directives,
@@ -280,6 +292,10 @@ defmodule MDExPure.ScalingTest do
   defp options(input) when input in @wikilink_inputs,
     do: [extension: [wikilinks_title_after_pipe: true, table: true], render: [sourcepos: true]]
 
+  @inline_footnote_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "inline_footnote"))
+  defp options(input) when input in @inline_footnote_inputs,
+    do: [extension: [footnotes: true, inline_footnotes: true, table: true], render: [sourcepos: true]]
+
   @comment_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "comment"))
   defp options(input) when input in @comment_inputs, do: [extension: [ofm_comments: true], render: [sourcepos: true, unsafe: true]]
 
@@ -404,6 +420,18 @@ defmodule MDExPure.ScalingTest do
   defp input(:callout_title_separator_run, n), do: "> [!a]" <> String.duplicate(" ", n) <> "T\n"
   defp input(:callout_unclosed_markers, n), do: String.duplicate("> [!note\n\n", n)
   defp input(:callout_footnote_titles, n), do: String.duplicate("> [!note] [^a]: b\n\n", n) <> "c[^a]\n"
+  defp input(:inline_footnotes, n), do: String.duplicate("a ^[b] ", n)
+  defp input(:inline_footnote_paragraphs, n), do: String.duplicate("a ^[b *c*]\n\n", n)
+  defp input(:inline_footnote_openers, n), do: String.duplicate("^[", n)
+  defp input(:inline_footnote_nested, n), do: String.duplicate("^[a ", n) <> String.duplicate(" b]", n)
+  defp input(:inline_footnote_empty, n), do: String.duplicate("^[] ", n)
+  defp input(:inline_footnote_blank, n), do: String.duplicate("^[ ] ", n)
+  defp input(:inline_footnote_long, n), do: "^[" <> String.duplicate("a ", n) <> "] ^[" <> String.duplicate(" ", n) <> "]"
+  defp input(:inline_footnote_lines, n), do: "^[" <> String.duplicate("a\n", n) <> "]"
+  defp input(:inline_footnote_unclosed_lines, n), do: String.duplicate("a ^[b\n", n)
+  defp input(:inline_footnote_closers, n), do: String.duplicate("]", n) <> String.duplicate("[", n) <> "^[a]"
+  defp input(:inline_footnote_escapes, n), do: "^[" <> String.duplicate("\\]", n) <> "]"
+  defp input(:inline_footnote_cells, n), do: "| a |\n|---|\n" <> String.duplicate("| ^[b\\|c] |\n", n)
   defp input(:comment_inline, n), do: String.duplicate("a %%b%% ", n)
   defp input(:comment_inline_unclosed_lines, n), do: String.duplicate("a %%b\n", n)
   defp input(:comment_inline_long, n), do: "a %%" <> String.duplicate("b", n) <> "%% c %%" <> String.duplicate("d", n)

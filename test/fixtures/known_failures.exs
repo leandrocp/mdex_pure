@@ -6,17 +6,13 @@
   html: %{
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/description-lists.md" => [45],
-    "docs/extensions/footnotes.md" => [29],
-    "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/superscript-subscript.md" => [25, 29]
+    "docs/extensions/superscript-subscript.md" => [29]
   },
   ast: %{
     "docs/extensions/block-directive.md" => [1..7],
     "docs/extensions/description-lists.md" => [45],
-    "docs/extensions/footnotes.md" => [29],
-    "docs/extensions/inline-footnotes.md" => [1..7],
     "docs/extensions/ofm-block-ids.md" => [1..6],
-    "docs/extensions/superscript-subscript.md" => [25, 29]
+    "docs/extensions/superscript-subscript.md" => [29]
   }
 }

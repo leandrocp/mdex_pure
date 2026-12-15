@@ -200,7 +200,7 @@ defmodule MDExPure.PropertyTest do
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
-                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments]
+                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments, :inline_footnotes]
 
   # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
@@ -937,6 +937,49 @@ defmodule MDExPure.PropertyTest do
             max_runs: 1_000
           ) do
       options = Keyword.update!(options, :extension, &Keyword.put(&1, :ofm_comments, enabled))
+      markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
+      assert_same_as_reference(markdown, options)
+    end
+  end
+
+  @inline_footnote_prefixes ["", "", "", "", "", "", " ", "  ", "   ", "    ", "\t", "> ", "> ", "> > ", "- ", "- ", "1. ", "- - ", "> - "] ++
+                              ["[^f]: ", ": ", "# ", "| ", "- [ ] "]
+  @inline_footnote_contents ["n", "a b", "*e*", " ", "", "a ^[b] c", "é", "\\|", "[r]", "`c`", "&nbsp;", "a@b.cc", "\\]"]
+  @inline_footnote_lines ["|---|", "| - | - |", "+---+", "===", "---", "[r]: /u", "[^g]: gn ^[in g]", "```"]
+  @inline_footnote_pieces ["^[", "^[", "^[", "^[", "]", "]", "]", "^", "[", "a", "b", " ", " ", "  ", "*", "**", "_", "`", "\\", "\\]", "\\[", "\\|"] ++
+                            ["|", "| ", " |", "[r]", "[^f]", "[^g]", "](u)", "![", "<b>", "&amp;", "&nbsp;", "www.a.com", "a@b.cc", "http://a.com"] ++
+                            ["{", "}", "~", "==", "||", "x", "é", "日", "\t", "[a](u)", "![a](u)", "'", "\"", "--", "...", "$", "%%", ":x:", "[[a]]"] ++
+                            ["<!--", "-->", "^[n]", "^[ ]", "^[]", "^[*e*]"]
+
+  property "inline footnotes" do
+    body =
+      frequency([
+        {3,
+         fixed_list([
+           member_of(["a", "", "x "]),
+           constant("^["),
+           member_of(@inline_footnote_contents),
+           member_of(["]", "]", "]", "", "\\]"]),
+           member_of(["", " t", "^[m]", "^"])
+         ])},
+        {2, fixed_list([constant("^["), member_of(["a", "b c", ""])])},
+        {1, fixed_list([member_of(["a", "b", ""]), constant("]"), member_of(["", " t", "^[z]"])])},
+        {1, constant("")},
+        {1, member_of(@inline_footnote_lines)},
+        {4, list_of(member_of(@inline_footnote_pieces), min_length: 1, max_length: 6)}
+      ])
+
+    line = fixed_list([member_of(@inline_footnote_prefixes), body, member_of(["", "", "", "", " ", "  ", "\\", " |"])])
+
+    check all(
+            lines <- list_of(line, min_length: 1, max_length: 8),
+            ending <- member_of(["", "\n", "\n", "\n\n[^f]: m\n\ny[^f] [r]\n"]),
+            line_ending <- member_of(["\n", "\n", "\n", "\n", "\n", "\n", "\n", "\r\n"]),
+            enabled <- frequency([{11, constant(true)}, {1, constant(false)}]),
+            options <- options(),
+            max_runs: 1_000
+          ) do
+      options = Keyword.update!(options, :extension, &(&1 |> Keyword.put(:inline_footnotes, enabled) |> Keyword.put(:footnotes, true)))
       markdown = [Enum.intersperse(lines, "\n"), ending] |> IO.iodata_to_binary() |> String.replace("\n", line_ending)
       assert_same_as_reference(markdown, options)
     end

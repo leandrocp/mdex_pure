@@ -2427,8 +2427,13 @@ defmodule MDExPure.Parser.Blocks do
       cell_task: if(tasklist and option(p, :parse, :tasklist_in_table), do: :cell)
     }
 
-    {node, _refmap} = to_node(document, p.refmap, context)
-    node = if footnotes, do: Footnotes.process(node, option(p, :parse, :leave_footnote_definitions)), else: node
+    {node, refmap} = to_node(document, p.refmap, context)
+
+    node =
+      if footnotes,
+        do: Footnotes.process(%{node | nodes: node.nodes ++ Enum.reverse(refmap.footnote_defs)}, option(p, :parse, :leave_footnote_definitions)),
+        else: node
+
     place_cell_line_ends(node, p.cell_line_ends)
   end
 

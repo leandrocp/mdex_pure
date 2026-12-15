@@ -584,6 +584,78 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @comment_documents, options <- @comment_options, do: {markdown, options})
 
+  @inline_footnote_options [
+    [extension: [footnotes: true, inline_footnotes: true], render: [sourcepos: true]],
+    [
+      extension: [footnotes: true, inline_footnotes: true, superscript: true, table: true, autolink: true, tasklist: true],
+      parse: [tasklist_in_table: true, sourcepos_chars: true, smart: true],
+      render: [sourcepos: true, unsafe: true]
+    ],
+    [
+      extension: [footnotes: true, inline_footnotes: true, table: true, grid_table: true, description_lists: true, ofm_callouts: true],
+      parse: [leave_footnote_definitions: true, leave_link_reference_definitions: true],
+      render: [sourcepos: true]
+    ],
+    [extension: [inline_footnotes: true, superscript: true], render: [compact_html: true]],
+    [extension: [footnotes: true, superscript: true], render: [sourcepos: true]]
+  ]
+
+  @inline_footnote_documents [
+    "Here is an inline footnote^[This is the footnote content].\n\nText^[With *emphasis*, `code` and [a link](https://example.com)].\n",
+    "First^[First note] and second^[Second note].\n\nA^[one]^[two]. word^[tight]word ^[start] ends ^[fin]\n",
+    "Regular[^1] and inline^[Inline note] and another regular[^2].\n\n[^1]: First regular footnote.\n[^2]: Second regular footnote.\n",
+    "Text^[] a ^[   ] b ^[\t] c ^[&nbsp;] d ^[&#32;] e ^[\\ ] f ^[*] g ^[` `]\n\nText^[\t\n]more.\n",
+    "Text^ [not a note]. 2^32 is big. `^[nope]` and yes ^[ok]. \\^[a] ^\\[b] ^[c\\] ^[d\\]e]\n",
+    "^[ ^[ ^[ [ ] [ ^[ ] ^[x\n\n^[a]] ^[[a]] ^[[a] ^[a ^[b ^[c ^[d ^[e ^[f ^[g] f] e] d] c] b] a]\n",
+    "a^[b\nc] d\n\n> a^[b\n> c] d\n\na^[b ^[c\nd] e\nf] g\n\n  x ^[a\n b] y\n   z ^[c\n d]\n",
+    "^[\na] ^[b\n] ^[c  \n] ^[  \nd] ^[e\\\n] ^[\n]\n",
+    "ä^[b *c* d] e 日^[é *ü* ñ] 本^[x π ≈ 3.14159 😊]\n",
+    "- a ^[note]\n- b\n\n> quote ^[q].\n\n# H ^[note]\n\na ^[s]\n===\n\n- [ ] ^[t]\n- [x] ^[u] v\n",
+    "| H ^[h] |\n| - |\n| c ^[cell] |\n| ^[\\|a] |\n| a\\|b ^[c\\|d *e\\|f* \\|] \\| ^[\\|] |\n| [ ] |\n",
+    "+---+---+\n| ^[a] | b |\n+===+===+\n| c ^[d\\|e] | f |\n+---+---+\n\nterm ^[t]\n\n: details ^[d]\n\n> [!note] title ^[n]\n> body ^[b]\n",
+    "[r]: /u\n\n^[see [r] and [r][] and [x][r]] [^[a]] [^[b]](u) ![^[c]](u) [x ^[d] y](u)\n",
+    "[^d]: def ^[in def] x\n\nc[^d] ^[top ^[inner[^d]]] ^[a[^d]b]\n\n[^e]: ^[only]\n",
+    "[^__inline_1]: user\n\nx ^[auto] y[^__inline_1] ^[] ^[ ] ^[z]\n",
+    "^[a@b.c] ^[www.a.com] ^[ http://a.com ] www.a.com^[n] a@b.c^[n] '^[a]' \"^[b]\" ^[\"q\" -- ...]\n",
+    "^[a `b\nc` d] ^[a <b\nc> d] ^[[a](u\n\"t\") b] c ^[`a]` `a ^[b` c] <a ^[b]>\n",
+    "^[a]^ ^^[a]^ ^[a^] ^[^a^] ^x^[a]^y^ ^[x^y^z] *^[a*] **^[*a*]**\n",
+    "^[a]\r\n^[b\r\nc] d\r\n\r\nx^[a\r\n  b]\r\ny\r\n",
+    "```\n^[a]\n```\n\n    ^[a]\n\n<div>^[a]</div>\n\n^[b]\n"
+  ]
+
+  @documents @documents ++ for(markdown <- @inline_footnote_documents, options <- @inline_footnote_options, do: {markdown, options})
+
+  # The content of an inline footnote is parsed without what the parser around
+  # it has kept: the characters next to a delimiter, the HEEx marks, the `{`
+  # that open no attributes, the autolink extents and the backtick runs.
+  @inline_footnote_state_options [
+    [
+      extension:
+        [footnotes: true, inline_footnotes: true, strikethrough: true, highlight: true, table: true, autolink: true] ++
+          [link_attributes: true, inline_code_attributes: true, phoenix_heex: true, math_latex: true],
+      parse: [relaxed_autolinks: true],
+      render: [sourcepos: true, unsafe: true, attributes: true]
+    ]
+  ]
+
+  @inline_footnote_state_documents [
+    "é~~ ^[a ~~*c*~~]",
+    " *==  \na^[*e*] t ",
+    "- - b]\n- {a b} ^[{a}<? \n%>:x:]| \n",
+    "x {a} ^[<% b %> {c}] <% d",
+    "[a](u){k={{{ ^[[bcde](v){.c}]",
+    "`a`{k={{{ ^[x `bcdefg`{.c}]",
+    "[www.aaaaaaaaaaaaaaa.com](u) ^[www.b.com]",
+    "www.a.com/xxxxxxxxxxxxxxx ^[www.b.com y] z",
+    "a ``` ``x ` y`` ^[zzzzzzzzzzzzzz `a`]",
+    "a\\|b\nc ^[\\|d] e\n| h |\n|---|\n| x |\n",
+    "<!-- x ^[a <!-- c --> b] <? ^[<? d ?>] <!X ^[<!Y z>] <![CDATA[ ^[<![CDATA[ q ]]>]",
+    "\\(a ^[\\(b\\) c] \\[d ^[\\[e\\] f]",
+    "[[a](u) ^[[b](v) [c [d](w) e](x)] [f](y) [x ^[[g](v)] y](u)"
+  ]
+
+  @documents @documents ++ for(markdown <- @inline_footnote_state_documents, options <- @inline_footnote_state_options, do: {markdown, options})
+
   test "documents and HTML of hand-written documents" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
@@ -1076,6 +1148,30 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true, unsafe: true]]] do
+      reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
+
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+    end
+  end
+
+  test "document_to_html/2 writes the reference and the definition of an inline footnote" do
+    nodes = fn namespace ->
+      text = &struct!(Module.concat(namespace, Text), literal: &1)
+      reference = &struct!(Module.concat(namespace, FootnoteReference), name: &1, ref_num: &2, ix: &3)
+      paragraph = &struct!(Module.concat(namespace, Paragraph), nodes: &1)
+      definition = &struct!(Module.concat(namespace, FootnoteDefinition), name: &1, total_references: &2, nodes: &3)
+
+      [
+        paragraph.([text.("a"), reference.("__inline_1", 1, 1), reference.("__inline_2", 1, 2), text.("b")]),
+        struct!(Module.concat(namespace, Heading), level: 2, nodes: [text.("h"), reference.("__inline_3", 1, 3)]),
+        definition.("__inline_1", 1, [paragraph.([text.("outer "), reference.("__inline_2", 2, 2), text.(" <tail>")])]),
+        definition.("__inline_2", 2, [paragraph.([struct!(Module.concat(namespace, Emph), nodes: [text.("inner")])])]),
+        definition.("__inline_3", 1, [paragraph.([text.("x")]), paragraph.([text.("y")])]),
+        definition.("__inline_4", 0, [paragraph.([text.("never referenced")])])
+      ]
+    end
+
+    for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true]]] do
       reference = MDExNative.Comrak.document_to_html(%MDExNative.Comrak.Document{nodes: nodes.(MDExNative.Comrak)}, options)
 
       assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}

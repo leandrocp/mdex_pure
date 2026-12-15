@@ -29,5 +29,6 @@ The first run builds Lynx's Lean library in about three minutes. The Laws workfl
 - `MDExPure.Parser.Callouts.header/1` returns, for every binary, `nil` or a header whose `title_start` is at least 4 and at most the size of the binary, so the block parser never moves past the end of the line for a callout title.
 - `MDExPure.Parser.Comments.inline_end/2` returns `nil` or an offset after `pos`, for every binary and every `pos` from 0, so the scan for the `%%` that closes an inline comment ends at an offset after its opener.
 - `MDExPure.Parser.Comments.block_end/2` returns, for every binary and every `offset` from 0, `nil` or an offset `found` with `offset <= found` and `found + 2 <= byte_size(line)`, so the `%%` that closes a block comment is inside the line and the block parser never moves past its end.
+- `MDExPure.Parser.InlineFootnotes.bracket_pairs/1` returns a list for every binary, so the scan that pairs each `[` with its `]` for an inline footnote ends without an error on any bytes.
 
 `BLOCKED.md` lists the functions a law was attempted for and the error that stopped it.

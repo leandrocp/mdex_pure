@@ -57,10 +57,11 @@ defmodule MDExPure.Parser.Inlines do
   }
 
   alias MDExPure.{Math, ShortCode, Text, Unicode}
-  alias MDExPure.Parser.{Attributes, Autolink, Cjk, Comments, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
+  alias MDExPure.Parser.{Attributes, Autolink, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
 
   @maxbackticks 80
+  @max_inline_footnote_depth 5
   @max_link_label_length 1000
 
   # The fields of comrak's `Subject` that default options use. `brackets` holds
@@ -114,7 +115,11 @@ defmodule MDExPure.Parser.Inlines do
     relaxed_autolinks: false,
     autolink_state: nil,
     post: false,
+    escaped_pipes: {},
     footnotes: nil,
+    inline_footnotes: false,
+    footnote_depth: 0,
+    bracket_closers: nil,
     brackets: [],
     depth: 0,
     dead_link_openers: 0,
@@ -137,11 +142,18 @@ defmodule MDExPure.Parser.Inlines do
   @typedoc "A link reference definition in the reference map, with the bytes its destination and title take once expanded."
   @type link_reference :: %{url: binary(), title: binary(), size: non_neg_integer()}
 
-  @typedoc "The link reference definitions of a document by normalized label, and the bytes of them expanded so far."
+  @typedoc """
+  What the inline parses of a document share: the link reference definitions by
+  normalized label and the bytes of them expanded so far, as in comrak's
+  `RefMap`, and its `FootnoteDefs`, which is the number of the next inline
+  footnote and the definitions made for the ones read so far, last first.
+  """
   @type refmap :: %{
           map: %{optional(binary()) => link_reference()},
           max_ref_size: non_neg_integer(),
-          ref_size: non_neg_integer()
+          ref_size: non_neg_integer(),
+          footnote_next: pos_integer(),
+          footnote_defs: [MDExPure.FootnoteDefinition.t()]
         }
 
   @typedoc "A link reference definition as `parse_reference_inline/1` reads it, with the label as written."
@@ -176,6 +188,7 @@ defmodule MDExPure.Parser.Inlines do
             optional(:math_dollars) => boolean(),
             optional(:math_code) => boolean(),
             optional(:ofm_comments) => boolean(),
+            optional(:inline_footnotes) => boolean(),
             optional(:math_latex) => boolean(),
             optional(:wikilinks_title_before_pipe) => boolean(),
             optional(:wikilinks_title_after_pipe) => boolean(),
@@ -223,6 +236,7 @@ defmodule MDExPure.Parser.Inlines do
           required(:math_dollars) => boolean(),
           required(:math_code) => boolean(),
           required(:ofm_comments) => boolean(),
+          required(:inline_footnotes) => boolean(),
           required(:math_latex) => boolean(),
           required(:wikilinks) => Wikilink.mode() | nil,
           required(:wikilink_embeds) => boolean(),
@@ -328,7 +342,11 @@ defmodule MDExPure.Parser.Inlines do
            relaxed_autolinks: boolean(),
            autolink_state: Autolink.state(),
            post: boolean(),
+           escaped_pipes: Table.positions(),
            footnotes: footnotes() | nil,
+           inline_footnotes: boolean(),
+           footnote_depth: non_neg_integer(),
+           bracket_closers: %{optional(offset()) => offset()} | nil,
            brackets: [bracket()],
            depth: non_neg_integer(),
            dead_link_openers: non_neg_integer(),
@@ -350,7 +368,8 @@ defmodule MDExPure.Parser.Inlines do
 
   @typep math_scan :: {t(), nil} | {t(), Math.t(), offset()}
 
-  @typep spanning_node :: Code.t() | HeexInline.t() | HtmlInline.t() | Image.t() | Link.t() | Math.t() | WikiLink.t()
+  @typep spanning_node ::
+           Code.t() | MDExPure.FootnoteReference.t() | HeexInline.t() | HtmlInline.t() | Image.t() | Link.t() | Math.t() | WikiLink.t()
 
   @typep attributed_node :: Code.t() | Image.t() | Link.t()
 
@@ -396,7 +415,7 @@ defmodule MDExPure.Parser.Inlines do
   the byte size of the document or `MAX_REF_SIZE_FLOOR`, whichever is larger.
   """
   @spec new_refmap(non_neg_integer()) :: refmap()
-  def new_refmap(max_ref_size), do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0}
+  def new_refmap(max_ref_size), do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0, footnote_next: 1, footnote_defs: []}
 
   @doc """
   Adds a link reference definition under its normalized label. The first definition of a label wins.
@@ -439,6 +458,7 @@ defmodule MDExPure.Parser.Inlines do
     math_dollars = Map.get(extension, :math_dollars, false)
     math_code = Map.get(extension, :math_code, false)
     ofm_comments = Map.get(extension, :ofm_comments, false)
+    inline_footnotes = Map.get(extension, :inline_footnotes, false)
 
     wikilinks =
       case {Map.get(extension, :wikilinks_title_before_pipe, false), Map.get(extension, :wikilinks_title_after_pipe, false)} do
@@ -456,7 +476,7 @@ defmodule MDExPure.Parser.Inlines do
       ~c"\n_*\"`\\&<[]!" ++
         skip ++
         if(smart, do: ~c"'.->", else: []) ++
-        if(superscript, do: ~c"^", else: []) ++
+        if(superscript or inline_footnotes, do: ~c"^", else: []) ++
         if(spoiler, do: ~c"|", else: []) ++
         if(shortcodes, do: ~c":", else: []) ++
         if(phoenix_heex, do: ~c"{", else: []) ++
@@ -481,6 +501,7 @@ defmodule MDExPure.Parser.Inlines do
       math_dollars: math_dollars,
       math_code: math_code,
       ofm_comments: ofm_comments,
+      inline_footnotes: inline_footnotes,
       math_latex: Map.get(extension, :math_latex, false),
       wikilinks: wikilinks,
       wikilink_embeds: wikilinks != nil and not Map.get(extension, :wikilinks_ignore_embeds, false),
@@ -542,19 +563,30 @@ defmodule MDExPure.Parser.Inlines do
       relaxed_autolinks: options.relaxed_autolinks,
       autolink_state: Autolink.new(),
       footnotes: Map.get(options, :footnotes),
+      inline_footnotes: options.inline_footnotes and Map.get(options, :footnotes) != nil,
       post: options.autolink or task != nil,
+      escaped_pipes: List.to_tuple(Map.get(block, :escaped_pipes, [])),
       smart: options.smart,
       keeps_escaped: options.keeps_escaped,
       ignore_empty_links: options.ignore_empty_links
     }
 
+    {nodes, subject} = parse_subject(subject, task)
+    {nodes, subject.refmap}
+  end
+
+  # What comrak does with a new `Subject`: `parse_inline` until the input ends,
+  # `process_emphasis(0)` and `clear_brackets`, and, for the texts, what
+  # `postprocess_text_nodes` does once the document is whole.
+  @spec parse_subject(t(), task() | nil) :: {[parsed()], t()}
+  defp parse_subject(subject, task) do
     {subject, tokens} = parse_inline(subject, 0, [])
 
     # `clear_brackets`: what is still open is text.
     tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
 
-    post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), List.to_tuple(Map.get(block, :escaped_pipes, []))}
-    {process_emphasis(flatten(tokens, []), post, task, subject), subject.refmap}
+    post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), subject.escaped_pipes}
+    {process_emphasis(flatten(tokens, []), post, task, subject), subject}
   end
 
   @spec parse_inline(t(), offset(), [token()]) :: {t(), [token()]}
@@ -581,6 +613,7 @@ defmodule MDExPure.Parser.Inlines do
         ?~ when subject.strikethrough or subject.subscript -> handle_delim(subject, pos, tokens, ?~)
         ?= when subject.highlight -> handle_delim(subject, pos, tokens, ?=)
         ?+ when subject.insert -> handle_delim(subject, pos, tokens, ?+)
+        ?^ when subject.inline_footnotes -> handle_caret(subject, pos, tokens)
         ?^ when subject.superscript -> handle_delim(subject, pos, tokens, ?^)
         ?| when subject.spoiler -> handle_delim(subject, pos, tokens, ?|)
         ?{ when subject.phoenix_heex -> handle_heex_inline(subject, pos, tokens, &handle_byte/3)
@@ -920,6 +953,116 @@ defmodule MDExPure.Parser.Inlines do
     else
       {subject, startpos + 1, [{:text, sourcepos(subject, startpos, startpos), "%"} | tokens]}
     end
+  end
+
+  @spec handle_caret(t(), offset(), [token()]) :: step()
+  defp handle_caret(%{input: input, footnote_depth: depth} = subject, pos, tokens) do
+    case input do
+      <<_::binary-size(^pos), "^[", _::binary>> when depth < @max_inline_footnote_depth -> handle_inline_footnote(subject, pos, tokens)
+      _ when subject.superscript -> handle_delim(subject, pos, tokens, ?^)
+      _ -> handle_byte(subject, pos, tokens)
+    end
+  end
+
+  # comrak's `handle_inline_footnote`, for the `^[` at `startpos`. The content
+  # is parsed by a `Subject` of its own, which shares the reference map and
+  # the footnote definitions and nothing else. The number of the footnote is
+  # taken before the content is read, so one that is not a footnote after all
+  # uses a number too.
+  @spec handle_inline_footnote(t(), offset(), [token()]) :: step()
+  defp handle_inline_footnote(%{input: input} = subject, startpos, tokens) do
+    closers = subject.bracket_closers || Map.new(InlineFootnotes.bracket_pairs(input))
+    subject = %{subject | bracket_closers: closers}
+    opener = startpos + 1
+    content_start = startpos + 2
+
+    case closers do
+      %{^opener => endpos} when endpos > content_start ->
+        %{refmap: %{footnote_next: number} = refmap} = subject
+        name = "__inline_" <> Integer.to_string(number)
+        content = binary_part(input, content_start, endpos - content_start)
+        nested = footnote_subject(%{subject | refmap: %{refmap | footnote_next: number + 1}}, content, content_start)
+        {nodes, nested} = parse_subject(nested, nil)
+        nodes = for node <- nodes, do: Table.restore_node(node, subject.escaped_pipes)
+        subject = %{subject | refmap: nested.refmap}
+
+        if Enum.any?(nodes, &footnote_content?/1) do
+          reference = %MDExPure.FootnoteReference{name: name, texts: [], ref_num: 0, ix: 0, sourcepos: sourcepos(subject, startpos, endpos)}
+          {subject, reference} = adjust_node_newlines(subject, reference, endpos + 1, endpos + 1 - startpos, 0)
+          definition = footnote_definition(name, nodes, reference.sourcepos, subject.escaped_pipes)
+          subject = update_in(subject.refmap.footnote_defs, &[definition | &1])
+          {subject, endpos + 1, [{:node, reference} | tokens]}
+        else
+          handle_byte(subject, startpos, tokens)
+        end
+
+      _unclosed_or_empty ->
+        handle_byte(subject, startpos, tokens)
+    end
+  end
+
+  # The `Subject` for the content of the inline footnote whose content starts
+  # at `content_start`: it is on the line the parser is on, and its first line
+  # starts where the content does.
+  @spec footnote_subject(t(), binary(), offset()) :: t()
+  defp footnote_subject(subject, content, content_start) do
+    adjusted_line = subject.line - subject.block_line
+    first = content_start + subject.column_offset + subject.line_offset
+    following = for index <- 1..length(:binary.matches(content, "\n"))//1, do: elem(subject.line_offsets, adjusted_line + index)
+
+    %{
+      subject
+      | input: content,
+        len: byte_size(content),
+        block_line: subject.line,
+        line_offsets: List.to_tuple([first | following]),
+        column_offset: 0,
+        line_offset: 0,
+        footnote_depth: subject.footnote_depth + 1,
+        bracket_closers: nil,
+        before_char_walk: {0, 0},
+        two_before_char_walk: {0, 0},
+        after_char_walk: nil,
+        heex_marks: nil,
+        rejected_attribute_openers: MapSet.new(),
+        autolink_state: Autolink.new(),
+        brackets: [],
+        depth: 0,
+        dead_link_openers: 0,
+        backticks: %{},
+        scanned_for_backticks: false,
+        unclosed_cdata: nil,
+        unclosed_declaration: nil,
+        unclosed_pi: nil,
+        unclosed_comment: nil,
+        unclosed_latex_inline: nil,
+        unclosed_latex_display: nil
+    }
+  end
+
+  # Whether a node of the content makes an inline footnote of it: anything
+  # but a break and a text of whitespace, which is what Rust's `str::trim` removes.
+  @spec footnote_content?(inline()) :: boolean()
+  defp footnote_content?(%Text{literal: literal}), do: not whitespace?(literal)
+  defp footnote_content?(%SoftBreak{}), do: false
+  defp footnote_content?(%LineBreak{}), do: false
+  defp footnote_content?(_node), do: true
+
+  @spec whitespace?(binary()) :: boolean()
+  defp whitespace?(<<char::utf8, rest::binary>>) when Strings.is_whitespace(char), do: whitespace?(rest)
+  defp whitespace?(rest), do: rest == <<>>
+
+  # The definition comrak makes for an inline footnote: it is where the
+  # reference is, and its paragraph starts after the `^[` and ends with the
+  # last node of the content. In a table cell, `EscapedPipes::restore` moves
+  # both as blocks.
+  @spec footnote_definition(binary(), [inline()], Sourcepos.t(), Table.positions()) :: MDExPure.FootnoteDefinition.t()
+  defp footnote_definition(name, nodes, %Sourcepos{start: {line, column} = start, end: stop}, escaped_pipes) do
+    %{sourcepos: %Sourcepos{end: content_end}} = List.last(nodes)
+    paragraph_start = Table.restore_block_start(escaped_pipes, {line, column + 2})
+    paragraph = %MDExPure.Paragraph{nodes: nodes, sourcepos: %Sourcepos{start: paragraph_start, end: content_end}}
+    sourcepos = %Sourcepos{start: Table.restore_block_start(escaped_pipes, start), end: Table.restore_position(escaped_pipes, stop)}
+    %MDExPure.FootnoteDefinition{name: name, total_references: 0, nodes: [paragraph], sourcepos: sourcepos}
   end
 
   @spec handle_code_math(t(), offset()) :: math_scan()

@@ -303,6 +303,19 @@ defmodule MDExPure.Parser.Table do
     {line, column + before - on_earlier_lines + if(at_pipe, do: 1, else: 0)}
   end
 
+  @doc """
+  comrak's `EscapedPipes::restore_block_start`, for the start of a block:
+  it moves by the pipes in front of it on its line, also when it is on a pipe.
+  """
+  @spec restore_block_start(positions(), position()) :: position()
+  def restore_block_start({}, position), do: position
+
+  def restore_block_start(positions, {line, column} = position) do
+    before = partition_point(positions, &(&1 < position))
+    on_earlier_lines = partition_point(positions, fn {escaped_line, _column} -> escaped_line < line end)
+    {line, column + before - on_earlier_lines}
+  end
+
   # Rust's `partition_point`: how many elements at the start of the sorted
   # tuple `predicate` holds for, by binary search.
   @spec partition_point(positions(), (position() -> boolean())) :: non_neg_integer()

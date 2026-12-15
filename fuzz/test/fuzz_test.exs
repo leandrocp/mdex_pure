@@ -12,7 +12,7 @@ defmodule MDExPure.FuzzTest do
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
-                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments]
+                [:wikilinks_title_after_pipe, :wikilinks_title_before_pipe, :wikilinks_ignore_embeds, :ofm_callouts, :ofm_comments, :inline_footnotes]
 
   @none List.duplicate(false, length(@parse_flags ++ @render_flags ++ @extensions))
   @all List.duplicate(true, length(@parse_flags ++ @render_flags ++ @extensions))
@@ -25,6 +25,7 @@ defmodule MDExPure.FuzzTest do
        front_matter_delimiter <- member_of([nil, "---"]),
        header_id_prefix <- member_of([nil, "", "fn-"]),
        seeds: [
+         {"a^[b *c* ^[d\ne] f] g ^[] ^[ ] ^[h\\]i] [^[j]](u)\n\n| ^[k\\|l] |\n|-|\n\n> m ^[n\n> o] p[^q]\n\n[^q]: r ^[s]\n", @all, nil, nil, nil},
          {"a %%b%% c %%d\ne%% f % %%%\n\n- g\n  %%\n  h\n\n  i%%> j\n  %%\n  k%%\n  l\n\n%%\nm\n", @all, nil, nil, nil},
          {"> [!My Type|m]- *T* [^a]: b\nlazy\n\n> [!tip] > [!ß]+ - [x] c\n> > d\n\n> [!note]\ne[^a]\n", @all, nil, nil, nil},
          {"+-----+-----+\n| a\\  | - b |\n| c   | - d |\n+:===:+=====+\n| +-+ | e   |\n| |f| +-----+\n| +-+ | g   |\n+-----+-----+\n\n> +---+\n> | h\ni\n",

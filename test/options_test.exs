@@ -72,14 +72,35 @@ defmodule MDExPure.OptionsTest do
     assert_raise NimbleOptions.ValidationError, Exception.message(error), fn -> Options.validate!(extension: [tabel: true]) end
   end
 
-  property "validate/1 returns what NimbleOptions.validate/2 alone returns over schema/0" do
-    check all(options <- options(), max_runs: 2_000) do
+  property "validate/1 returns what NimbleOptions.validate/2 alone returns over schema/0 for keyword lists" do
+    check all(options <- options(false), max_runs: 2_000) do
       assert {options, result(Options.validate(options))} == {options, result(nimble(options))}
     end
   end
 
-  defp options do
+  property "validate/1 returns what the NimbleOptions fallback returns for maps, nil groups, repeated keys and improper lists" do
+    check all(options <- options(true), max_runs: 3_000) do
+      assert {options, result(Options.validate(options))} == {options, result(Options.validate_with_schema(options))}
+    end
+  end
+
+  defp options(shapes?) do
     wrong = member_of([true, nil, "x", <<255>>, -1, 3, 2 ** 64, :dash, :semantic, :zzz, 1.0])
+    tail = member_of([nil, :x, %{strikethrough: true}, %{parse: []}, [table: true]])
+
+    shape = fn pairs ->
+      unique = map(pairs, &Enum.uniq_by(&1, fn {key, _value} -> key end))
+
+      if shapes? do
+        frequency([
+          {6, pairs},
+          {3, map(pairs, &Map.new/1)},
+          {1, bind(pairs, fn pairs -> map(tail, &(pairs ++ &1)) end)}
+        ])
+      else
+        unique
+      end
+    end
 
     group = fn group ->
       pairs =
@@ -88,16 +109,20 @@ defmodule MDExPure.OptionsTest do
         end
 
       pairs = list_of(frequency([{20, one_of(pairs)}, {1, tuple({constant(:nope), boolean()})}]), max_length: 8)
-      {constant(group), frequency([{20, map(pairs, &Enum.uniq_by(&1, fn {key, _value} -> key end))}, {1, member_of(["x", 1])}])}
+      junk = if shapes?, do: member_of([nil, "x", 1]), else: member_of(["x", 1])
+      {constant(group), frequency([{20, shape.(pairs)}, {1, junk}])}
     end
+
+    sanitize = [nil, false, :default, :clean, :x, {:custom, %{}}, {:custom, %{a: 1}}, {:custom, %{"a" => 1}}, [a: 1], "x"]
+    sanitize = if shapes?, do: [[{:a, 1} | :x] | sanitize], else: sanitize
 
     top = [
       {4, group.(:extension)},
       {2, group.(:parse)},
       {4, group.(:render)},
       {1, group.(:budget)},
-      {1, {constant(:syntax_highlight), member_of([nil, false, true, [engine: :lumis], [engine: :x], %{inline_code: true}])}},
-      {1, {constant(:sanitize), member_of([nil, false, :default, :clean, :x, {:custom, %{}}, [a: 1], "x"])}},
+      {1, {constant(:syntax_highlight), member_of([nil, false, true, [engine: :lumis], [engine: :x], %{inline_code: true}, %{"engine" => 1}])}},
+      {1, {constant(:sanitize), member_of(sanitize)}},
       {1, {constant(:nope), constant(1)}}
     ]
 
@@ -105,7 +130,8 @@ defmodule MDExPure.OptionsTest do
     |> Enum.map(fn {weight, generator} -> {weight, tuple(generator)} end)
     |> frequency()
     |> list_of(max_length: 4)
-    |> map(&Enum.uniq_by(&1, fn {key, _value} -> key end))
+    |> shape.()
+    |> filter(&(is_list(&1) or is_map(&1)))
   end
 
   defp valid(spec) do

@@ -33,7 +33,7 @@ defmodule MDExPure.MixProject do
       maintainers: ["Leandro Pereira"],
       licenses: ["Apache-2.0"],
       links: %{GitHub: @source_url, Site: "https://mdelixir.dev", comrak: "https://crates.io/crates/comrak"},
-      files: ~w[lib priv mix.exs README.md LICENSE.md]
+      files: ~w[lib/mdex_pure.ex lib/mdex_pure priv mix.exs README.md LICENSE.md]
     ]
   end
 

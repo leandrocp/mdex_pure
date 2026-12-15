@@ -127,7 +127,7 @@ defmodule MDExPure.Options do
         }
 
   @typedoc "The options of the schema above, as a keyword list or a map, with each group a keyword list, a map or `nil`."
-  @type input :: unquote(NimbleOptions.option_typespec(@schema)) | map()
+  @type input :: [unquote(NimbleOptions.option_typespec(@schema))] | map()
 
   defaults = Map.new(@groups, fn group -> {group, Map.new(Map.fetch!(contract, group), fn {key, spec} -> {key, spec[:default]} end)} end)
 
@@ -159,7 +159,7 @@ defmodule MDExPure.Options do
   def validate(%__MODULE__{} = options), do: {:ok, options}
 
   def validate(options) when is_list(options) or is_map(options) do
-    case put_all(options, %__MODULE__{}) do
+    case put_all(pairs(options), %__MODULE__{}) do
       {:ok, validated} -> {:ok, validated}
       :error -> validate_with_schema(options)
     end
@@ -186,12 +186,16 @@ defmodule MDExPure.Options do
     end
   end
 
-  defp put_all(map, acc) when is_map(map), do: put_all(Map.to_list(map), acc)
   defp put_all(_options, _acc), do: :error
+
+  @spec pairs(list() | map() | nil | term()) :: list() | term()
+  defp pairs(nil), do: []
+  defp pairs(map) when is_map(map), do: Map.to_list(map)
+  defp pairs(value), do: value
 
   @spec put(term(), term(), t()) :: {:ok, t()} | :error
   defp put(group, value, acc) when group in @groups do
-    case put_group(group, value, group_defaults(group)) do
+    case put_group(group, pairs(value), group_defaults(group)) do
       {:ok, map} -> {:ok, %{acc | group => map}}
       :error -> :error
     end
@@ -207,7 +211,10 @@ defmodule MDExPure.Options do
   end
 
   defp put(:sanitize, value, acc) when value in [nil, false, :default, :clean], do: {:ok, %{acc | sanitize: value}}
-  defp put(:sanitize, {:custom, map} = value, acc) when is_map(map), do: {:ok, %{acc | sanitize: value}}
+
+  defp put(:sanitize, {:custom, map} = value, acc) when is_map(map) do
+    if Enum.all?(Map.keys(map), &is_atom/1), do: {:ok, %{acc | sanitize: value}}, else: :error
+  end
 
   defp put(:sanitize, value, acc) when is_list(value) do
     if Keyword.keyword?(value), do: {:ok, %{acc | sanitize: value}}, else: :error
@@ -216,14 +223,12 @@ defmodule MDExPure.Options do
   defp put(_key, _value, _acc), do: :error
 
   @spec put_group(atom(), term(), map()) :: {:ok, map()} | :error
-  defp put_group(_group, nil, acc), do: {:ok, acc}
   defp put_group(_group, [], acc), do: {:ok, acc}
 
   defp put_group(group, [{key, value} | rest], acc) do
     if valid?(group, key, value), do: put_group(group, rest, %{acc | key => value}), else: :error
   end
 
-  defp put_group(group, map, acc) when is_map(map), do: put_group(group, Map.to_list(map), acc)
   defp put_group(_group, _value, _acc), do: :error
 
   @spec group_defaults(atom()) :: map()
@@ -254,8 +259,9 @@ defmodule MDExPure.Options do
 
   defp valid?(_group, _key, _value), do: false
 
+  @doc false
   @spec validate_with_schema(input()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
-  defp validate_with_schema(options) do
+  def validate_with_schema(options) do
     case to_keyword(options) do
       {:ok, options} ->
         grouped = Enum.map(options, &group/1)

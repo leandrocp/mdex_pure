@@ -22,7 +22,7 @@ defmodule Mix.Tasks.MdexPure.Options do
   @impl Mix.Task
   @spec run([String.t()]) :: :ok
   def run(["--check"]) do
-    sha = @sha_path |> File.read!() |> String.trim()
+    sha = @sha_path |> File.read!() |> String.trim() |> sha!()
 
     if File.read!(@contract_path) == download!(sha) do
       Mix.shell().info("#{@contract_path} equals MDEx's at #{sha}")
@@ -32,14 +32,18 @@ defmodule Mix.Tasks.MdexPure.Options do
   end
 
   def run([sha]) do
-    unless sha =~ ~r/\A[0-9a-f]{40}\z/, do: Mix.raise("expected the full SHA of a commit of MDEx, got: #{sha}")
-
+    sha = sha!(sha)
     File.write!(@contract_path, download!(sha))
     File.write!(@sha_path, sha <> "\n")
     Mix.shell().info("Copied #{@contract_path} from MDEx at #{sha}")
   end
 
   def run(_args), do: Mix.raise("usage: mix mdex_pure.options <sha> | mix mdex_pure.options --check")
+
+  @spec sha!(String.t()) :: String.t()
+  defp sha!(sha) do
+    if sha =~ ~r/\A[0-9a-f]{40}\z/, do: sha, else: Mix.raise("expected the full SHA of a commit of MDEx, got: #{inspect(sha)}")
+  end
 
   @spec download!(String.t()) :: binary()
   defp download!(sha) do

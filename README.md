@@ -45,7 +45,7 @@ def deps do
 end
 ```
 
-When `mdex_native` is also a dependency, MDEx uses `mdex_native` and prints a warning when it compiles. Select mdex_pure in `config/config.exs` in that case; MDEx reads the key when it compiles:
+When `mdex_native` is also a dependency, MDEx uses `mdex_native` and prints a warning at its first call. Select mdex_pure in `config/config.exs` in that case:
 
 ```elixir
 config :mdex, parser: MDExPure

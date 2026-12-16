@@ -34,13 +34,13 @@ MDExPure.markdown_to_html("| a |\n|---|\n| b |", options)
 
 ## Using it with MDEx
 
-MDEx picks its parser at compile time. Set it in `config/config.exs`, and every MDEx function runs on mdex_pure:
+MDEx picks its parser when it compiles. The private, undocumented environment variable `MDEX_PARSER=pure` makes every MDEx function run on mdex_pure; without it MDEx uses mdex_native. There is no `config :mdex, parser:` setting.
 
-```elixir
-config :mdex, parser: MDExPure
+```sh
+MDEX_PARSER=pure mix test
 ```
 
-No MDEx release reads this setting yet. It is on MDEx's `parser-adapter` branch, where `MDEX_PARSER=pure mix test` runs MDEx's suite on mdex_pure.
+In MDEx's own repository that adds mdex_pure as a dependency, from `MDEX_PURE_PATH` if set or else from this repository's `main`. In a project that depends on MDEx, add mdex_pure yourself and run `mix deps.compile mdex --force` after changing the variable. No MDEx release reads it yet: it is on MDEx's `parser-adapter` branch.
 
 ## What is missing
 

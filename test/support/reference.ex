@@ -28,7 +28,6 @@ defmodule MDExPure.Test.Reference do
           | :dangerous_url?
           | :safe_html
           | :invalid_documents
-          | :invalid_input_message
           | :structs
           | :same?
   @type call :: {function_name(), [term()]}
@@ -59,16 +58,16 @@ defmodule MDExPure.Test.Reference do
   @spec markdown_to_xml(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
   def markdown_to_xml(markdown, options), do: call({:markdown_to_xml, [markdown, options]})
 
-  @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.Document.t()} | {:error, map()}
+  @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDEx.Parser.document()} | {:error, map()}
   def parse_document(markdown, options), do: call({:parse_document, [markdown, options]})
 
-  @spec document_to_html(MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
+  @spec document_to_html(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
   def document_to_html(document, options), do: call({:document_to_html, [document, options]})
 
-  @spec document_to_xml(MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
+  @spec document_to_xml(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
   def document_to_xml(document, options), do: call({:document_to_xml, [document, options]})
 
-  @spec document_to_commonmark(MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
+  @spec document_to_commonmark(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
   def document_to_commonmark(document, options), do: call({:document_to_commonmark, [document, options]})
 
   @spec anchorize(String.t()) :: String.t()
@@ -88,11 +87,7 @@ defmodule MDExPure.Test.Reference do
   @spec invalid_documents(function_name(), [[term()]]) :: [boolean() | :raised]
   def invalid_documents(function, args_list), do: call({:invalid_documents, [function, args_list]})
 
-  @doc "The message of `MDExNative.InvalidInputError` for `reason`."
-  @spec invalid_input_message(:invalid_utf8 | :invalid_document) :: String.t()
-  def invalid_input_message(reason), do: call({:invalid_input_message, [reason]})
-
-  @doc "The default of every `MDExNative.Comrak` struct, as the `MDExPure` struct of the same name."
+  @doc "The default of every `MDExNative.Comrak` struct, as the `MDEx` struct of the same name, or `MDExPure.Document` for the root."
   @spec structs() :: [struct()]
   def structs, do: call({:structs, []})
 
@@ -143,8 +138,6 @@ defmodule MDExPure.Test.Reference do
   end
 
   @spec native(call()) :: term()
-  defp native({:invalid_input_message, [reason]}), do: Exception.message(struct!(MDExNative.InvalidInputError, reason: reason))
-
   defp native({:safe_html, args}), do: apply(MDExNative.Ammonia, :safe_html, args)
 
   defp native({:invalid_documents, [function, args_list]}) do
@@ -166,11 +159,12 @@ defmodule MDExPure.Test.Reference do
         do: Fixtures.to_pure(module.__struct__())
   end
 
-  defp native({function, [%MDExPure.Document{} = document, options]}), do: native({function, [to_native(document), options]})
+  defp native({function, [document, options]}) when function in [:document_to_html, :document_to_xml, :document_to_commonmark] and is_map(document),
+    do: apply(@native, function, [document |> MDExPure.Document.from_root() |> to_native(), options])
 
   defp native({function, args}) do
     case apply(@native, function, args) do
-      {:ok, %{__struct__: _module} = document} -> {:ok, Fixtures.to_pure(document)}
+      {:ok, %{__struct__: _module} = document} -> {:ok, document |> Fixtures.to_pure() |> MDExPure.Document.to_root()}
       result -> result
     end
   end
@@ -180,7 +174,8 @@ defmodule MDExPure.Test.Reference do
     fields = node |> Map.delete(:__struct__) |> Map.new(fn {key, value} -> {key, to_native(value)} end)
 
     case Atom.to_string(module) do
-      "Elixir.MDExPure." <> name -> Map.put(fields, :__struct__, Module.concat(@native, name))
+      "Elixir.MDExPure.Document" -> Map.put(fields, :__struct__, Module.concat(@native, Document))
+      "Elixir.MDEx." <> name -> Map.put(fields, :__struct__, Module.concat(@native, name))
       _other -> Map.put(fields, :__struct__, module)
     end
   end

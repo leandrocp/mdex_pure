@@ -4,17 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - "priv/options.exs"
-      - "priv/options.sha"
-      - "lib/mix/tasks/mdex_pure.options.ex"
       - "lib/mdex_pure/options.ex"
       - "test/options_test.exs"
       - ".github/workflows/options.yml"
   pull_request:
     paths:
-      - "priv/options.exs"
-      - "priv/options.sha"
-      - "lib/mix/tasks/mdex_pure.options.ex"
       - "lib/mdex_pure/options.ex"
       - "test/options_test.exs"
       - ".github/workflows/options.yml"
@@ -36,9 +30,6 @@ jobs:
 
       - name: Install dependencies
         run: mix deps.get
-
-      - name: Check priv/options.exs against MDEx
-        run: mix mdex_pure.options --check
 
       - name: Run the options tests
         env:

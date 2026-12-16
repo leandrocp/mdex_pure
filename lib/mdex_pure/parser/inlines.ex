@@ -29,11 +29,10 @@ defmodule MDExPure.Parser.Inlines do
   import Bitwise, only: [>>>: 2]
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
-  alias MDExPure.{
+  alias MDEx.{
     Code,
     CommentInline,
     Emph,
-    Entity,
     Escaped,
     EscapedTag,
     HeexInline,
@@ -43,12 +42,10 @@ defmodule MDExPure.Parser.Inlines do
     Insert,
     LineBreak,
     Link,
-    Scanners,
     SoftBreak,
     Sourcepos,
     SpoileredText,
     Strikethrough,
-    Strings,
     Strong,
     Subscript,
     Superscript,
@@ -56,7 +53,10 @@ defmodule MDExPure.Parser.Inlines do
     WikiLink
   }
 
-  alias MDExPure.{Math, ShortCode, Text, Unicode}
+  alias MDExPure.{Entity, Scanners, Strings}
+
+  alias MDEx.{Math, ShortCode, Text}
+  alias MDExPure.Unicode
   alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
 
@@ -153,7 +153,7 @@ defmodule MDExPure.Parser.Inlines do
           max_ref_size: non_neg_integer(),
           ref_size: non_neg_integer(),
           footnote_next: pos_integer(),
-          footnote_defs: [MDExPure.FootnoteDefinition.t()]
+          footnote_defs: [MDEx.FootnoteDefinition.t()]
         }
 
   @typedoc "A link reference definition as `parse_reference_inline/1` reads it, with the label as written."
@@ -333,7 +333,7 @@ defmodule MDExPure.Parser.Inlines do
   @typep math_scan :: {t(), nil} | {t(), Math.t(), offset()}
 
   @typep spanning_node ::
-           Code.t() | MDExPure.FootnoteReference.t() | HeexInline.t() | HtmlInline.t() | Image.t() | Link.t() | Math.t() | WikiLink.t()
+           Code.t() | MDEx.FootnoteReference.t() | HeexInline.t() | HtmlInline.t() | Image.t() | Link.t() | Math.t() | WikiLink.t()
 
   @typep attributed_node :: Code.t() | Image.t() | Link.t()
 
@@ -549,7 +549,7 @@ defmodule MDExPure.Parser.Inlines do
   defp block_id(%{name: name, line: marker_line, column: column}, line, offsets) do
     column = column + if(marker_line < tuple_size(offsets), do: elem(offsets, marker_line), else: 0)
     line = line + marker_line
-    [{:node, %MDExPure.BlockId{name: name, sourcepos: %Sourcepos{start: {line, column}, end: {line, column + byte_size(name)}}}}]
+    [{:node, %MDEx.BlockId{name: name, sourcepos: %Sourcepos{start: {line, column}, end: {line, column + byte_size(name)}}}}]
   end
 
   # What comrak does with a new `Subject`: `parse_inline` until the input ends,
@@ -964,7 +964,7 @@ defmodule MDExPure.Parser.Inlines do
         subject = %{subject | refmap: nested.refmap}
 
         if Enum.any?(nodes, &footnote_content?/1) do
-          reference = %MDExPure.FootnoteReference{name: name, texts: [], ref_num: 0, ix: 0, sourcepos: sourcepos(subject, startpos, endpos)}
+          reference = %MDEx.FootnoteReference{name: name, texts: [], ref_num: 0, ix: 0, sourcepos: sourcepos(subject, startpos, endpos)}
           {subject, reference} = adjust_node_newlines(subject, reference, endpos + 1, endpos + 1 - startpos, 0)
           definition = footnote_definition(name, nodes, reference.sourcepos, subject.escaped_pipes)
           subject = update_in(subject.refmap.footnote_defs, &[definition | &1])
@@ -1033,13 +1033,13 @@ defmodule MDExPure.Parser.Inlines do
   # reference is, and its paragraph starts after the `^[` and ends with the
   # last node of the content. In a table cell, `EscapedPipes::restore` moves
   # both as blocks.
-  @spec footnote_definition(binary(), [inline()], Sourcepos.t(), Table.positions()) :: MDExPure.FootnoteDefinition.t()
+  @spec footnote_definition(binary(), [inline()], Sourcepos.t(), Table.positions()) :: MDEx.FootnoteDefinition.t()
   defp footnote_definition(name, nodes, %Sourcepos{start: {line, column} = start, end: stop}, escaped_pipes) do
     %{sourcepos: %Sourcepos{end: content_end}} = List.last(nodes)
     paragraph_start = Table.restore_block_start(escaped_pipes, {line, column + 2})
-    paragraph = %MDExPure.Paragraph{nodes: nodes, sourcepos: %Sourcepos{start: paragraph_start, end: content_end}}
+    paragraph = %MDEx.Paragraph{nodes: nodes, sourcepos: %Sourcepos{start: paragraph_start, end: content_end}}
     sourcepos = %Sourcepos{start: Table.restore_block_start(escaped_pipes, start), end: Table.restore_position(escaped_pipes, stop)}
-    %MDExPure.FootnoteDefinition{name: name, total_references: 0, nodes: [paragraph], sourcepos: sourcepos}
+    %MDEx.FootnoteDefinition{name: name, total_references: 0, nodes: [paragraph], sourcepos: sourcepos}
   end
 
   @spec handle_code_math(t(), offset()) :: math_scan()
@@ -1637,7 +1637,7 @@ defmodule MDExPure.Parser.Inlines do
   @spec task_item(task_kind(), marker :: binary(), literal :: binary(), [Spx.item()], stop :: pos_integer(), relaxed :: boolean() | nil, [inline()]) ::
           task_result() | nil
   defp task_item(:cell, marker, literal, items, stop, _relaxed, []) when stop == byte_size(literal),
-    do: {nil, [%MDExPure.TaskItem{checked: marker != "", marker: marker, sourcepos: joined_sourcepos(items)}]}
+    do: {nil, [%MDEx.TaskItem{checked: marker != "", marker: marker, sourcepos: joined_sourcepos(items)}]}
 
   defp task_item(:cell, _marker, _literal, _items, _stop, _relaxed, _nodes), do: nil
 
@@ -1718,7 +1718,7 @@ defmodule MDExPure.Parser.Inlines do
       %{brackets: [{_image, _position, _bracket_after, {:text, %Sourcepos{start: start}, _literal}, outer} | brackets], depth: depth} = subject
       %Sourcepos{end: stop} = sourcepos(subject, pos, pos)
 
-      reference = %MDExPure.FootnoteReference{
+      reference = %MDEx.FootnoteReference{
         name: label,
         texts: [{"^" <> label, byte_size(label) + 1}],
         ref_num: 0,

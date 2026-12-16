@@ -1,7 +1,8 @@
 defmodule MDExPure.Parser.Footnotes do
   @moduledoc false
 
-  alias MDExPure.{FootnoteDefinition, FootnoteReference, Strings}
+  alias MDEx.{FootnoteDefinition, FootnoteReference}
+  alias MDExPure.Strings
 
   @typedoc "The normalized names of the footnote definitions of a document."
   @type labels :: MapSet.t(label())
@@ -148,7 +149,7 @@ defmodule MDExPure.Parser.Footnotes do
       {:duplicate, node} ->
         if leave, do: [%{node | nodes: resolve_unwalked(node.nodes, state)}], else: []
 
-      %MDExPure.CalloutTitle{nodes: nodes} = title ->
+      %MDEx.CalloutTitle{nodes: nodes} = title ->
         case resolve(nodes, state, leave) do
           [] -> []
           nodes -> [%{title | nodes: nodes}]

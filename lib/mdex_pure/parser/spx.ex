@@ -1,7 +1,7 @@
 defmodule MDExPure.Parser.Spx do
   @moduledoc false
 
-  alias MDExPure.Sourcepos
+  alias MDEx.Sourcepos
 
   @typedoc "A text that was joined into a longer one: where it is in the document and how many bytes it has."
   @type item :: {Sourcepos.t(), size :: non_neg_integer()}

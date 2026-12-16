@@ -15,16 +15,16 @@ defmodule MDExPure do
   `MDExPure.Options` documents and validates every option; an unknown option or a value of the
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDExPure.Options{}` that `MDExPure.Options.validate/1` returns without checking it again.
-  Markdown that is not valid UTF-8 returns `{:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}`.
+  Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
   `anchorize/1` and `dangerous_url?/1` work. `markdown_to_html/2` and `document_to_html/2`
-  return `{:error, %MDExPure.NotImplementedError{option: option}}` when `sanitize:` or
+  return `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
   `syntax_highlight:` is set, because neither is ported yet. `safe_html/2` escapes without a sanitizer
   and raises it for any `sanitize:` but `nil` or `false`.
   """
 
+  @behaviour MDEx.Parser
+
   alias MDExPure.Html
-  alias MDExPure.InvalidInputError
-  alias MDExPure.NotImplementedError
   alias MDExPure.Parser.Blocks
   alias MDExPure.Xml
 
@@ -37,66 +37,65 @@ defmodule MDExPure do
   @typedoc "Options as a `MDExPure.Options` struct, a keyword list or a map."
   @type options :: MDExPure.Options.t() | [MDExPure.Options.option()] | map()
 
-  @typedoc "A node of a document: the `MDExPure.Document` or one of the blocks and inlines under it."
+  @typedoc "A node of a document: one of the `MDEx` node structs."
   @type ast_node ::
-          MDExPure.Document.t()
-          | MDExPure.FrontMatter.t()
-          | MDExPure.BlockQuote.t()
-          | MDExPure.List.t()
-          | MDExPure.ListItem.t()
-          | MDExPure.DescriptionList.t()
-          | MDExPure.DescriptionItem.t()
-          | MDExPure.DescriptionTerm.t()
-          | MDExPure.DescriptionDetails.t()
-          | MDExPure.CodeBlock.t()
-          | MDExPure.HtmlBlock.t()
-          | MDExPure.Paragraph.t()
-          | MDExPure.Heading.t()
-          | MDExPure.ThematicBreak.t()
-          | MDExPure.FootnoteDefinition.t()
-          | MDExPure.FootnoteReference.t()
-          | MDExPure.Table.t()
-          | MDExPure.TableRow.t()
-          | MDExPure.TableCell.t()
-          | MDExPure.GridTable.t()
-          | MDExPure.GridTableRow.t()
-          | MDExPure.GridTableCell.t()
-          | MDExPure.Text.t()
-          | MDExPure.TaskItem.t()
-          | MDExPure.SoftBreak.t()
-          | MDExPure.LineBreak.t()
-          | MDExPure.Code.t()
-          | MDExPure.HtmlInline.t()
-          | MDExPure.Raw.t()
-          | MDExPure.Emph.t()
-          | MDExPure.Strong.t()
-          | MDExPure.Strikethrough.t()
-          | MDExPure.Highlight.t()
-          | MDExPure.Insert.t()
-          | MDExPure.Superscript.t()
-          | MDExPure.Link.t()
-          | MDExPure.Image.t()
-          | MDExPure.ShortCode.t()
-          | MDExPure.Math.t()
-          | MDExPure.MathBlock.t()
-          | MDExPure.MultilineBlockQuote.t()
-          | MDExPure.Escaped.t()
-          | MDExPure.WikiLink.t()
-          | MDExPure.Underline.t()
-          | MDExPure.Subscript.t()
-          | MDExPure.SpoileredText.t()
-          | MDExPure.Subtext.t()
-          | MDExPure.EscapedTag.t()
-          | MDExPure.Alert.t()
-          | MDExPure.BlockId.t()
-          | MDExPure.LinkReferenceDefinition.t()
-          | MDExPure.CommentInline.t()
-          | MDExPure.MultilineComment.t()
-          | MDExPure.Callout.t()
-          | MDExPure.CalloutTitle.t()
-          | MDExPure.BlockDirective.t()
-          | MDExPure.HeexBlock.t()
-          | MDExPure.HeexInline.t()
+          MDEx.FrontMatter.t()
+          | MDEx.BlockQuote.t()
+          | MDEx.List.t()
+          | MDEx.ListItem.t()
+          | MDEx.DescriptionList.t()
+          | MDEx.DescriptionItem.t()
+          | MDEx.DescriptionTerm.t()
+          | MDEx.DescriptionDetails.t()
+          | MDEx.CodeBlock.t()
+          | MDEx.HtmlBlock.t()
+          | MDEx.Paragraph.t()
+          | MDEx.Heading.t()
+          | MDEx.ThematicBreak.t()
+          | MDEx.FootnoteDefinition.t()
+          | MDEx.FootnoteReference.t()
+          | MDEx.Table.t()
+          | MDEx.TableRow.t()
+          | MDEx.TableCell.t()
+          | MDEx.GridTable.t()
+          | MDEx.GridTableRow.t()
+          | MDEx.GridTableCell.t()
+          | MDEx.Text.t()
+          | MDEx.TaskItem.t()
+          | MDEx.SoftBreak.t()
+          | MDEx.LineBreak.t()
+          | MDEx.Code.t()
+          | MDEx.HtmlInline.t()
+          | MDEx.Raw.t()
+          | MDEx.Emph.t()
+          | MDEx.Strong.t()
+          | MDEx.Strikethrough.t()
+          | MDEx.Highlight.t()
+          | MDEx.Insert.t()
+          | MDEx.Superscript.t()
+          | MDEx.Link.t()
+          | MDEx.Image.t()
+          | MDEx.ShortCode.t()
+          | MDEx.Math.t()
+          | MDEx.MathBlock.t()
+          | MDEx.MultilineBlockQuote.t()
+          | MDEx.Escaped.t()
+          | MDEx.WikiLink.t()
+          | MDEx.Underline.t()
+          | MDEx.Subscript.t()
+          | MDEx.SpoileredText.t()
+          | MDEx.Subtext.t()
+          | MDEx.EscapedTag.t()
+          | MDEx.Alert.t()
+          | MDEx.BlockId.t()
+          | MDEx.LinkReferenceDefinition.t()
+          | MDEx.CommentInline.t()
+          | MDEx.MultilineComment.t()
+          | MDEx.Callout.t()
+          | MDEx.CalloutTitle.t()
+          | MDEx.BlockDirective.t()
+          | MDEx.HeexBlock.t()
+          | MDEx.HeexInline.t()
 
   @doc """
   The comrak release this version of mdex_pure matches.
@@ -104,51 +103,76 @@ defmodule MDExPure do
   @spec comrak_version() :: String.t()
   def comrak_version, do: @comrak_version
 
-  @spec parse_document(markdown(), MDExPure.options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
+  @impl true
+  @spec validate_options(MDEx.Parser.options_input()) :: {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t()}
+  defdelegate validate_options(options), to: MDExPure.Options, as: :validate
+
+  @impl true
+  @spec parse_document(markdown(), MDExPure.options()) ::
+          {:ok, MDEx.Parser.document()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
   def parse_document(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget], {:markdown, markdown}), do: {:ok, Blocks.parse(markdown, options)}
+    with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
+         do: {:ok, markdown |> Blocks.parse(options) |> MDExPure.Document.to_root()}
   end
 
-  @spec markdown_to_html(markdown(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
+  @impl true
+  @spec markdown_to_html(markdown(), MDExPure.options()) ::
+          {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
          do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
-  @spec document_to_html(MDExPure.Document.t(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
-  def document_to_html(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, document}), do: {:ok, Html.format_document(document, options)}
+  @impl true
+  @spec document_to_html(MDEx.Parser.document(), MDExPure.options()) ::
+          {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
+  def document_to_html(root, options \\ []) when is_map(root) do
+    document = MDExPure.Document.from_root(root)
+
+    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document}),
+         do: {:ok, Html.format_document(document, options)}
   end
 
-  @spec markdown_to_xml(markdown(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
+  @impl true
+  @spec markdown_to_xml(markdown(), MDExPure.options()) ::
+          {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
          do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
-  @spec document_to_xml(MDExPure.Document.t(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
-  def document_to_xml(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, [], {:document, document}), do: {:ok, Xml.format_document(document, options)}
+  @impl true
+  @spec document_to_xml(MDEx.Parser.document(), MDExPure.options()) ::
+          {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
+  def document_to_xml(root, options \\ []) when is_map(root) do
+    document = MDExPure.Document.from_root(root)
+    with {:ok, options} <- options(options, [], {:document, root, document}), do: {:ok, Xml.format_document(document, options)}
   end
 
-  @spec document_to_commonmark(MDExPure.Document.t(), MDExPure.options()) :: {:ok, markdown()} | {:error, Exception.t()}
-  def document_to_commonmark(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, [], {:document, document}), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
+  @impl true
+  @spec document_to_commonmark(MDEx.Parser.document(), MDExPure.options()) ::
+          {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
+  def document_to_commonmark(root, options \\ []) when is_map(root) do
+    document = MDExPure.Document.from_root(root)
+    with {:ok, options} <- options(options, [], {:document, root, document}), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
   end
 
+  @impl true
   @spec anchorize(String.t()) :: String.t()
   def anchorize(text) when is_binary(text), do: MDExPure.Anchorizer.new() |> MDExPure.Anchorizer.anchorize(text) |> elem(0)
 
+  @impl true
   @spec dangerous_url?(String.t()) :: boolean()
   def dangerous_url?(url) when is_binary(url), do: Html.dangerous_url(url)
 
+  @impl true
   @doc """
   Escapes the HTML a caller already has, as `MDExNative.Ammonia.safe_html/2` does without a sanitizer.
 
   With `sanitize: nil` or `sanitize: false`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
   unless `escape_curly_braces_in_code: false`, and with `escape_content: true` the whole string is then
   escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default, raises
-  `MDExPure.NotImplementedError`, because the sanitizer is not ported yet. An unknown option and HTML that
+  `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option and HTML that
   is not valid UTF-8 raise `ArgumentError`, as in mdex_native, and so does an `escape_content:` or
   `escape_curly_braces_in_code:` that is not a boolean.
   """
@@ -165,7 +189,7 @@ defmodule MDExPure do
       not String.valid?(html) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(options, :escape_content)) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(options, :escape_curly_braces_in_code)) -> raise ArgumentError, "argument error"
-      Keyword.fetch!(options, :sanitize) not in [nil, false] -> raise NotImplementedError, option: :sanitize
+      Keyword.fetch!(options, :sanitize) not in [nil, false] -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
       true -> escape_html(html, Keyword.fetch!(options, :escape_curly_braces_in_code), Keyword.fetch!(options, :escape_content))
     end
   end
@@ -177,23 +201,31 @@ defmodule MDExPure do
     MDExPure.CodeBraces.unescape_entities(html)
   end
 
-  @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget], {:markdown, markdown()} | {:document, MDExPure.Document.t()}) ::
+  @spec options(
+          MDExPure.options(),
+          [:sanitize | :syntax_highlight | :budget],
+          {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t()}
+        ) ::
           {:ok, MDExPure.Options.t()}
-          | {:error, NimbleOptions.ValidationError.t() | InvalidInputError.t() | NotImplementedError.t()}
+          | {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t() | MDEx.DecodeError.t() | MDEx.UnsupportedOptionError.t()}
   defp options(options, unported, input) do
     with {:ok, validated} <- MDExPure.Options.validate(options),
          :ok <- check_input(input),
          nil <- Enum.find(unported, &set?(&1, validated)) do
       {:ok, validated}
     else
-      option when option in [:sanitize, :syntax_highlight, :budget] -> {:error, %NotImplementedError{option: option}}
+      option when option in [:sanitize, :syntax_highlight, :budget] -> {:error, %MDEx.UnsupportedOptionError{option: option, parser: __MODULE__}}
       {:error, _error} = error -> error
     end
   end
 
-  @spec check_input({:markdown, markdown()} | {:document, MDExPure.Document.t()}) :: :ok | {:error, InvalidInputError.t()}
-  defp check_input({:markdown, markdown}), do: if(String.valid?(markdown), do: :ok, else: {:error, %InvalidInputError{reason: :invalid_utf8}})
-  defp check_input({:document, document}), do: MDExPure.DocumentCheck.check(document)
+  @spec check_input({:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t()}) ::
+          :ok | {:error, MDEx.InvalidInputError.t() | MDEx.DecodeError.t()}
+  defp check_input({:markdown, markdown}), do: if(String.valid?(markdown), do: :ok, else: {:error, %MDEx.InvalidInputError{found: markdown}})
+
+  defp check_input({:document, root, document}) do
+    with :invalid <- MDExPure.DocumentCheck.check(document), do: {:error, %MDEx.DecodeError{document: root}}
+  end
 
   @spec set?(:sanitize | :syntax_highlight | :budget, MDExPure.Options.t()) :: boolean()
   defp set?(:sanitize, %MDExPure.Options{sanitize: sanitize}), do: sanitize not in [nil, false]

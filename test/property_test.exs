@@ -471,9 +471,9 @@ defmodule MDExPure.PropertyTest do
           ) do
       html = Enum.join(pieces)
       options = [extension: [phoenix_heex: phoenix_heex]]
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, options)
 
-      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, options)} == {html, reference}
+      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, options)} == {html, reference}
     end
   end
 
@@ -1177,7 +1177,7 @@ defmodule MDExPure.PropertyTest do
       else
         for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
           assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, []])
-          assert {markdown, {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}} == {markdown, apply(MDExPure, function, [markdown, []])}
+          assert {markdown, {:error, %MDEx.InvalidInputError{found: markdown}}} == {markdown, apply(MDExPure, function, [markdown, []])}
         end
       end
     end

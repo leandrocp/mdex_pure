@@ -142,11 +142,12 @@ defmodule MDExPure.Test.Fixtures do
   end
 
   @doc """
-  Turns `MDExNative.Comrak` structs into the `MDExPure` structs of the same name.
+  Turns `MDExNative.Comrak` structs into the `MDEx` structs of the same name, and the root into `MDExPure.Document`.
   """
   def to_pure(%module{} = node) do
     ["MDExNative", "Comrak", name] = Module.split(module)
-    struct!(Module.concat(MDExPure, name), Map.new(Map.from_struct(node), fn {key, value} -> {key, to_pure(value)} end))
+    target = if name == "Document", do: MDExPure.Document, else: Module.concat(MDEx, name)
+    struct!(target, Map.new(Map.from_struct(node), fn {key, value} -> {key, to_pure(value)} end))
   end
 
   def to_pure(nodes) when is_list(nodes), do: Enum.map(nodes, &to_pure/1)

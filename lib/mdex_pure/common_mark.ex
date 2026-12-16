@@ -106,7 +106,7 @@ defmodule MDExPure.CommonMark do
   defp writes_front_matter?(tree, options) do
     case Tree.first_child(tree, 0) do
       nil -> false
-      first -> Tree.is?(tree, first, MDExPure.FrontMatter) and front_matter_holds?(tree, first, options)
+      first -> Tree.is?(tree, first, MDEx.FrontMatter) and front_matter_holds?(tree, first, options)
     end
   end
 
@@ -427,10 +427,10 @@ defmodule MDExPure.CommonMark do
   @spec custom_escapes?(state(), Tree.id(), char()) :: boolean()
   defp custom_escapes?(%{custom_escape: nil}, _node, _c), do: false
 
-  defp custom_escapes?(%{custom_escape: :wikilink_title} = st, node, c), do: c == ?| and not Tree.is?(st.tree, node, MDExPure.WikiLink)
+  defp custom_escapes?(%{custom_escape: :wikilink_title} = st, node, c), do: c == ?| and not Tree.is?(st.tree, node, MDEx.WikiLink)
 
   defp custom_escapes?(%{custom_escape: :table} = st, node, c),
-    do: c == ?| and not Tree.is?(st.tree, node, [MDExPure.Table, MDExPure.TableRow, MDExPure.TableCell])
+    do: c == ?| and not Tree.is?(st.tree, node, [MDEx.Table, MDEx.TableRow, MDEx.TableCell])
 
   @spec outc(state(), char(), :normal | :url | :title | :wikilink_url, binary()) :: state()
   defp outc(st, c, escaping, rest) do
@@ -441,7 +441,7 @@ defmodule MDExPure.CommonMark do
 
     edges_line =
       st.begin_line or st.begin_content or
-        if(first_rest == nil, do: not Tree.is?(st.tree, st.node, MDExPure.Text), else: first_rest in [?\n, ?\r])
+        if(first_rest == nil, do: not Tree.is?(st.tree, st.node, MDEx.Text), else: first_rest in [?\n, ?\r])
 
     marks_block =
       rest == "" and c in [?\t, ?\v, ?\f] and (c != ?\t or not st.begin_line) and marks_block?(st, following_content(st, st.node))
@@ -513,16 +513,16 @@ defmodule MDExPure.CommonMark do
 
       next ->
         case value(st, next) do
-          %MDExPure.Text{literal: literal} ->
+          %MDEx.Text{literal: literal} ->
             first_byte(literal)
 
-          %MDExPure.Escaped{} ->
+          %MDEx.Escaped{} ->
             if backslashed_char(st, next), do: ?\\, else: first_byte(Tree.collect_text(st.tree, next))
 
-          %MDExPure.CommentInline{} ->
+          %MDEx.CommentInline{} ->
             ?%
 
-          %MDExPure.ShortCode{} = shortcode ->
+          %MDEx.ShortCode{} = shortcode ->
             if writes_shortcode?(st, next, shortcode), do: ?:, else: 0
 
           _ ->
@@ -618,7 +618,7 @@ defmodule MDExPure.CommonMark do
 
           true ->
             swallows =
-              if Tree.is?(st.tree, child, MDExPure.FootnoteDefinition) do
+              if Tree.is?(st.tree, child, MDEx.FootnoteDefinition) do
                 case st.tree |> Tree.reverse_children(child) |> Enum.find(&(not empty_paragraph?(st, &1))) do
                   nil -> false
                   block -> stays_open?(st, block)
@@ -646,7 +646,7 @@ defmodule MDExPure.CommonMark do
     kind = Tree.kind(st.tree, id)
 
     st =
-      if (entering and Tree.block?(st.tree, id) and Tree.previous_sibling(st.tree, id) != nil) or (not entering and kind == MDExPure.List) do
+      if (entering and Tree.block?(st.tree, id) and Tree.previous_sibling(st.tree, id) != nil) or (not entering and kind == MDEx.List) do
         parent = Tree.parent(st.tree, id)
         %{st | in_tight_list_item: parent != nil and tight_container?(st, parent)}
       else
@@ -667,65 +667,65 @@ defmodule MDExPure.CommonMark do
 
     case node do
       %MDExPure.Document{} -> {st, true}
-      %MDExPure.FrontMatter{} -> {format_front_matter(st, id, node, entering), true}
-      %MDExPure.BlockQuote{} -> {format_block_quote(st, entering), true}
-      %MDExPure.List{} -> {format_list(st, id, node, entering), true}
-      %MDExPure.ListItem{} -> {format_item(st, id, entering), true}
-      %MDExPure.DescriptionList{} -> {format_description_list(st, id, entering), true}
-      %MDExPure.DescriptionItem{} -> {format_description_item(st, id, entering), true}
-      %MDExPure.DescriptionTerm{} -> {st, true}
-      %MDExPure.DescriptionDetails{} -> {format_description_details(st, id, entering), true}
-      %MDExPure.Heading{} -> {format_heading(st, id, node, entering), true}
-      %MDExPure.CodeBlock{} -> {format_code_block(st, id, node, entering), true}
-      %MDExPure.HtmlBlock{} -> {format_html_block(st, node, entering), true}
-      %MDExPure.HeexBlock{} -> {format_heex_block(st, id, node, entering), true}
-      %MDExPure.ThematicBreak{} -> {format_thematic_break(st, id, entering), true}
-      %MDExPure.LinkReferenceDefinition{} -> {format_link_reference_definition(st, id, node, entering), true}
-      %MDExPure.Paragraph{} -> {format_paragraph(st, entering), true}
-      %MDExPure.Text{literal: literal} -> {format_text(st, literal, id, entering), true}
-      %MDExPure.LineBreak{} -> {format_line_break(st, entering), true}
-      %MDExPure.SoftBreak{} -> {format_soft_break(st, entering), true}
-      %MDExPure.Code{literal: literal} -> {format_code(st, id, literal, entering), true}
-      %MDExPure.HtmlInline{literal: literal} -> {format_html_inline(st, id, literal, entering), true}
-      %MDExPure.HeexInline{literal: literal} -> {format_heex_inline(st, id, literal, entering), true}
-      %MDExPure.Raw{literal: literal} -> {if(entering, do: lit(st, literal), else: st), true}
-      %MDExPure.Strong{} -> {format_emphasis(st, id, entering, true), true}
-      %MDExPure.Emph{} -> {format_emphasis(st, id, entering, false), true}
-      %MDExPure.TaskItem{} -> {format_task_item(st, id, node, entering), true}
-      %MDExPure.Strikethrough{} -> {format_strikethrough(st, entering), true}
-      %MDExPure.Highlight{} -> {write_flanked(st, "==", ?=, entering), true}
-      %MDExPure.Insert{} -> {write_flanked(st, "++", ?+, entering), true}
-      %MDExPure.Superscript{} -> {lit(st, "^"), true}
-      %MDExPure.Link{} -> format_link(st, id, node, entering)
-      %MDExPure.Image{} -> {format_image(st, id, node, entering), true}
-      %MDExPure.ShortCode{} -> {format_shortcode(st, id, node, entering), true}
-      %{__struct__: kind} when kind in [MDExPure.Table, MDExPure.TableRow] and not extension.table -> {st, true}
-      %MDExPure.TableCell{} when not extension.table -> {format_paragraph(st, entering), true}
-      %MDExPure.Table{} -> {format_table(st, id, entering), true}
-      %MDExPure.TableRow{} -> {format_table_row(st, id, entering), true}
-      %MDExPure.TableCell{} -> {format_table_cell(st, id, entering), true}
-      %{__struct__: kind} when kind in [MDExPure.GridTable, MDExPure.GridTableRow] and not extension.grid_table -> {st, true}
-      %MDExPure.GridTable{} -> {format_grid_table(st, id, node), false}
-      %MDExPure.GridTableCell{} -> {st, true}
-      %MDExPure.FootnoteDefinition{name: name} -> {format_footnote_definition(st, id, name, entering), true}
-      %MDExPure.FootnoteReference{name: name} -> {format_footnote_reference(st, name, entering), true}
-      %MDExPure.MultilineBlockQuote{} -> {format_block_quote(st, entering), true}
-      %MDExPure.Escaped{} -> {format_escaped(st, id, :normal), false}
-      %MDExPure.Math{} -> {format_math(st, id, node, entering), true}
-      %MDExPure.MathBlock{} -> {format_math_block(st, id, node, entering), true}
-      %MDExPure.WikiLink{} -> format_wikilink(st, id, node, entering)
-      %MDExPure.Underline{} -> {%{write_flanked(st, "__", ?_, entering) | after_underscores: true}, true}
-      %MDExPure.Subscript{} -> {write_tildes(st, "~", entering), true}
-      %MDExPure.SpoileredText{} -> {lit(st, "||"), true}
-      %MDExPure.EscapedTag{literal: literal} -> {output(st, literal, false, :normal), true}
-      %MDExPure.Alert{} -> {format_alert(st, node, entering), true}
-      %MDExPure.Callout{} -> {format_callout(st, id, node, entering), true}
-      %MDExPure.CalloutTitle{} -> {format_callout_title(st, id, entering), true}
-      %MDExPure.Subtext{} -> {format_subtext(st, entering), true}
-      %MDExPure.BlockDirective{} -> {format_block_directive(st, id, node, entering), true}
-      %MDExPure.BlockId{name: name} -> {format_block_id(st, name, entering), true}
-      %MDExPure.CommentInline{literal: literal} -> {format_comment_inline(st, id, literal, entering), true}
-      %MDExPure.MultilineComment{} -> {format_multiline_comment(st, id, node, entering), true}
+      %MDEx.FrontMatter{} -> {format_front_matter(st, id, node, entering), true}
+      %MDEx.BlockQuote{} -> {format_block_quote(st, entering), true}
+      %MDEx.List{} -> {format_list(st, id, node, entering), true}
+      %MDEx.ListItem{} -> {format_item(st, id, entering), true}
+      %MDEx.DescriptionList{} -> {format_description_list(st, id, entering), true}
+      %MDEx.DescriptionItem{} -> {format_description_item(st, id, entering), true}
+      %MDEx.DescriptionTerm{} -> {st, true}
+      %MDEx.DescriptionDetails{} -> {format_description_details(st, id, entering), true}
+      %MDEx.Heading{} -> {format_heading(st, id, node, entering), true}
+      %MDEx.CodeBlock{} -> {format_code_block(st, id, node, entering), true}
+      %MDEx.HtmlBlock{} -> {format_html_block(st, node, entering), true}
+      %MDEx.HeexBlock{} -> {format_heex_block(st, id, node, entering), true}
+      %MDEx.ThematicBreak{} -> {format_thematic_break(st, id, entering), true}
+      %MDEx.LinkReferenceDefinition{} -> {format_link_reference_definition(st, id, node, entering), true}
+      %MDEx.Paragraph{} -> {format_paragraph(st, entering), true}
+      %MDEx.Text{literal: literal} -> {format_text(st, literal, id, entering), true}
+      %MDEx.LineBreak{} -> {format_line_break(st, entering), true}
+      %MDEx.SoftBreak{} -> {format_soft_break(st, entering), true}
+      %MDEx.Code{literal: literal} -> {format_code(st, id, literal, entering), true}
+      %MDEx.HtmlInline{literal: literal} -> {format_html_inline(st, id, literal, entering), true}
+      %MDEx.HeexInline{literal: literal} -> {format_heex_inline(st, id, literal, entering), true}
+      %MDEx.Raw{literal: literal} -> {if(entering, do: lit(st, literal), else: st), true}
+      %MDEx.Strong{} -> {format_emphasis(st, id, entering, true), true}
+      %MDEx.Emph{} -> {format_emphasis(st, id, entering, false), true}
+      %MDEx.TaskItem{} -> {format_task_item(st, id, node, entering), true}
+      %MDEx.Strikethrough{} -> {format_strikethrough(st, entering), true}
+      %MDEx.Highlight{} -> {write_flanked(st, "==", ?=, entering), true}
+      %MDEx.Insert{} -> {write_flanked(st, "++", ?+, entering), true}
+      %MDEx.Superscript{} -> {lit(st, "^"), true}
+      %MDEx.Link{} -> format_link(st, id, node, entering)
+      %MDEx.Image{} -> {format_image(st, id, node, entering), true}
+      %MDEx.ShortCode{} -> {format_shortcode(st, id, node, entering), true}
+      %{__struct__: kind} when kind in [MDEx.Table, MDEx.TableRow] and not extension.table -> {st, true}
+      %MDEx.TableCell{} when not extension.table -> {format_paragraph(st, entering), true}
+      %MDEx.Table{} -> {format_table(st, id, entering), true}
+      %MDEx.TableRow{} -> {format_table_row(st, id, entering), true}
+      %MDEx.TableCell{} -> {format_table_cell(st, id, entering), true}
+      %{__struct__: kind} when kind in [MDEx.GridTable, MDEx.GridTableRow] and not extension.grid_table -> {st, true}
+      %MDEx.GridTable{} -> {format_grid_table(st, id, node), false}
+      %MDEx.GridTableCell{} -> {st, true}
+      %MDEx.FootnoteDefinition{name: name} -> {format_footnote_definition(st, id, name, entering), true}
+      %MDEx.FootnoteReference{name: name} -> {format_footnote_reference(st, name, entering), true}
+      %MDEx.MultilineBlockQuote{} -> {format_block_quote(st, entering), true}
+      %MDEx.Escaped{} -> {format_escaped(st, id, :normal), false}
+      %MDEx.Math{} -> {format_math(st, id, node, entering), true}
+      %MDEx.MathBlock{} -> {format_math_block(st, id, node, entering), true}
+      %MDEx.WikiLink{} -> format_wikilink(st, id, node, entering)
+      %MDEx.Underline{} -> {%{write_flanked(st, "__", ?_, entering) | after_underscores: true}, true}
+      %MDEx.Subscript{} -> {write_tildes(st, "~", entering), true}
+      %MDEx.SpoileredText{} -> {lit(st, "||"), true}
+      %MDEx.EscapedTag{literal: literal} -> {output(st, literal, false, :normal), true}
+      %MDEx.Alert{} -> {format_alert(st, node, entering), true}
+      %MDEx.Callout{} -> {format_callout(st, id, node, entering), true}
+      %MDEx.CalloutTitle{} -> {format_callout_title(st, id, entering), true}
+      %MDEx.Subtext{} -> {format_subtext(st, entering), true}
+      %MDEx.BlockDirective{} -> {format_block_directive(st, id, node, entering), true}
+      %MDEx.BlockId{name: name} -> {format_block_id(st, name, entering), true}
+      %MDEx.CommentInline{literal: literal} -> {format_comment_inline(st, id, literal, entering), true}
+      %MDEx.MultilineComment{} -> {format_multiline_comment(st, id, node, entering), true}
     end
   end
 
@@ -743,13 +743,13 @@ defmodule MDExPure.CommonMark do
     if entering and not empty?(st, id), do: lit(st, "%%" <> literal <> "%%"), else: st
   end
 
-  @spec format_multiline_comment(state(), Tree.id(), MDExPure.MultilineComment.t(), boolean()) :: state()
+  @spec format_multiline_comment(state(), Tree.id(), MDEx.MultilineComment.t(), boolean()) :: state()
   defp format_multiline_comment(st, id, %{literal: literal, closed: closed}, entering) do
     if entering and st.options.extension.ofm_comments and multiline_comment_holds?(literal) do
       st = if follows_marker?(st, id), do: st, else: blankline(st)
       st = lit(st, "%%" <> literal)
       parent = Tree.parent(st.tree, id)
-      fenced = parent != nil and Tree.is?(st.tree, parent, MDExPure.BlockDirective)
+      fenced = parent != nil and Tree.is?(st.tree, parent, MDEx.BlockDirective)
 
       st =
         if closed or fenced or Tree.next_sibling(st.tree, id) != nil do
@@ -761,7 +761,7 @@ defmodule MDExPure.CommonMark do
 
       next = next_block(st, id)
 
-      if next == nil or Tree.is?(st.tree, next, MDExPure.Paragraph),
+      if next == nil or Tree.is?(st.tree, next, MDEx.Paragraph),
         do: %{st | begin_content: true},
         else: blankline(st)
     else
@@ -775,7 +775,7 @@ defmodule MDExPure.CommonMark do
     not String.contains?(first_line, "%") and not String.contains?(literal, "%%") and not String.ends_with?(literal, "%")
   end
 
-  @spec format_front_matter(state(), Tree.id(), MDExPure.FrontMatter.t(), boolean()) :: state()
+  @spec format_front_matter(state(), Tree.id(), MDEx.FrontMatter.t(), boolean()) :: state()
   defp format_front_matter(st, id, %{literal: literal}, entering) do
     if entering and front_matter_holds?(st.tree, id, st.options),
       do: st |> lit(literal) |> cr(),
@@ -798,14 +798,14 @@ defmodule MDExPure.CommonMark do
     next = next_block(st, node)
 
     st =
-      if tight and ends_in_paragraph?(st, node) and next != nil and Tree.is?(st.tree, next, MDExPure.Paragraph) do
+      if tight and ends_in_paragraph?(st, node) and next != nil and Tree.is?(st.tree, next, MDEx.Paragraph) do
         %{st | in_tight_list_item: false} |> blankline() |> lit("")
       else
         st
       end
 
     st = %{st | prefix: binary_part(st.prefix, 0, byte_size(st.prefix) - 2)}
-    quotes = [MDExPure.BlockQuote, MDExPure.MultilineBlockQuote, MDExPure.Alert, MDExPure.Callout]
+    quotes = [MDEx.BlockQuote, MDEx.MultilineBlockQuote, MDEx.Alert, MDEx.Callout]
 
     st =
       if tight and next != nil and Tree.is?(st.tree, next, quotes),
@@ -815,13 +815,13 @@ defmodule MDExPure.CommonMark do
     blankline(st)
   end
 
-  @spec format_list(state(), Tree.id(), MDExPure.List.t(), boolean()) :: state()
+  @spec format_list(state(), Tree.id(), MDEx.List.t(), boolean()) :: state()
   defp format_list(st, id, list, true) do
     st = if list.list_type == :ordered, do: %{st | ol_stack: [list.start | st.ol_stack]}, else: st
     previous = previous_block(st, id)
     first = Tree.first_child(st.tree, id)
 
-    if previous != nil and Tree.is?(st.tree, previous, MDExPure.Paragraph) and first != nil and bare_bullets(st, first) == 1,
+    if previous != nil and Tree.is?(st.tree, previous, MDEx.Paragraph) and first != nil and bare_bullets(st, first) == 1,
       do: blankline(%{st | in_tight_list_item: false}),
       else: st
   end
@@ -836,10 +836,10 @@ defmodule MDExPure.CommonMark do
 
         next ->
           case value(st, next) do
-            %{__struct__: kind} when kind in [MDExPure.CodeBlock, MDExPure.List] ->
+            %{__struct__: kind} when kind in [MDEx.CodeBlock, MDEx.List] ->
               true
 
-            %MDExPure.HtmlBlock{literal: literal} ->
+            %MDEx.HtmlBlock{literal: literal} ->
               item = Tree.last_child(st.tree, id)
               String.starts_with?(literal, " ") and item != nil and (bare_bullets(st, item) > 0 or opens_with_indented_code?(st, item))
 
@@ -861,19 +861,19 @@ defmodule MDExPure.CommonMark do
       parent = Tree.parent(st.tree, ended)
 
       lists = [
-        MDExPure.ListItem,
-        MDExPure.TaskItem,
-        MDExPure.List,
-        MDExPure.DescriptionDetails,
-        MDExPure.DescriptionItem,
-        MDExPure.DescriptionList
+        MDEx.ListItem,
+        MDEx.TaskItem,
+        MDEx.List,
+        MDEx.DescriptionDetails,
+        MDEx.DescriptionItem,
+        MDEx.DescriptionList
       ]
 
       cond do
         parent == nil -> false
         Tree.is?(st.tree, parent, lists) -> ends_list_items?(st, block, parent)
-        Tree.is?(st.tree, parent, MDExPure.FootnoteDefinition) -> true
-        Tree.is?(st.tree, parent, MDExPure.BlockDirective) -> ended != block
+        Tree.is?(st.tree, parent, MDEx.FootnoteDefinition) -> true
+        Tree.is?(st.tree, parent, MDEx.BlockDirective) -> ended != block
         true -> false
       end
     else
@@ -886,7 +886,7 @@ defmodule MDExPure.CommonMark do
     with nil <- Tree.next_sibling(st.tree, item),
          list when list != nil <- Tree.parent(st.tree, item),
          next when next != nil <- next_block(st, list),
-         %MDExPure.HtmlBlock{literal: literal} <- value(st, next) do
+         %MDEx.HtmlBlock{literal: literal} <- value(st, next) do
       leading_count(literal, [?\s])
     else
       _ -> 0
@@ -908,7 +908,7 @@ defmodule MDExPure.CommonMark do
 
       first ->
         case value(st, first) do
-          %MDExPure.CodeBlock{} = code -> writes_indented_code?(st, first, code)
+          %MDEx.CodeBlock{} = code -> writes_indented_code?(st, first, code)
           _ -> false
         end
     end
@@ -916,7 +916,7 @@ defmodule MDExPure.CommonMark do
 
   @spec opens_below_marker?(state(), Tree.id()) :: boolean()
   defp opens_below_marker?(st, item) do
-    not Tree.is?(st.tree, item, MDExPure.TaskItem) and
+    not Tree.is?(st.tree, item, MDEx.TaskItem) and
       case Tree.first_child(st.tree, item) do
         nil -> true
         first -> empty_paragraph?(st, first) or starts_after_blank_line?(value(st, first))
@@ -930,7 +930,7 @@ defmodule MDExPure.CommonMark do
     else
       nested =
         with first when first != nil <- Tree.first_child(st.tree, item),
-             %MDExPure.List{list_type: :bullet} <- value(st, first) do
+             %MDEx.List{list_type: :bullet} <- value(st, first) do
           Tree.first_child(st.tree, first)
         else
           _ -> nil
@@ -946,7 +946,7 @@ defmodule MDExPure.CommonMark do
   @spec format_item(state(), Tree.id(), boolean()) :: state()
   defp format_item(st, id, entering) do
     list_id = Tree.parent(st.tree, id)
-    %MDExPure.List{} = list = value(st, list_id)
+    %MDEx.List{} = list = value(st, list_id)
     min_width = if opens_with_indented_code?(st, id), do: 0, else: following_html_block_indent(st, id) + 1
 
     {st, marker, marker_width} =
@@ -1008,9 +1008,9 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec item_start(MDExPure.ast_node(), MDExPure.List.t()) :: non_neg_integer()
-  defp item_start(%MDExPure.ListItem{start: start}, _list), do: start
-  defp item_start(_task_item, %MDExPure.List{start: start}), do: start
+  @spec item_start(MDExPure.ast_node(), MDEx.List.t()) :: non_neg_integer()
+  defp item_start(%MDEx.ListItem{start: start}, _list), do: start
+  defp item_start(_task_item, %MDEx.List{start: start}), do: start
 
   @spec spaces(integer()) :: binary()
   defp spaces(count) when count > 0, do: :binary.copy(" ", count)
@@ -1029,8 +1029,8 @@ defmodule MDExPure.CommonMark do
 
         next ->
           case value(st, next) do
-            %MDExPure.DescriptionList{} -> true
-            %MDExPure.CodeBlock{} = code -> writes_indented_code?(st, next, code)
+            %MDEx.DescriptionList{} -> true
+            %MDEx.CodeBlock{} = code -> writes_indented_code?(st, next, code)
             _ -> false
           end
       end
@@ -1045,7 +1045,7 @@ defmodule MDExPure.CommonMark do
 
   @spec format_description_item(state(), Tree.id(), boolean()) :: state()
   defp format_description_item(st, id, true) do
-    case st.tree |> Tree.children(id) |> Enum.find(&Tree.is?(st.tree, &1, MDExPure.DescriptionTerm)) do
+    case st.tree |> Tree.children(id) |> Enum.find(&Tree.is?(st.tree, &1, MDEx.DescriptionTerm)) do
       nil ->
         st
 
@@ -1069,7 +1069,7 @@ defmodule MDExPure.CommonMark do
 
       st =
         case value(st, item) do
-          %MDExPure.DescriptionItem{tight: true} -> %{st | need_cr: min(st.need_cr, 1)}
+          %MDEx.DescriptionItem{tight: true} -> %{st | need_cr: min(st.need_cr, 1)}
           _ -> st
         end
 
@@ -1080,7 +1080,7 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec format_heading(state(), Tree.id(), MDExPure.Heading.t(), boolean()) :: state()
+  @spec format_heading(state(), Tree.id(), MDEx.Heading.t(), boolean()) :: state()
   defp format_heading(st, id, heading, entering) do
     setext = writes_setext?(st, heading, id)
     header_attributes = st.options.extension.header_attributes
@@ -1103,7 +1103,7 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec writes_setext?(state(), MDExPure.Heading.t(), Tree.id()) :: boolean()
+  @spec writes_setext?(state(), MDEx.Heading.t(), Tree.id()) :: boolean()
   defp writes_setext?(st, heading, id) do
     heading.level <= 2 and Enum.any?(Tree.descendants(st.tree, id), &ends_line?(st, &1)) and not writes_nothing?(st, id)
   end
@@ -1111,10 +1111,10 @@ defmodule MDExPure.CommonMark do
   @spec ends_line?(state(), Tree.id()) :: boolean()
   defp ends_line?(st, id) do
     case value(st, id) do
-      %{__struct__: kind} when kind in [MDExPure.SoftBreak, MDExPure.LineBreak] ->
+      %{__struct__: kind} when kind in [MDEx.SoftBreak, MDEx.LineBreak] ->
         true
 
-      %{__struct__: kind, literal: literal} when kind in [MDExPure.HtmlInline, MDExPure.Raw, MDExPure.HeexInline] ->
+      %{__struct__: kind, literal: literal} when kind in [MDEx.HtmlInline, MDEx.Raw, MDEx.HeexInline] ->
         String.contains?(literal, ["\r", "\n"])
 
       _ ->
@@ -1154,8 +1154,8 @@ defmodule MDExPure.CommonMark do
 
               previous ->
                 case value(st, previous) do
-                  %MDExPure.CodeBlock{} = previous_code -> writes_indented_code?(st, previous, previous_code)
-                  %MDExPure.FootnoteDefinition{} -> true
+                  %MDEx.CodeBlock{} = previous_code -> writes_indented_code?(st, previous, previous_code)
+                  %MDEx.FootnoteDefinition{} -> true
                   _ -> false
                 end
             end
@@ -1170,8 +1170,8 @@ defmodule MDExPure.CommonMark do
 
                 previous ->
                   case value(st, previous) do
-                    %{__struct__: kind} when kind in [MDExPure.BlockQuote, MDExPure.Callout] -> true
-                    %MDExPure.Alert{multiline: multiline} -> not multiline
+                    %{__struct__: kind} when kind in [MDEx.BlockQuote, MDEx.Callout] -> true
+                    %MDEx.Alert{multiline: multiline} -> not multiline
                     _ -> false
                   end
               end
@@ -1214,7 +1214,7 @@ defmodule MDExPure.CommonMark do
         (Tree.previous_sibling(st.tree, id) != nil and st.in_tight_list_item) or
         case previous_block(st, id) do
           nil -> false
-          previous -> Tree.is?(st.tree, previous, [MDExPure.CodeBlock, MDExPure.DescriptionList, MDExPure.FootnoteDefinition])
+          previous -> Tree.is?(st.tree, previous, [MDEx.CodeBlock, MDEx.DescriptionList, MDEx.FootnoteDefinition])
         end or render.prefer_fenced or attributed or
         (isspace(:binary.at(literal, size - 1)) and isspace(:binary.at(literal, size - 2)))
 
@@ -1241,7 +1241,7 @@ defmodule MDExPure.CommonMark do
   defp blank_to_line_end?(<<>>), do: true
   defp blank_to_line_end?(_s), do: false
 
-  @spec format_html_block(state(), MDExPure.HtmlBlock.t(), boolean()) :: state()
+  @spec format_html_block(state(), MDEx.HtmlBlock.t(), boolean()) :: state()
   defp format_html_block(st, _block, false), do: st
 
   defp format_html_block(st, block, true) do
@@ -1263,7 +1263,7 @@ defmodule MDExPure.CommonMark do
     blankline(%{st | raw_block_open: closer != nil and ends_list_items?(st, st.node)})
   end
 
-  @spec format_heex_block(state(), Tree.id(), MDExPure.HeexBlock.t(), boolean()) :: state()
+  @spec format_heex_block(state(), Tree.id(), MDEx.HeexBlock.t(), boolean()) :: state()
   defp format_heex_block(st, _id, _block, false), do: st
 
   defp format_heex_block(st, id, block, true) do
@@ -1280,7 +1280,7 @@ defmodule MDExPure.CommonMark do
         end
 
       previous = previous_block(st, id)
-      absorbed = previous != nil and Tree.is?(st.tree, previous, [MDExPure.List, MDExPure.DescriptionList])
+      absorbed = previous != nil and Tree.is?(st.tree, previous, [MDEx.List, MDEx.DescriptionList])
 
       literal =
         if absorbed or st.callout_title_depth > 0,
@@ -1306,7 +1306,7 @@ defmodule MDExPure.CommonMark do
     st |> lit(if(underlines, do: "_____", else: "-----")) |> blankline()
   end
 
-  @spec format_link_reference_definition(state(), Tree.id(), MDExPure.LinkReferenceDefinition.t(), boolean()) :: state()
+  @spec format_link_reference_definition(state(), Tree.id(), MDEx.LinkReferenceDefinition.t(), boolean()) :: state()
   defp format_link_reference_definition(st, _id, _definition, false), do: st
 
   defp format_link_reference_definition(st, id, definition, true) do
@@ -1323,7 +1323,7 @@ defmodule MDExPure.CommonMark do
   @spec leads_tight_task_item?(state(), Tree.id()) :: boolean()
   defp leads_tight_task_item?(st, block) do
     parent = Tree.parent(st.tree, block)
-    previous_block(st, block) == nil and parent != nil and Tree.is?(st.tree, parent, MDExPure.TaskItem) and tight_container?(st, parent)
+    previous_block(st, block) == nil and parent != nil and Tree.is?(st.tree, parent, MDEx.TaskItem) and tight_container?(st, parent)
   end
 
   @spec format_paragraph(state(), boolean()) :: state()
@@ -1334,7 +1334,7 @@ defmodule MDExPure.CommonMark do
       entering and
         case next_block(st, st.node) do
           nil -> false
-          next -> Tree.is?(st.tree, next, MDExPure.Table)
+          next -> Tree.is?(st.tree, next, MDEx.Table)
         end
 
     st = %{st | prefaces_table: prefaces_table}
@@ -1364,7 +1364,7 @@ defmodule MDExPure.CommonMark do
 
       in_emphasis =
         parent != nil and
-          (Analysis.emphasis?(Tree.kind(st.tree, parent)) or Tree.is?(st.tree, parent, MDExPure.WikiLink) or ignored_as_empty?(st, parent))
+          (Analysis.emphasis?(Tree.kind(st.tree, parent)) or Tree.is?(st.tree, parent, MDEx.WikiLink) or ignored_as_empty?(st, parent))
 
       previous = previous_content(st, id)
       next = following_content(st, id)
@@ -1442,7 +1442,7 @@ defmodule MDExPure.CommonMark do
         else: {st, body}
 
     {st, body} =
-      if String.starts_with?(body, "^") and previous == nil and parent != nil and Tree.is?(st.tree, parent, MDExPure.Image),
+      if String.starts_with?(body, "^") and previous == nil and parent != nil and Tree.is?(st.tree, parent, MDEx.Image),
         do: {output(st, "\\^", true, :literal), binary_part(body, 1, byte_size(body) - 1)},
         else: {st, body}
 
@@ -1502,18 +1502,18 @@ defmodule MDExPure.CommonMark do
     follows_table =
       parent != nil and
         case value(st, parent) do
-          %MDExPure.Paragraph{} -> true
-          %MDExPure.Heading{} = heading -> writes_setext?(st, heading, parent)
+          %MDEx.Paragraph{} -> true
+          %MDEx.Heading{} = heading -> writes_setext?(st, heading, parent)
           _ -> false
         end and
         case previous_block(st, parent) do
           nil -> false
-          previous -> Tree.is?(st.tree, previous, MDExPure.Table)
+          previous -> Tree.is?(st.tree, previous, MDEx.Table)
         end
 
     follows_table and previous_content(st, id) == nil and line_end?(st, id) and
       Tree.find_sibling(st.tree, id, :next, fn sibling ->
-        Enum.any?(Tree.descendants(st.tree, sibling), &Tree.is?(st.tree, &1, MDExPure.SpoileredText))
+        Enum.any?(Tree.descendants(st.tree, sibling), &Tree.is?(st.tree, &1, MDEx.SpoileredText))
       end) == nil
   end
 
@@ -1523,12 +1523,12 @@ defmodule MDExPure.CommonMark do
   @spec fills_header_cell?(state(), Tree.id()) :: boolean()
   defp fills_header_cell?(st, id) do
     cell = Tree.parent(st.tree, id)
-    row = cell && Tree.is?(st.tree, cell, MDExPure.TableCell) && Tree.parent(st.tree, cell)
+    row = cell && Tree.is?(st.tree, cell, MDEx.TableCell) && Tree.parent(st.tree, cell)
 
     heads =
       is_integer(row) and
         case value(st, row) do
-          %MDExPure.TableRow{header: true} -> true
+          %MDEx.TableRow{header: true} -> true
           _ -> false
         end
 
@@ -1547,7 +1547,7 @@ defmodule MDExPure.CommonMark do
 
   @spec skips_soft_break?(state(), Tree.id()) :: boolean()
   defp skips_soft_break?(st, soft_break) do
-    not st.options.render.hardbreaks and Tree.is?(st.tree, soft_break, MDExPure.SoftBreak) and
+    not st.options.render.hardbreaks and Tree.is?(st.tree, soft_break, MDEx.SoftBreak) and
       case Analysis.led_block(st.tree, st.analysis.blanks, soft_break) do
         nil -> false
         block -> not follows_task_marker?(st, block)
@@ -1557,26 +1557,26 @@ defmodule MDExPure.CommonMark do
   @spec follows_task_marker?(state(), Tree.id()) :: boolean()
   defp follows_task_marker?(st, block) do
     parent = Tree.parent(st.tree, block)
-    Tree.previous_sibling(st.tree, block) == nil and parent != nil and Tree.is?(st.tree, parent, MDExPure.TaskItem)
+    Tree.previous_sibling(st.tree, block) == nil and parent != nil and Tree.is?(st.tree, parent, MDEx.TaskItem)
   end
 
   @spec writes_entity?(state(), Tree.id()) :: boolean()
   defp writes_entity?(st, line_break) do
-    if st.options.render.hardbreaks or Tree.is?(st.tree, line_break, MDExPure.LineBreak),
+    if st.options.render.hardbreaks or Tree.is?(st.tree, line_break, MDEx.LineBreak),
       do: Analysis.ends_emphasis?(st.tree, st.analysis.blanks, line_break),
       else: Analysis.edges_emphasis?(st.tree, st.analysis.blanks, line_break)
   end
 
   @spec writes_backslash?(state(), Tree.id()) :: boolean()
-  defp writes_backslash?(st, id), do: Tree.is?(st.tree, id, MDExPure.LineBreak) and not Analysis.trails_block?(st.analysis.blanks, id)
+  defp writes_backslash?(st, id), do: Tree.is?(st.tree, id, MDEx.LineBreak) and not Analysis.trails_block?(st.analysis.blanks, id)
 
   @spec blank_line_follows?(state(), Tree.id()) :: boolean()
   defp blank_line_follows?(st, block) do
     parent = Tree.parent(st.tree, block)
 
-    Tree.is?(st.tree, block, MDExPure.Paragraph) and
+    Tree.is?(st.tree, block, MDEx.Paragraph) and
       not (next_block(st, block) != nil and parent != nil and tight_container?(st, parent)) and
-      not (parent != nil and Tree.is?(st.tree, parent, MDExPure.DescriptionTerm))
+      not (parent != nil and Tree.is?(st.tree, parent, MDEx.DescriptionTerm))
   end
 
   @spec format_line_break(state(), boolean()) :: state()
@@ -1619,11 +1619,11 @@ defmodule MDExPure.CommonMark do
   defp keeps_link?(st, soft_break) do
     link = Tree.parent(st.tree, soft_break)
 
-    st.options.render.ignore_empty_links and link != nil and Tree.is?(st.tree, link, MDExPure.Link) and
+    st.options.render.ignore_empty_links and link != nil and Tree.is?(st.tree, link, MDEx.Link) and
       Tree.find_sibling(st.tree, soft_break, :previous, &Analysis.line_break?(st.tree, &1)) == nil and
       Enum.all?(Tree.children(st.tree, link), fn child ->
         case value(st, child) do
-          %MDExPure.Text{literal: literal} -> blank_to_line_end?(literal)
+          %MDEx.Text{literal: literal} -> blank_to_line_end?(literal)
           _ -> Analysis.line_break?(st.tree, child) or empty?(st, child)
         end
       end)
@@ -1672,7 +1672,7 @@ defmodule MDExPure.CommonMark do
 
   defp format_code(st, id, literal, true) do
     previous = previous_content(st, id)
-    st = if previous != nil and Tree.is?(st.tree, previous, MDExPure.Code), do: lit(st, "<!-- end code -->"), else: st
+    st = if previous != nil and Tree.is?(st.tree, previous, MDEx.Code), do: lit(st, "<!-- end code -->"), else: st
     st |> write_code_span(literal) |> format_attributes(id, st.options.extension.inline_code_attributes, false)
   end
 
@@ -1686,7 +1686,7 @@ defmodule MDExPure.CommonMark do
 
     if st.no_linebreaks do
       parent = Tree.parent(st.tree, id)
-      opens_title_paragraph = st.callout_title_depth > 0 and parent != nil and Tree.is?(st.tree, parent, MDExPure.Paragraph)
+      opens_title_paragraph = st.callout_title_depth > 0 and parent != nil and Tree.is?(st.tree, parent, MDEx.Paragraph)
       if opens_title_paragraph and start == :block, do: :block
     else
       start
@@ -1762,7 +1762,7 @@ defmodule MDExPure.CommonMark do
   defp marks_block?(st, id) do
     st.options.extension.ofm_block_ids and
       case value(st, id) do
-        %MDExPure.BlockId{name: name} -> block_id?(name)
+        %MDEx.BlockId{name: name} -> block_id?(name)
         _ -> false
       end
   end
@@ -1834,13 +1834,13 @@ defmodule MDExPure.CommonMark do
 
       closed ->
         case value(st, sibling) do
-          %MDExPure.Text{literal: text} ->
+          %MDEx.Text{literal: text} ->
             if trim_whitespace(text) == "", do: stays_inline?(st, rest, closed, name), else: true
 
-          %{__struct__: kind} when kind in [MDExPure.SoftBreak, MDExPure.LineBreak] ->
+          %{__struct__: kind} when kind in [MDEx.SoftBreak, MDEx.LineBreak] ->
             writes_backslash?(st, sibling)
 
-          %{__struct__: kind, literal: literal} when kind in [MDExPure.HtmlInline, MDExPure.HeexInline] ->
+          %{__struct__: kind, literal: literal} when kind in [MDEx.HtmlInline, MDEx.HeexInline] ->
             not String.starts_with?(literal, ["\r", "\n"])
 
           _ ->
@@ -1853,7 +1853,7 @@ defmodule MDExPure.CommonMark do
       true ->
         closed =
           case value(st, sibling) do
-            %MDExPure.HeexInline{literal: closer} ->
+            %MDEx.HeexInline{literal: closer} ->
               case Scanners.phoenix_block_closing_tag(closer) do
                 nil -> false
                 len -> binary_part(closer, 2, len) == name
@@ -1870,7 +1870,7 @@ defmodule MDExPure.CommonMark do
   @spec format_emphasis(state(), Tree.id(), boolean(), boolean()) :: state()
   defp format_emphasis(st, id, entering, strong) do
     parent = Tree.parent(st.tree, id)
-    quirk = strong and st.options.render.gfm_quirks and parent != nil and Tree.is?(st.tree, parent, MDExPure.Strong)
+    quirk = strong and st.options.render.gfm_quirks and parent != nil and Tree.is?(st.tree, parent, MDEx.Strong)
     written = not quirk and not writes_nothing?(st, id)
 
     {st, delim} =
@@ -1901,7 +1901,7 @@ defmodule MDExPure.CommonMark do
   defp emphasis_delimiter(st, id, after_underscores) do
     underline = st.options.extension.underline
 
-    if underline and (Tree.is?(st.tree, id, MDExPure.Strong) or after_underscores or underscore_joins?(st, id)) do
+    if underline and (Tree.is?(st.tree, id, MDEx.Strong) or after_underscores or underscore_joins?(st, id)) do
       ?*
     else
       adjoining =
@@ -1916,7 +1916,7 @@ defmodule MDExPure.CommonMark do
         underline and
           case following_content(st, id) do
             nil -> false
-            next -> writes_stars?(st, next) and (Tree.is?(st.tree, next, MDExPure.Strong) or underscore_joins?(st, next))
+            next -> writes_stars?(st, next) and (Tree.is?(st.tree, next, MDEx.Strong) or underscore_joins?(st, next))
           end
 
       taken = fn delim -> adjoining == delim or enclosing == delim or (starred and delim == ?*) end
@@ -1944,7 +1944,7 @@ defmodule MDExPure.CommonMark do
 
   @spec underscore_joins?(state(), Tree.id()) :: boolean()
   defp underscore_joins?(st, id) do
-    underlined = &Tree.is?(st.tree, &1, MDExPure.Underline)
+    underlined = &Tree.is?(st.tree, &1, MDEx.Underline)
     first = written_from(st, Tree.first_child(st.tree, id), :first)
     last = written_from(st, Tree.last_child(st.tree, id), :last)
 
@@ -1968,8 +1968,8 @@ defmodule MDExPure.CommonMark do
     parent = Tree.parent(st.tree, id)
 
     if parent != nil and starred?(Tree.kind(st.tree, parent)) do
-      strong = Tree.is?(st.tree, id, MDExPure.Strong)
-      like = strong == Tree.is?(st.tree, parent, MDExPure.Strong)
+      strong = Tree.is?(st.tree, id, MDEx.Strong)
+      like = strong == Tree.is?(st.tree, parent, MDEx.Strong)
 
       collides =
         case {previous_content(st, id), following_content(st, id)} do
@@ -2016,9 +2016,9 @@ defmodule MDExPure.CommonMark do
       c =
         case value(st, id) do
           _ when side == :last and st.encoded_end == id -> ?;
-          %MDExPure.Text{literal: literal} -> flanking_char(st, literal, side)
-          %MDExPure.ShortCode{emoji: emoji} = shortcode -> if writes_shortcode?(st, id, shortcode), do: ?:, else: flanking_char(st, emoji, side)
-          %{__struct__: kind, literal: literal} when kind in [MDExPure.HtmlInline, MDExPure.Raw] -> end_of(literal, side)
+          %MDEx.Text{literal: literal} -> flanking_char(st, literal, side)
+          %MDEx.ShortCode{emoji: emoji} = shortcode -> if writes_shortcode?(st, id, shortcode), do: ?:, else: flanking_char(st, emoji, side)
+          %{__struct__: kind, literal: literal} when kind in [MDEx.HtmlInline, MDEx.Raw] -> end_of(literal, side)
           _ -> if seen_through?(st, id), do: {:inner, inner_char(st, id, side)}
         end
 
@@ -2052,7 +2052,7 @@ defmodule MDExPure.CommonMark do
 
   @spec seen_through?(state(), Tree.id()) :: boolean()
   defp seen_through?(st, id) do
-    Tree.is?(st.tree, id, [MDExPure.Strikethrough, MDExPure.Subscript, MDExPure.Highlight, MDExPure.Insert]) and not writes_nothing?(st, id)
+    Tree.is?(st.tree, id, [MDEx.Strikethrough, MDEx.Subscript, MDEx.Highlight, MDEx.Insert]) and not writes_nothing?(st, id)
   end
 
   @spec seen_before(state(), Tree.id()) :: Tree.id() | nil
@@ -2116,13 +2116,13 @@ defmodule MDExPure.CommonMark do
   defp needs_punctuation_before?(st, id) do
     written = not writes_nothing?(st, id)
     stars = writes_stars?(st, id)
-    underscored = (stars and emphasis_delimiter(st, id, false) == ?_) or (written and Tree.is?(st.tree, id, MDExPure.Underline))
+    underscored = (stars and emphasis_delimiter(st, id, false) == ?_) or (written and Tree.is?(st.tree, id, MDEx.Underline))
     underscored or ((stars or writes_flanked?(st, id)) and not word_char?(inner_char(st, id, :first)))
   end
 
   @spec writes_flanked?(state(), Tree.id()) :: boolean()
   defp writes_flanked?(st, id) do
-    Tree.is?(st.tree, id, [MDExPure.Strikethrough, MDExPure.Highlight, MDExPure.Insert]) and not writes_nothing?(st, id) and
+    Tree.is?(st.tree, id, [MDEx.Strikethrough, MDEx.Highlight, MDEx.Insert]) and not writes_nothing?(st, id) and
       not edges_strikethrough?(st, id)
   end
 
@@ -2152,13 +2152,13 @@ defmodule MDExPure.CommonMark do
   @spec takes_star?(state(), Tree.id()) :: boolean()
   defp takes_star?(st, id) do
     not takes_underscore?(st, id) or
-      (st.options.extension.underline and (Tree.is?(st.tree, id, MDExPure.Strong) or underscore_joins?(st, id)))
+      (st.options.extension.underline and (Tree.is?(st.tree, id, MDEx.Strong) or underscore_joins?(st, id)))
   end
 
-  @spec format_task_item(state(), Tree.id(), MDExPure.TaskItem.t(), boolean()) :: state()
+  @spec format_task_item(state(), Tree.id(), MDEx.TaskItem.t(), boolean()) :: state()
   defp format_task_item(st, id, task, entering) do
     parent = Tree.parent(st.tree, id)
-    st = if parent != nil and Tree.is?(st.tree, parent, MDExPure.List), do: format_item(st, id, entering), else: st
+    st = if parent != nil and Tree.is?(st.tree, parent, MDEx.List), do: format_item(st, id, entering), else: st
     symbol = first_char(task.marker)
 
     if entering do
@@ -2168,7 +2168,7 @@ defmodule MDExPure.CommonMark do
       lead =
         case st.tree |> Tree.children(id) |> Enum.find(&(not empty_paragraph?(st, &1))) do
           nil -> nil
-          lead -> if Tree.is?(st.tree, lead, MDExPure.Paragraph), do: nil, else: lead
+          lead -> if Tree.is?(st.tree, lead, MDEx.Paragraph), do: nil, else: lead
         end
 
       cond do
@@ -2202,7 +2202,7 @@ defmodule MDExPure.CommonMark do
 
   @spec ends_open?(state(), Tree.id()) :: boolean()
   defp ends_open?(st, last) do
-    lists = [MDExPure.List, MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionList, MDExPure.DescriptionItem, MDExPure.DescriptionDetails]
+    lists = [MDEx.List, MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionList, MDEx.DescriptionItem, MDEx.DescriptionDetails]
 
     case st.tree |> Tree.reverse_children(last) |> Enum.find(&(not empty_paragraph?(st, &1))) do
       nil -> false
@@ -2213,38 +2213,38 @@ defmodule MDExPure.CommonMark do
   @spec interrupts_paragraph?(state(), Tree.id()) :: boolean()
   defp interrupts_paragraph?(st, block) do
     case value(st, block) do
-      %MDExPure.List{} = list ->
+      %MDEx.List{} = list ->
         first = Tree.first_child(st.tree, block)
 
         (list.list_type == :bullet or list.start == 1) and first != nil and
-          (Tree.is?(st.tree, first, MDExPure.TaskItem) or bare_bullets(st, first) != 1)
+          (Tree.is?(st.tree, first, MDEx.TaskItem) or bare_bullets(st, first) != 1)
 
-      %MDExPure.CodeBlock{fenced: fenced} ->
+      %MDEx.CodeBlock{fenced: fenced} ->
         fenced
 
       %{__struct__: kind}
       when kind in [
-             MDExPure.ThematicBreak,
-             MDExPure.BlockQuote,
-             MDExPure.MultilineBlockQuote,
-             MDExPure.Alert,
-             MDExPure.Callout,
-             MDExPure.BlockDirective,
-             MDExPure.MultilineComment,
-             MDExPure.MathBlock,
-             MDExPure.Subtext,
-             MDExPure.Table
+             MDEx.ThematicBreak,
+             MDEx.BlockQuote,
+             MDEx.MultilineBlockQuote,
+             MDEx.Alert,
+             MDEx.Callout,
+             MDEx.BlockDirective,
+             MDEx.MultilineComment,
+             MDEx.MathBlock,
+             MDEx.Subtext,
+             MDEx.Table
            ] ->
         true
 
-      %MDExPure.HtmlBlock{literal: literal} ->
+      %MDEx.HtmlBlock{literal: literal} ->
         [first_line | _] = :binary.split(literal, ["\r", "\n"])
         Scanners.html_block_start(trim_start_whitespace(first_line) <> "\n") != nil
 
-      %MDExPure.Heading{} = heading ->
+      %MDEx.Heading{} = heading ->
         not writes_setext?(st, heading, block)
 
-      %MDExPure.HeexBlock{node: node, literal: literal} ->
+      %MDEx.HeexBlock{node: node, literal: literal} ->
         [first_line | _] = :binary.split(literal, ["\r", "\n"])
         node not in @heex_kinds or not elem(PhoenixHeex.ends_block(node, trim_start_whitespace(first_line), 0), 0)
 
@@ -2262,25 +2262,25 @@ defmodule MDExPure.CommonMark do
       lead ->
         Enum.any?(Tree.descendants(st.tree, lead), fn id ->
           case value(st, id) do
-            %MDExPure.Text{} ->
+            %MDEx.Text{} ->
               false
 
-            %MDExPure.Code{literal: literal} ->
+            %MDEx.Code{literal: literal} ->
               single_backtick_run?(literal, 0)
 
-            %MDExPure.Math{dollar_math: dollar, literal: literal} ->
+            %MDEx.Math{dollar_math: dollar, literal: literal} ->
               not dollar or String.contains?(literal, "`")
 
-            %{__struct__: kind, literal: literal} when kind in [MDExPure.HtmlInline, MDExPure.Raw, MDExPure.HeexInline] ->
+            %{__struct__: kind, literal: literal} when kind in [MDEx.HtmlInline, MDEx.Raw, MDEx.HeexInline] ->
               String.contains?(literal, "`")
 
-            %{__struct__: kind, url: url, title: title} when kind in [MDExPure.Link, MDExPure.Image] ->
+            %{__struct__: kind, url: url, title: title} when kind in [MDEx.Link, MDEx.Image] ->
               String.contains?(url <> title, "`")
 
-            %MDExPure.WikiLink{url: url} ->
+            %MDEx.WikiLink{url: url} ->
               String.contains?(url, "`")
 
-            %MDExPure.FootnoteReference{name: name} ->
+            %MDEx.FootnoteReference{name: name} ->
               String.contains?(name, "`")
 
             _ ->
@@ -2320,7 +2320,7 @@ defmodule MDExPure.CommonMark do
   @spec ends_tilde_parent?(state(), Tree.id()) :: boolean()
   defp ends_tilde_parent?(st, id) do
     parent = Tree.parent(st.tree, id)
-    parent != nil and Tree.is?(st.tree, parent, [MDExPure.Strikethrough, MDExPure.Subscript]) and following_content(st, id) == nil
+    parent != nil and Tree.is?(st.tree, parent, [MDEx.Strikethrough, MDEx.Subscript]) and following_content(st, id) == nil
   end
 
   @spec write_flanked(state(), binary(), char(), boolean()) :: state()
@@ -2331,7 +2331,7 @@ defmodule MDExPure.CommonMark do
 
   @spec notes_inline?(state(), Tree.id()) :: boolean()
   defp notes_inline?(st, id) do
-    st.options.extension.inline_footnotes and Tree.is?(st.tree, id, MDExPure.Superscript) and
+    st.options.extension.inline_footnotes and Tree.is?(st.tree, id, MDEx.Superscript) and
       (opens_bracket?(st, id, @superscript_depth) or precedes_bracket?(st, id, @superscript_depth))
   end
 
@@ -2341,7 +2341,7 @@ defmodule MDExPure.CommonMark do
   defp opens_bracket?(st, inner, depth) do
     case st.tree |> Tree.children(inner) |> Enum.find(&(not empty?(st, &1))) do
       nil -> false
-      lead -> if Tree.is?(st.tree, lead, MDExPure.Superscript), do: opens_bracket?(st, lead, depth - 1), else: writes_bracket?(st, lead)
+      lead -> if Tree.is?(st.tree, lead, MDEx.Superscript), do: opens_bracket?(st, lead, depth - 1), else: writes_bracket?(st, lead)
     end
   end
 
@@ -2353,21 +2353,21 @@ defmodule MDExPure.CommonMark do
 
     case following_content(st, outer) do
       nil ->
-        if parent != nil and Tree.is?(st.tree, parent, MDExPure.Superscript), do: precedes_bracket?(st, parent, depth - 1), else: false
+        if parent != nil and Tree.is?(st.tree, parent, MDEx.Superscript), do: precedes_bracket?(st, parent, depth - 1), else: false
 
       next ->
-        if Tree.is?(st.tree, next, MDExPure.Superscript), do: opens_bracket?(st, next, @superscript_depth), else: writes_bracket?(st, next)
+        if Tree.is?(st.tree, next, MDEx.Superscript), do: opens_bracket?(st, next, @superscript_depth), else: writes_bracket?(st, next)
     end
   end
 
   @spec writes_bracket?(state(), Tree.id()) :: boolean()
-  defp writes_bracket?(st, id), do: Tree.is?(st.tree, id, [MDExPure.Link, MDExPure.WikiLink, MDExPure.FootnoteReference])
+  defp writes_bracket?(st, id), do: Tree.is?(st.tree, id, [MDEx.Link, MDEx.WikiLink, MDEx.FootnoteReference])
 
   @spec edges_strikethrough?(state(), Tree.id()) :: boolean()
   defp edges_strikethrough?(st, id) do
     parent = Tree.parent(st.tree, id)
 
-    Tree.is?(st.tree, id, MDExPure.Strikethrough) and parent != nil and Tree.is?(st.tree, parent, MDExPure.Strikethrough) and
+    Tree.is?(st.tree, id, MDEx.Strikethrough) and parent != nil and Tree.is?(st.tree, parent, MDEx.Strikethrough) and
       (previous_content(st, id) == nil or following_content(st, id) == nil)
   end
 
@@ -2386,7 +2386,7 @@ defmodule MDExPure.CommonMark do
   @spec backslashed_char(state(), Tree.id()) :: byte() | nil
   defp backslashed_char(st, id) do
     with [child] <- Tree.children(st.tree, id),
-         %MDExPure.Text{literal: <<c>>} when ispunct(c) <- value(st, child),
+         %MDEx.Text{literal: <<c>>} when ispunct(c) <- value(st, child),
          false <- st.options.extension.math_latex and c in [?[, ?(] do
       c
     else
@@ -2394,7 +2394,7 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec format_link(state(), Tree.id(), MDExPure.Link.t(), boolean()) :: {state(), boolean()}
+  @spec format_link(state(), Tree.id(), MDEx.Link.t(), boolean()) :: {state(), boolean()}
   defp format_link(st, id, link, entering) do
     cond do
       ignored_as_empty?(st, id) ->
@@ -2435,10 +2435,10 @@ defmodule MDExPure.CommonMark do
 
   @spec ignored_as_empty?(state(), Tree.id()) :: boolean()
   defp ignored_as_empty?(st, id) do
-    st.options.render.ignore_empty_links and Tree.is?(st.tree, id, MDExPure.Link) and
+    st.options.render.ignore_empty_links and Tree.is?(st.tree, id, MDEx.Link) and
       Enum.all?(Tree.children(st.tree, id), fn child ->
         case value(st, child) do
-          %MDExPure.Text{literal: literal} -> for(<<byte <- literal>>, do: byte in [?\s, ?\t, ?\n, ?\r]) |> Enum.all?()
+          %MDEx.Text{literal: literal} -> for(<<byte <- literal>>, do: byte in [?\s, ?\t, ?\n, ?\r]) |> Enum.all?()
           _ -> empty?(st, child)
         end
       end)
@@ -2457,7 +2457,7 @@ defmodule MDExPure.CommonMark do
       case st.tree |> Tree.children(id) |> Enum.reject(&empty?(st, &1)) do
         [sole] ->
           case value(st, sole) do
-            %MDExPure.FootnoteReference{name: name} -> footnote_reference_label(st, name) != nil
+            %MDEx.FootnoteReference{name: name} -> footnote_reference_label(st, name) != nil
             _ -> false
           end
 
@@ -2498,7 +2498,7 @@ defmodule MDExPure.CommonMark do
     lit(st, for(<<byte <- trailing>>, into: "", do: "&##{byte};"))
   end
 
-  @spec format_wikilink(state(), Tree.id(), MDExPure.WikiLink.t(), boolean()) :: {state(), boolean()}
+  @spec format_wikilink(state(), Tree.id(), MDEx.WikiLink.t(), boolean()) :: {state(), boolean()}
   defp format_wikilink(st, id, wikilink, entering) do
     case wikilinks_mode(st) do
       nil ->
@@ -2514,10 +2514,10 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec format_wikilink(state(), Tree.id(), MDExPure.WikiLink.t(), boolean(), :url_first | :title_first) :: {state(), boolean()}
+  @spec format_wikilink(state(), Tree.id(), MDEx.WikiLink.t(), boolean(), :url_first | :title_first) :: {state(), boolean()}
   defp format_wikilink(st, id, wikilink, true, mode) do
     children = Tree.children(st.tree, id)
-    plain_label = Enum.all?(children, &Tree.is?(st.tree, &1, [MDExPure.Text, MDExPure.Escaped]))
+    plain_label = Enum.all?(children, &Tree.is?(st.tree, &1, [MDEx.Text, MDEx.Escaped]))
     url = wikilink.url
 
     title_is_url =
@@ -2530,8 +2530,8 @@ defmodule MDExPure.CommonMark do
       st =
         Enum.reduce(children, st, fn child, st ->
           case value(st, child) do
-            %MDExPure.Text{literal: text} -> output(st, text, false, :wikilink_url)
-            %MDExPure.Escaped{} -> format_escaped(st, child, :wikilink_url)
+            %MDEx.Text{literal: text} -> output(st, text, false, :wikilink_url)
+            %MDEx.Escaped{} -> format_escaped(st, child, :wikilink_url)
           end
         end)
 
@@ -2564,15 +2564,15 @@ defmodule MDExPure.CommonMark do
     {if(st.in_table, do: st, else: %{st | custom_escape: nil}), true}
   end
 
-  @spec format_image(state(), Tree.id(), MDExPure.Image.t(), boolean()) :: state()
+  @spec format_image(state(), Tree.id(), MDEx.Image.t(), boolean()) :: state()
   defp format_image(st, _id, _image, true), do: lit(st, "![")
   defp format_image(st, id, image, false), do: write_link_end(st, id, image)
 
   @spec takes_inline_attributes?(state(), Tree.id()) :: boolean()
   defp takes_inline_attributes?(st, id) do
     case Tree.kind(st.tree, id) do
-      MDExPure.Code -> st.options.extension.inline_code_attributes
-      kind when kind in [MDExPure.Link, MDExPure.Image] -> st.options.extension.link_attributes
+      MDEx.Code -> st.options.extension.inline_code_attributes
+      kind when kind in [MDEx.Link, MDEx.Image] -> st.options.extension.link_attributes
       _ -> false
     end
   end
@@ -2603,13 +2603,13 @@ defmodule MDExPure.CommonMark do
       ends_in_brace?(st, child)
     else
       case value(st, last) do
-        %{__struct__: kind, literal: literal} when kind in [MDExPure.Raw, MDExPure.HtmlInline, MDExPure.HeexInline] -> String.ends_with?(literal, "}")
+        %{__struct__: kind, literal: literal} when kind in [MDEx.Raw, MDEx.HtmlInline, MDEx.HeexInline] -> String.ends_with?(literal, "}")
         _ -> false
       end
     end
   end
 
-  @spec format_shortcode(state(), Tree.id(), MDExPure.ShortCode.t(), boolean()) :: state()
+  @spec format_shortcode(state(), Tree.id(), MDEx.ShortCode.t(), boolean()) :: state()
   defp format_shortcode(st, _id, _shortcode, false), do: st
 
   defp format_shortcode(st, id, shortcode, true) do
@@ -2618,7 +2618,7 @@ defmodule MDExPure.CommonMark do
       else: format_text(st, shortcode.emoji, id, true)
   end
 
-  @spec writes_shortcode?(state(), Tree.id(), MDExPure.ShortCode.t()) :: boolean()
+  @spec writes_shortcode?(state(), Tree.id(), MDEx.ShortCode.t()) :: boolean()
   defp writes_shortcode?(st, id, shortcode) do
     follows_reference =
       case previous_content(st, id) do
@@ -2627,7 +2627,7 @@ defmodule MDExPure.CommonMark do
 
         previous ->
           case value(st, previous) do
-            %MDExPure.FootnoteReference{name: name} -> footnote_reference_label(st, name) != nil
+            %MDEx.FootnoteReference{name: name} -> footnote_reference_label(st, name) != nil
             _ -> false
           end
       end
@@ -2665,10 +2665,10 @@ defmodule MDExPure.CommonMark do
   defp format_table_cell(st, id, false) do
     st = lit(st, " |")
     row = Tree.parent(st.tree, id)
-    %MDExPure.TableRow{header: header} = value(st, row)
+    %MDEx.TableRow{header: header} = value(st, row)
 
     if header and Tree.next_sibling(st.tree, id) == nil do
-      %MDExPure.Table{alignments: alignments} = value(st, Tree.parent(st.tree, row))
+      %MDEx.Table{alignments: alignments} = value(st, Tree.parent(st.tree, row))
 
       rule =
         for alignment <- alignments, into: "|" do
@@ -2710,7 +2710,7 @@ defmodule MDExPure.CommonMark do
   @spec writes_footnote_definition?(state(), Tree.id()) :: boolean()
   defp writes_footnote_definition?(st, id) do
     case value(st, id) do
-      %MDExPure.FootnoteDefinition{name: name} -> written_label(st, id, name) != nil
+      %MDEx.FootnoteDefinition{name: name} -> written_label(st, id, name) != nil
       _ -> false
     end
   end
@@ -2725,7 +2725,7 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec format_math(state(), Tree.id(), MDExPure.Math.t(), boolean()) :: state()
+  @spec format_math(state(), Tree.id(), MDEx.Math.t(), boolean()) :: state()
   defp format_math(st, _id, _math, false), do: st
 
   defp format_math(st, _id, %{dollar_math: false, literal: literal}, true), do: st |> lit("$") |> write_code_span(literal) |> lit("$")
@@ -2745,7 +2745,7 @@ defmodule MDExPure.CommonMark do
 
           next ->
             case value(st, next) do
-              %MDExPure.Text{literal: <<byte, _::binary>>} -> isdigit(byte)
+              %MDEx.Text{literal: <<byte, _::binary>>} -> isdigit(byte)
               _ -> false
             end
         end
@@ -2805,12 +2805,12 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec format_math_block(state(), Tree.id(), MDExPure.MathBlock.t(), boolean()) :: state()
+  @spec format_math_block(state(), Tree.id(), MDEx.MathBlock.t(), boolean()) :: state()
   defp format_math_block(st, _id, _math, false), do: st
 
   defp format_math_block(st, id, math, true) do
     previous = previous_block(st, id)
-    absorbed = previous != nil and Tree.is?(st.tree, previous, [MDExPure.List, MDExPure.DescriptionList])
+    absorbed = previous != nil and Tree.is?(st.tree, previous, [MDEx.List, MDEx.DescriptionList])
     fence_offset = if absorbed or follows_marker?(st, id), do: 0, else: math.fence_offset
 
     cond do
@@ -2858,7 +2858,7 @@ defmodule MDExPure.CommonMark do
   defp alert_title(:warning), do: "Warning"
   defp alert_title(:caution), do: "Caution"
 
-  @spec format_alert(state(), MDExPure.Alert.t(), boolean()) :: state()
+  @spec format_alert(state(), MDEx.Alert.t(), boolean()) :: state()
   defp format_alert(%{options: %{extension: %{alerts: false}}} = st, alert, true) do
     st |> format_block_quote(true) |> output(alert.title || alert_title(alert.alert_type), false, :normal) |> blankline()
   end
@@ -2904,7 +2904,7 @@ defmodule MDExPure.CommonMark do
 
   defp format_alert(st, _alert, false), do: leave_quote(st)
 
-  @spec format_callout(state(), Tree.id(), MDExPure.Callout.t(), boolean()) :: state()
+  @spec format_callout(state(), Tree.id(), MDEx.Callout.t(), boolean()) :: state()
   defp format_callout(st, id, callout, entering) do
     cond do
       not Analysis.callout_header_holds?(callout, st.options.extension) ->
@@ -2927,7 +2927,7 @@ defmodule MDExPure.CommonMark do
         st = st |> lit("> ") |> lit(header <> "]" <> fold)
         st = %{st | begin_content: true, prefix: st.prefix <> "> "}
         first = Tree.first_child(st.tree, id)
-        has_title = first != nil and Tree.is?(st.tree, first, MDExPure.CalloutTitle)
+        has_title = first != nil and Tree.is?(st.tree, first, MDEx.CalloutTitle)
 
         cond do
           has_title -> st
@@ -2947,7 +2947,7 @@ defmodule MDExPure.CommonMark do
     transparent =
       parent != nil and
         case value(st, parent) do
-          %MDExPure.Callout{} = callout -> not Analysis.callout_header_holds?(callout, st.options.extension)
+          %MDEx.Callout{} = callout -> not Analysis.callout_header_holds?(callout, st.options.extension)
           _ -> false
         end
 
@@ -2998,7 +2998,7 @@ defmodule MDExPure.CommonMark do
   defp format_subtext(st, true), do: %{lit(st, "-# ") | begin_content: true, no_linebreaks: true}
   defp format_subtext(st, false), do: blankline(%{st | no_linebreaks: false})
 
-  @spec format_block_directive(state(), Tree.id(), MDExPure.BlockDirective.t(), boolean()) :: state()
+  @spec format_block_directive(state(), Tree.id(), MDEx.BlockDirective.t(), boolean()) :: state()
   defp format_block_directive(%{options: %{extension: %{block_directive: false}}} = st, _id, _directive, _entering), do: st
 
   defp format_block_directive(st, id, directive, entering) do
@@ -3034,7 +3034,7 @@ defmodule MDExPure.CommonMark do
   @typedoc "The character drawn at each `{row, column}` of a grid table; a missing key is a space, `nil` is the second column of a wide character."
   @type canvas :: %{optional({non_neg_integer(), non_neg_integer()}) => binary() | nil}
 
-  @spec format_grid_table(state(), Tree.id(), MDExPure.GridTable.t()) :: state()
+  @spec format_grid_table(state(), Tree.id(), MDEx.GridTable.t()) :: state()
   defp format_grid_table(st, id, table) do
     st = if st.grid_area == nil, do: %{st | grid_area: area_allowance(st)}, else: st
 
@@ -3043,11 +3043,11 @@ defmodule MDExPure.CommonMark do
       |> Tree.children(id)
       |> Enum.with_index()
       |> Enum.reduce({st, [], []}, fn {row, r}, {st, sections, cells} ->
-        %MDExPure.GridTableRow{section: section} = value(st, row)
+        %MDEx.GridTableRow{section: section} = value(st, row)
 
         {st, cells} =
           Enum.reduce(Tree.children(st.tree, row), {st, cells}, fn cell, {st, cells} ->
-            %MDExPure.GridTableCell{} = spec = value(st, cell)
+            %MDEx.GridTableCell{} = spec = value(st, cell)
             sub = %{new(st.tree, st.analysis, cell, st.options) | width: 0, allow_wrap: false, grid_area: st.grid_area}
             sub = format(sub, cell)
             lines = sub |> rendered() |> rust_lines() |> Enum.map(&MDExPure.Parser.GridTable.Layout.trim_end/1) |> drop_trailing_empty()
@@ -3102,7 +3102,7 @@ defmodule MDExPure.CommonMark do
       indent =
         cond do
           not direct_tight -> 0
-          previous != nil and Tree.is?(st.tree, previous, MDExPure.GridTable) -> 3 - st.grid_table_indent
+          previous != nil and Tree.is?(st.tree, previous, MDEx.GridTable) -> 3 - st.grid_table_indent
           true -> 1
         end
 
@@ -3128,7 +3128,7 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec draw_grid(MDExPure.GridTable.t(), [atom()], [rect()], tuple(), tuple(), pos_integer(), pos_integer()) :: canvas()
+  @spec draw_grid(MDEx.GridTable.t(), [atom()], [rect()], tuple(), tuple(), pos_integer(), pos_integer()) :: canvas()
   defp draw_grid(table, sections, cells, xs, ys, width, height) do
     canvas =
       Enum.reduce(cells, %{}, fn cell, canvas ->
@@ -3236,11 +3236,11 @@ defmodule MDExPure.CommonMark do
       Enum.reduce(Tree.descendants(st.tree, 0), 0, fn id, sum ->
         sum +
           case value(st, id) do
-            %MDExPure.GridTable{sourcepos: %{start: {start_line, _}, end: {end_line, end_column}}} ->
+            %MDEx.GridTable{sourcepos: %{start: {start_line, _}, end: {end_line, end_column}}} ->
               max(end_line - start_line + 1, 0) * end_column
 
             %{__struct__: kind, literal: literal}
-            when kind in [MDExPure.Text, MDExPure.HtmlInline, MDExPure.Code, MDExPure.CodeBlock, MDExPure.HtmlBlock] ->
+            when kind in [MDEx.Text, MDEx.HtmlInline, MDEx.Code, MDEx.CodeBlock, MDEx.HtmlBlock] ->
               byte_size(literal)
 
             _ ->
@@ -3254,7 +3254,7 @@ defmodule MDExPure.CommonMark do
   @spec direct_tight?(state(), Tree.id()) :: boolean()
   defp direct_tight?(st, table) do
     parent = Tree.parent(st.tree, table)
-    parent != nil and Tree.is?(st.tree, parent, [MDExPure.ListItem, MDExPure.TaskItem]) and tight_container?(st, parent)
+    parent != nil and Tree.is?(st.tree, parent, [MDEx.ListItem, MDEx.TaskItem]) and tight_container?(st, parent)
   end
 
   @spec absorbs?(state(), Tree.id() | nil) :: boolean()
@@ -3262,13 +3262,13 @@ defmodule MDExPure.CommonMark do
 
   defp absorbs?(st, id) do
     case value(st, id) do
-      %{__struct__: kind} when kind in [MDExPure.Paragraph, MDExPure.Table] ->
+      %{__struct__: kind} when kind in [MDEx.Paragraph, MDEx.Table] ->
         true
 
-      %MDExPure.HtmlBlock{block_type: type} when type in [6, 7] ->
+      %MDEx.HtmlBlock{block_type: type} when type in [6, 7] ->
         true
 
-      %MDExPure.GridTable{} ->
+      %MDEx.GridTable{} ->
         false
 
       _ ->
@@ -3320,20 +3320,20 @@ defmodule MDExPure.CommonMark do
   defp follows_marker?(st, id), do: Analysis.follows_marker?(st.tree, id)
 
   @spec starred?(module()) :: boolean()
-  defp starred?(kind), do: kind in [MDExPure.Emph, MDExPure.Strong]
+  defp starred?(kind), do: kind in [MDEx.Emph, MDEx.Strong]
 
   @spec tight_container?(state(), Tree.id()) :: boolean()
   defp tight_container?(st, id) do
     parent = Tree.parent(st.tree, id)
 
     case value(st, id) do
-      %MDExPure.List{tight: tight} ->
+      %MDEx.List{tight: tight} ->
         tight
 
-      %MDExPure.DescriptionItem{tight: tight} ->
+      %MDEx.DescriptionItem{tight: tight} ->
         tight
 
-      %{__struct__: kind} when kind in [MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionDetails] ->
+      %{__struct__: kind} when kind in [MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionDetails] ->
         parent != nil and tight_container?(st, parent)
 
       _ ->
@@ -3345,23 +3345,23 @@ defmodule MDExPure.CommonMark do
   defp ends_in_paragraph?(st, block) do
     case Tree.last_child(st.tree, block) do
       nil -> false
-      child -> Tree.is?(st.tree, child, MDExPure.Paragraph) or (Tree.block?(st.tree, child) and ends_in_paragraph?(st, child))
+      child -> Tree.is?(st.tree, child, MDEx.Paragraph) or (Tree.block?(st.tree, child) and ends_in_paragraph?(st, child))
     end
   end
 
   @spec opens_item?(state(), Tree.id()) :: boolean()
   defp opens_item?(st, id) do
     parent = Tree.parent(st.tree, id)
-    parent != nil and Tree.is?(st.tree, parent, MDExPure.ListItem)
+    parent != nil and Tree.is?(st.tree, parent, MDEx.ListItem)
   end
 
   @spec absorbs_following_line?(state(), Tree.id()) :: boolean()
   defp absorbs_following_line?(st, id) do
     case value(st, id) do
-      %{__struct__: kind} when kind in [MDExPure.Paragraph, MDExPure.Table] ->
+      %{__struct__: kind} when kind in [MDEx.Paragraph, MDEx.Table] ->
         true
 
-      %MDExPure.HtmlBlock{block_type: type} ->
+      %MDEx.HtmlBlock{block_type: type} ->
         type >= 6
 
       _ ->
@@ -3375,22 +3375,22 @@ defmodule MDExPure.CommonMark do
   @spec stays_open?(state(), Tree.id()) :: boolean()
   defp stays_open?(st, id) do
     case value(st, id) do
-      %MDExPure.HtmlBlock{} = block -> html_block_open?(block)
-      %MDExPure.HeexBlock{} = block -> heex_block_closer(block) != nil
+      %MDEx.HtmlBlock{} = block -> html_block_open?(block)
+      %MDEx.HeexBlock{} = block -> heex_block_closer(block) != nil
       _ -> false
     end
   end
 
   @spec starts_after_blank_line?(MDExPure.ast_node()) :: boolean()
-  defp starts_after_blank_line?(%MDExPure.HtmlBlock{literal: literal}), do: not String.starts_with?(literal, "<")
-  defp starts_after_blank_line?(%MDExPure.HeexBlock{} = block), do: heex_block_leaves_marker?(block)
+  defp starts_after_blank_line?(%MDEx.HtmlBlock{literal: literal}), do: not String.starts_with?(literal, "<")
+  defp starts_after_blank_line?(%MDEx.HeexBlock{} = block), do: heex_block_leaves_marker?(block)
   defp starts_after_blank_line?(_node), do: false
 
-  @spec heex_block_leaves_marker?(MDExPure.HeexBlock.t()) :: boolean()
+  @spec heex_block_leaves_marker?(MDEx.HeexBlock.t()) :: boolean()
   defp heex_block_leaves_marker?(block), do: block.node in @heex_kinds or String.starts_with?(block.literal, [" ", "\t"])
 
-  @spec heex_block_closer(MDExPure.HeexBlock.t()) :: binary() | nil
-  defp heex_block_closer(%MDExPure.HeexBlock{node: node, literal: literal}) do
+  @spec heex_block_closer(MDEx.HeexBlock.t()) :: binary() | nil
+  defp heex_block_closer(%MDEx.HeexBlock{node: node, literal: literal}) do
     result =
       literal
       |> :binary.split(["\r", "\n"], [:global])
@@ -3410,8 +3410,8 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec html_block_open?(MDExPure.HtmlBlock.t()) :: boolean()
-  defp html_block_open?(%MDExPure.HtmlBlock{block_type: type, literal: literal}) do
+  @spec html_block_open?(MDEx.HtmlBlock.t()) :: boolean()
+  defp html_block_open?(%MDEx.HtmlBlock{block_type: type, literal: literal}) do
     last_line = literal |> rust_lines() |> List.last() || ""
 
     case type do
@@ -3424,16 +3424,16 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec html_block_closer(MDExPure.HtmlBlock.t()) :: binary()
-  defp html_block_closer(%MDExPure.HtmlBlock{block_type: 1, literal: literal}) do
+  @spec html_block_closer(MDEx.HtmlBlock.t()) :: binary()
+  defp html_block_closer(%MDEx.HtmlBlock{block_type: 1, literal: literal}) do
     <<_open, rest::binary>> = trim_start_whitespace(literal) <> " "
     "</" <> take_alpha(rest, "") <> ">"
   end
 
-  defp html_block_closer(%MDExPure.HtmlBlock{block_type: 2}), do: "-->"
-  defp html_block_closer(%MDExPure.HtmlBlock{block_type: 3}), do: "?>"
-  defp html_block_closer(%MDExPure.HtmlBlock{block_type: 4}), do: ">"
-  defp html_block_closer(%MDExPure.HtmlBlock{}), do: "]]>"
+  defp html_block_closer(%MDEx.HtmlBlock{block_type: 2}), do: "-->"
+  defp html_block_closer(%MDEx.HtmlBlock{block_type: 3}), do: "?>"
+  defp html_block_closer(%MDEx.HtmlBlock{block_type: 4}), do: ">"
+  defp html_block_closer(%MDEx.HtmlBlock{}), do: "]]>"
 
   @spec take_alpha(binary(), binary()) :: binary()
   defp take_alpha(<<byte, rest::binary>>, acc) when isalpha(byte), do: take_alpha(rest, <<acc::binary, byte>>)
@@ -3442,8 +3442,8 @@ defmodule MDExPure.CommonMark do
   @spec precedes_swallowed_block?(state(), Tree.id()) :: boolean()
   defp precedes_swallowed_block?(st, id) do
     parent = Tree.parent(st.tree, id)
-    fenced = parent != nil and Tree.is?(st.tree, parent, MDExPure.BlockDirective)
-    unwrapped = parent != nil and Tree.is?(st.tree, parent, MDExPure.FootnoteDefinition) and not writes_footnote_definition?(st, parent)
+    fenced = parent != nil and Tree.is?(st.tree, parent, MDEx.BlockDirective)
+    unwrapped = parent != nil and Tree.is?(st.tree, parent, MDEx.FootnoteDefinition) and not writes_footnote_definition?(st, parent)
     fenced or precedes_written_block?(st, id) or (unwrapped and precedes_written_block?(st, parent))
   end
 
@@ -3451,7 +3451,7 @@ defmodule MDExPure.CommonMark do
   defp precedes_written_block?(st, id) do
     Tree.find_sibling(st.tree, id, :next, fn next ->
       empty =
-        empty_paragraph?(st, next) or (Tree.is?(st.tree, next, MDExPure.FootnoteDefinition) and Tree.first_child(st.tree, next) == nil)
+        empty_paragraph?(st, next) or (Tree.is?(st.tree, next, MDEx.FootnoteDefinition) and Tree.first_child(st.tree, next) == nil)
 
       not empty and not writes_footnote_definition?(st, next)
     end) != nil

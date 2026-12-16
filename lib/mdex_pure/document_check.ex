@@ -2,7 +2,7 @@ defmodule MDExPure.DocumentCheck do
   @moduledoc """
   Whether mdex_native can read a document: a port of the decoders Rustler derives for the structs of
   mdex_native's `types/document.rs`, which `document_term_to_comrak_ast` runs before it renders and which
-  make it return `InvalidInputError` with `reason: :invalid_document` when any of them fails.
+  make it return `MDEx.DecodeError` when any of them fails.
 
   Each node is a struct of one of the 58 node modules, with every field of that module present. A string is
   a binary that is valid UTF-8, an `usize` an integer from 0 to 2⁶⁴ − 1, an `u32` and an `u8` an integer from 0
@@ -35,16 +35,16 @@ defmodule MDExPure.DocumentCheck do
           | {:enum, [atom()]}
 
   @parts [
-    {MDExPure.Sourcepos, [start: {:pair, :usize, :usize}, end: {:pair, :usize, :usize}]},
-    {MDExPure.Attributes, [id: {:option, :string}, classes: {:list, :string}, pairs: {:list, {:pair, :string, :string}}]},
-    {MDExPure.GridTableColumn, [alignment: {:enum, [:none, :left, :center, :right]}, width: :usize]}
+    {MDEx.Sourcepos, [start: {:pair, :usize, :usize}, end: {:pair, :usize, :usize}]},
+    {MDEx.Attributes, [id: {:option, :string}, classes: {:list, :string}, pairs: {:list, {:pair, :string, :string}}]},
+    {MDEx.GridTableColumn, [alignment: {:enum, [:none, :left, :center, :right]}, width: :usize]}
   ]
 
   @nodes [
     {MDExPure.Document, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.FrontMatter, [literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.BlockQuote, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.List,
+    {MDEx.FrontMatter, [literal: :string, sourcepos: :sourcepos]},
+    {MDEx.BlockQuote, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.List,
      [
        nodes: :nodes,
        list_type: {:enum, [:bullet, :ordered]},
@@ -57,7 +57,7 @@ defmodule MDExPure.DocumentCheck do
        is_task_list: :bool,
        sourcepos: :sourcepos
      ]},
-    {MDExPure.ListItem,
+    {MDEx.ListItem,
      [
        nodes: :nodes,
        list_type: {:enum, [:bullet, :ordered]},
@@ -70,11 +70,11 @@ defmodule MDExPure.DocumentCheck do
        is_task_list: :bool,
        sourcepos: :sourcepos
      ]},
-    {MDExPure.DescriptionList, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.DescriptionItem, [nodes: :nodes, marker_offset: :usize, padding: :usize, tight: :bool, sourcepos: :sourcepos]},
-    {MDExPure.DescriptionTerm, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.DescriptionDetails, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.CodeBlock,
+    {MDEx.DescriptionList, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.DescriptionItem, [nodes: :nodes, marker_offset: :usize, padding: :usize, tight: :bool, sourcepos: :sourcepos]},
+    {MDEx.DescriptionTerm, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.DescriptionDetails, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.CodeBlock,
      [
        nodes: :nodes,
        fenced: :bool,
@@ -87,13 +87,13 @@ defmodule MDExPure.DocumentCheck do
        attrs: {:option, :attributes},
        sourcepos: :sourcepos
      ]},
-    {MDExPure.HtmlBlock, [nodes: :nodes, block_type: :u8, literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.Paragraph, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Heading, [nodes: :nodes, level: :heading_level, setext: :bool, closed: :bool, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
-    {MDExPure.ThematicBreak, [sourcepos: :sourcepos]},
-    {MDExPure.FootnoteDefinition, [nodes: :nodes, name: :string, total_references: :u32, sourcepos: :sourcepos]},
-    {MDExPure.FootnoteReference, [name: :string, ref_num: :u32, ix: :u32, texts: {:list, {:pair, :string, :usize}}, sourcepos: :sourcepos]},
-    {MDExPure.Table,
+    {MDEx.HtmlBlock, [nodes: :nodes, block_type: :u8, literal: :string, sourcepos: :sourcepos]},
+    {MDEx.Paragraph, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Heading, [nodes: :nodes, level: :heading_level, setext: :bool, closed: :bool, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
+    {MDEx.ThematicBreak, [sourcepos: :sourcepos]},
+    {MDEx.FootnoteDefinition, [nodes: :nodes, name: :string, total_references: :u32, sourcepos: :sourcepos]},
+    {MDEx.FootnoteReference, [name: :string, ref_num: :u32, ix: :u32, texts: {:list, {:pair, :string, :usize}}, sourcepos: :sourcepos]},
+    {MDEx.Table,
      [
        nodes: :nodes,
        alignments: {:list, {:enum, [:none, :left, :center, :right]}},
@@ -102,40 +102,40 @@ defmodule MDExPure.DocumentCheck do
        num_nonempty_cells: :usize,
        sourcepos: :sourcepos
      ]},
-    {MDExPure.TableRow, [nodes: :nodes, header: :bool, sourcepos: :sourcepos]},
-    {MDExPure.TableCell, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.GridTable, [nodes: :nodes, columns: {:list, :grid_table_column}, sourcepos: :sourcepos]},
-    {MDExPure.GridTableRow, [nodes: :nodes, section: {:enum, [:head, :body, :foot]}, sourcepos: :sourcepos]},
-    {MDExPure.GridTableCell, [nodes: :nodes, column: :usize, colspan: :usize, rowspan: :usize, sourcepos: :sourcepos]},
-    {MDExPure.Text, [literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.TaskItem, [nodes: :nodes, checked: :bool, marker: :string, sourcepos: :sourcepos]},
-    {MDExPure.SoftBreak, [sourcepos: :sourcepos]},
-    {MDExPure.LineBreak, [sourcepos: :sourcepos]},
-    {MDExPure.Code, [num_backticks: :usize, literal: :string, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
-    {MDExPure.HtmlInline, [literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.HeexBlock, [nodes: :nodes, literal: :string, node: :string, sourcepos: :sourcepos]},
-    {MDExPure.HeexInline, [literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.Raw, [literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.Emph, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Strong, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Strikethrough, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Highlight, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Insert, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Superscript, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Link, [nodes: :nodes, url: :string, title: :string, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
-    {MDExPure.Image, [nodes: :nodes, url: :string, title: :string, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
-    {MDExPure.ShortCode, [code: :string, emoji: :string, sourcepos: :sourcepos]},
-    {MDExPure.Math, [dollar_math: :bool, display_math: :bool, literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.MathBlock, [fence_offset: :usize, literal: :string, closed: :bool, sourcepos: :sourcepos]},
-    {MDExPure.MultilineBlockQuote, [nodes: :nodes, fence_length: :usize, fence_offset: :usize, sourcepos: :sourcepos]},
-    {MDExPure.Escaped, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.WikiLink, [nodes: :nodes, url: :string, embed: :bool, sourcepos: :sourcepos]},
-    {MDExPure.Underline, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Subscript, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.SpoileredText, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.Subtext, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.EscapedTag, [nodes: :nodes, literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.Alert,
+    {MDEx.TableRow, [nodes: :nodes, header: :bool, sourcepos: :sourcepos]},
+    {MDEx.TableCell, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.GridTable, [nodes: :nodes, columns: {:list, :grid_table_column}, sourcepos: :sourcepos]},
+    {MDEx.GridTableRow, [nodes: :nodes, section: {:enum, [:head, :body, :foot]}, sourcepos: :sourcepos]},
+    {MDEx.GridTableCell, [nodes: :nodes, column: :usize, colspan: :usize, rowspan: :usize, sourcepos: :sourcepos]},
+    {MDEx.Text, [literal: :string, sourcepos: :sourcepos]},
+    {MDEx.TaskItem, [nodes: :nodes, checked: :bool, marker: :string, sourcepos: :sourcepos]},
+    {MDEx.SoftBreak, [sourcepos: :sourcepos]},
+    {MDEx.LineBreak, [sourcepos: :sourcepos]},
+    {MDEx.Code, [num_backticks: :usize, literal: :string, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
+    {MDEx.HtmlInline, [literal: :string, sourcepos: :sourcepos]},
+    {MDEx.HeexBlock, [nodes: :nodes, literal: :string, node: :string, sourcepos: :sourcepos]},
+    {MDEx.HeexInline, [literal: :string, sourcepos: :sourcepos]},
+    {MDEx.Raw, [literal: :string, sourcepos: :sourcepos]},
+    {MDEx.Emph, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Strong, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Strikethrough, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Highlight, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Insert, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Superscript, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Link, [nodes: :nodes, url: :string, title: :string, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
+    {MDEx.Image, [nodes: :nodes, url: :string, title: :string, attrs: {:option, :attributes}, sourcepos: :sourcepos]},
+    {MDEx.ShortCode, [code: :string, emoji: :string, sourcepos: :sourcepos]},
+    {MDEx.Math, [dollar_math: :bool, display_math: :bool, literal: :string, sourcepos: :sourcepos]},
+    {MDEx.MathBlock, [fence_offset: :usize, literal: :string, closed: :bool, sourcepos: :sourcepos]},
+    {MDEx.MultilineBlockQuote, [nodes: :nodes, fence_length: :usize, fence_offset: :usize, sourcepos: :sourcepos]},
+    {MDEx.Escaped, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.WikiLink, [nodes: :nodes, url: :string, embed: :bool, sourcepos: :sourcepos]},
+    {MDEx.Underline, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Subscript, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.SpoileredText, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Subtext, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.EscapedTag, [nodes: :nodes, literal: :string, sourcepos: :sourcepos]},
+    {MDEx.Alert,
      [
        nodes: :nodes,
        alert_type: {:enum, [:note, :tip, :important, :warning, :caution]},
@@ -145,26 +145,25 @@ defmodule MDExPure.DocumentCheck do
        fence_offset: :usize,
        sourcepos: :sourcepos
      ]},
-    {MDExPure.CommentInline, [literal: :string, sourcepos: :sourcepos]},
-    {MDExPure.MultilineComment, [literal: :string, closed: :bool, sourcepos: :sourcepos]},
-    {MDExPure.Callout,
+    {MDEx.CommentInline, [literal: :string, sourcepos: :sourcepos]},
+    {MDEx.MultilineComment, [literal: :string, closed: :bool, sourcepos: :sourcepos]},
+    {MDEx.Callout,
      [nodes: :nodes, callout_type: :string, metadata: {:option, :string}, fold: {:enum, [:none, :expanded, :collapsed]}, sourcepos: :sourcepos]},
-    {MDExPure.CalloutTitle, [nodes: :nodes, sourcepos: :sourcepos]},
-    {MDExPure.BlockId, [name: :string, sourcepos: :sourcepos]},
-    {MDExPure.LinkReferenceDefinition, [label: :string, url: :string, title: :string, sourcepos: :sourcepos]},
-    {MDExPure.BlockDirective, [nodes: :nodes, info: :string, fence_length: :usize, fence_offset: :usize, sourcepos: :sourcepos]}
+    {MDEx.CalloutTitle, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.BlockId, [name: :string, sourcepos: :sourcepos]},
+    {MDEx.LinkReferenceDefinition, [label: :string, url: :string, title: :string, sourcepos: :sourcepos]},
+    {MDEx.BlockDirective, [nodes: :nodes, info: :string, fence_length: :usize, fence_offset: :usize, sourcepos: :sourcepos]}
   ]
 
   @max_usize 18_446_744_073_709_551_615
   @max_u32 4_294_967_295
 
   @doc """
-  `:ok` when mdex_native reads `document`, and `{:error, %MDExPure.InvalidInputError{reason: :invalid_document}}`
-  when it does not.
+  `:ok` when mdex_native reads `document`, and `:invalid` when it does not.
   """
-  @spec check(MDExPure.Document.t()) :: :ok | {:error, MDExPure.InvalidInputError.t()}
+  @spec check(MDExPure.Document.t()) :: :ok | :invalid
   def check(document) do
-    if valid?([document]), do: :ok, else: {:error, %MDExPure.InvalidInputError{reason: :invalid_document}}
+    if valid?([document]), do: :ok, else: :invalid
   end
 
   @spec valid?([value()]) :: boolean()
@@ -215,9 +214,9 @@ defmodule MDExPure.DocumentCheck do
 
   @spec kind?(value(), kind()) :: boolean()
   defp kind?(_children, :nodes), do: true
-  defp kind?(value, :sourcepos), do: part?(value, MDExPure.Sourcepos)
-  defp kind?(value, :attributes), do: part?(value, MDExPure.Attributes)
-  defp kind?(value, :grid_table_column), do: part?(value, MDExPure.GridTableColumn)
+  defp kind?(value, :sourcepos), do: part?(value, MDEx.Sourcepos)
+  defp kind?(value, :attributes), do: part?(value, MDEx.Attributes)
+  defp kind?(value, :grid_table_column), do: part?(value, MDEx.GridTableColumn)
   defp kind?(value, :string), do: is_binary(value) and String.valid?(value)
   defp kind?(value, :usize), do: is_integer(value) and value >= 0 and value <= @max_usize
   defp kind?(value, :u32), do: is_integer(value) and value >= 0 and value <= @max_u32

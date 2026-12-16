@@ -14,36 +14,36 @@ defmodule MDExPure.Html do
   @href_safe ~c"-_.+!*(),#@?=;:/,+$~abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
   @filtered_tags ~w(title textarea style xmp iframe noembed noframes script plaintext)
   @leaves [
-    MDExPure.FrontMatter,
-    MDExPure.CodeBlock,
-    MDExPure.HtmlBlock,
-    MDExPure.HeexBlock,
-    MDExPure.ThematicBreak,
-    MDExPure.FootnoteReference,
-    MDExPure.Text,
-    MDExPure.SoftBreak,
-    MDExPure.LineBreak,
-    MDExPure.Code,
-    MDExPure.HtmlInline,
-    MDExPure.HeexInline,
-    MDExPure.Raw,
-    MDExPure.ShortCode,
-    MDExPure.Math,
-    MDExPure.MathBlock
+    MDEx.FrontMatter,
+    MDEx.CodeBlock,
+    MDEx.HtmlBlock,
+    MDEx.HeexBlock,
+    MDEx.ThematicBreak,
+    MDEx.FootnoteReference,
+    MDEx.Text,
+    MDEx.SoftBreak,
+    MDEx.LineBreak,
+    MDEx.Code,
+    MDEx.HtmlInline,
+    MDEx.HeexInline,
+    MDEx.Raw,
+    MDEx.ShortCode,
+    MDEx.Math,
+    MDEx.MathBlock
   ]
 
   @escaped_tags ["|", "~", "~~", "==", "++"]
-  @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails, MDExPure.GridTableCell]
+  @tight_parents [MDEx.ListItem, MDEx.DescriptionTerm, MDEx.DescriptionDetails, MDEx.GridTableCell]
 
-  @marker_stops [MDExPure.List, MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionList, MDExPure.DescriptionItem]
-  @labelled_containers [MDExPure.BlockQuote, MDExPure.MultilineBlockQuote, MDExPure.Table, MDExPure.Callout, MDExPure.Alert] ++
+  @marker_stops [MDEx.List, MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionList, MDEx.DescriptionItem]
+  @labelled_containers [MDEx.BlockQuote, MDEx.MultilineBlockQuote, MDEx.Table, MDEx.Callout, MDEx.Alert] ++
                          [
-                           MDExPure.DescriptionTerm,
-                           MDExPure.DescriptionDetails,
-                           MDExPure.Subtext,
-                           MDExPure.BlockDirective,
-                           MDExPure.ListItem,
-                           MDExPure.TaskItem
+                           MDEx.DescriptionTerm,
+                           MDEx.DescriptionDetails,
+                           MDEx.Subtext,
+                           MDEx.BlockDirective,
+                           MDEx.ListItem,
+                           MDEx.TaskItem
                          ]
 
   @typedoc "The comrak options."
@@ -88,7 +88,7 @@ defmodule MDExPure.Html do
            required(:block_ids) => block_ids() | nil,
            required(:image_url_rewriter) => binary() | nil,
            required(:link_url_rewriter) => binary() | nil,
-           optional(:footnote_definition) => MDExPure.FootnoteDefinition.t(),
+           optional(:footnote_definition) => MDEx.FootnoteDefinition.t(),
            optional(:table_alignments) => [MDExPure.Parser.Table.alignment()],
            optional(:grid_alignments) => column_alignments()
          }
@@ -109,14 +109,14 @@ defmodule MDExPure.Html do
   @typep heading_anchor :: {id :: binary(), text :: binary()}
 
   @typep span_node ::
-           MDExPure.Highlight.t()
-           | MDExPure.Insert.t()
-           | MDExPure.Subscript.t()
-           | MDExPure.Superscript.t()
-           | MDExPure.Underline.t()
-           | MDExPure.SpoileredText.t()
+           MDEx.Highlight.t()
+           | MDEx.Insert.t()
+           | MDEx.Subscript.t()
+           | MDEx.Superscript.t()
+           | MDEx.Underline.t()
+           | MDEx.SpoileredText.t()
 
-  @typep attributed_node :: MDExPure.Heading.t() | MDExPure.Code.t() | MDExPure.Link.t() | MDExPure.Image.t()
+  @typep attributed_node :: MDEx.Heading.t() | MDEx.Code.t() | MDEx.Link.t() | MDEx.Image.t()
 
   @doc """
   Renders an `MDExPure.Document` to HTML.
@@ -168,7 +168,7 @@ defmodule MDExPure.Html do
   @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, module() | nil, MDExPure.ast_node() | nil) :: out()
   defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous, previous_node) do
     out = render_node(node, rest, out, context, tight, parent, previous, previous_node)
-    render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: module), node)
+    render_nodes(rest, out, context, tight, parent, if(module == MDEx.MultilineComment, do: previous, else: module), node)
   end
 
   defp render_nodes([], out, _context, _tight, _parent, _previous, _previous_node), do: out
@@ -204,12 +204,12 @@ defmodule MDExPure.Html do
   defp render_leaf_children(_node, out, _context), do: out
 
   @spec format_node(MDExPure.ast_node(), out(), context(), env()) :: out()
-  defp format_node(%module{} = node, out, context, _env) when module in [MDExPure.BlockQuote, MDExPure.MultilineBlockQuote] do
+  defp format_node(%module{} = node, out, context, _env) when module in [MDEx.BlockQuote, MDEx.MultilineBlockQuote] do
     out = out |> cr(context) |> write("<blockquote") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">") |> lf(context)
     node.nodes |> render_nodes(out, context, false, module) |> cr(context) |> write("</blockquote>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.BlockDirective{} = node, out, context, _env) do
+  defp format_node(%MDEx.BlockDirective{} = node, out, context, _env) do
     out =
       out
       |> cr(context)
@@ -220,10 +220,10 @@ defmodule MDExPure.Html do
       |> render_sourcepos(node, context)
       |> write(">")
 
-    node.nodes |> render_nodes(out, context, false, MDExPure.BlockDirective) |> cr(context) |> write("</div>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.BlockDirective) |> cr(context) |> write("</div>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.Alert{alert_type: alert_type, title: title} = node, out, context, _env) do
+  defp format_node(%MDEx.Alert{alert_type: alert_type, title: title} = node, out, context, _env) do
     {tag, class, title_class} =
       case context.alert_style do
         :specific -> {"div", "markdown-alert markdown-alert-#{alert_type}", "markdown-alert-title"}
@@ -243,10 +243,10 @@ defmodule MDExPure.Html do
       |> write("</p>")
       |> lf(context)
 
-    node.nodes |> render_nodes(out, context, false, MDExPure.Alert) |> cr(context) |> write(["</", tag, ">"]) |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.Alert) |> cr(context) |> write(["</", tag, ">"]) |> lf(context)
   end
 
-  defp format_node(%MDExPure.Callout{} = node, out, context, _env) do
+  defp format_node(%MDEx.Callout{} = node, out, context, _env) do
     metadata = if node.metadata, do: [" data-callout-metadata=\"", escape(node.metadata), "\""], else: []
 
     out =
@@ -261,7 +261,7 @@ defmodule MDExPure.Html do
 
     out =
       case node.nodes do
-        [%MDExPure.CalloutTitle{} | _] ->
+        [%MDEx.CalloutTitle{} | _] ->
           out
 
         _ ->
@@ -273,7 +273,7 @@ defmodule MDExPure.Html do
       end
 
     node.nodes
-    |> render_nodes(out, context, false, MDExPure.Callout)
+    |> render_nodes(out, context, false, MDEx.Callout)
     |> cr(context)
     |> write("</div>")
     |> lf(context)
@@ -281,11 +281,11 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
-  defp format_node(%MDExPure.CalloutTitle{} = node, out, context, _env) do
+  defp format_node(%MDEx.CalloutTitle{} = node, out, context, _env) do
     out = out |> write("<div class=\"callout-title\"") |> render_sourcepos(node, context) |> write(">") |> lf(context)
 
     node.nodes
-    |> render_nodes(out, context, false, MDExPure.CalloutTitle)
+    |> render_nodes(out, context, false, MDEx.CalloutTitle)
     |> cr(context)
     |> write("</div>")
     |> lf(context)
@@ -293,7 +293,7 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
-  defp format_node(%MDExPure.List{} = node, out, context, _env) do
+  defp format_node(%MDEx.List{} = node, out, context, _env) do
     {tag, start} =
       case node do
         %{list_type: :bullet} -> {"ul", []}
@@ -304,15 +304,15 @@ defmodule MDExPure.Html do
     class = if node.is_task_list and context.tasklist_classes, do: " class=\"contains-task-list\"", else: []
     out = out |> cr(context) |> write(["<", tag, class]) |> render_sourcepos(node, context) |> write([start, ">"]) |> lf(context)
     # Each item hands the list's tightness to its own children.
-    node.nodes |> render_nodes(out, context, node.tight, MDExPure.List) |> write(["</", tag, ">"]) |> lf(context)
+    node.nodes |> render_nodes(out, context, node.tight, MDEx.List) |> write(["</", tag, ">"]) |> lf(context)
   end
 
-  defp format_node(%MDExPure.ListItem{} = node, out, context, env) do
+  defp format_node(%MDEx.ListItem{} = node, out, context, env) do
     out = out |> cr(context) |> write("<li") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, env.tight, MDExPure.ListItem) |> write("</li>") |> lf(context)
+    node.nodes |> render_nodes(out, context, env.tight, MDEx.ListItem) |> write("</li>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.TaskItem{} = node, out, context, %{parent: MDExPure.List} = env) do
+  defp format_node(%MDEx.TaskItem{} = node, out, context, %{parent: MDEx.List} = env) do
     class = if context.tasklist_classes, do: " class=\"task-list-item\"", else: []
 
     out =
@@ -324,57 +324,57 @@ defmodule MDExPure.Html do
       |> write(">")
       |> write_checkbox(node, context, false)
 
-    node.nodes |> render_nodes(out, context, env.tight, MDExPure.ListItem) |> write("</li>") |> lf(context)
+    node.nodes |> render_nodes(out, context, env.tight, MDEx.ListItem) |> write("</li>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.TaskItem{} = node, out, context, _env) do
-    node.nodes |> render_nodes(write_checkbox(out, node, context, true), context, false, MDExPure.TaskItem)
+  defp format_node(%MDEx.TaskItem{} = node, out, context, _env) do
+    node.nodes |> render_nodes(write_checkbox(out, node, context, true), context, false, MDEx.TaskItem)
   end
 
-  defp format_node(%MDExPure.DescriptionList{} = node, out, context, _env) do
+  defp format_node(%MDEx.DescriptionList{} = node, out, context, _env) do
     out = out |> cr(context) |> write("<dl") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">") |> lf(context)
-    node.nodes |> render_nodes(out, context, false, MDExPure.DescriptionList) |> write("</dl>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.DescriptionList) |> write("</dl>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.DescriptionItem{} = node, out, context, _env) do
-    render_nodes(node.nodes, out, context, node.tight, MDExPure.DescriptionItem)
+  defp format_node(%MDEx.DescriptionItem{} = node, out, context, _env) do
+    render_nodes(node.nodes, out, context, node.tight, MDEx.DescriptionItem)
   end
 
-  defp format_node(%MDExPure.DescriptionTerm{} = node, out, context, _env) do
+  defp format_node(%MDEx.DescriptionTerm{} = node, out, context, _env) do
     out = out |> write("<dt") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, true, MDExPure.DescriptionTerm) |> write("</dt>") |> lf(context)
+    node.nodes |> render_nodes(out, context, true, MDEx.DescriptionTerm) |> write("</dt>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.DescriptionDetails{} = node, out, context, env) do
+  defp format_node(%MDEx.DescriptionDetails{} = node, out, context, env) do
     out = out |> write("<dd") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    tight = env.tight and env.parent == MDExPure.DescriptionItem
-    node.nodes |> render_nodes(out, context, tight, MDExPure.DescriptionDetails) |> write("</dd>") |> lf(context)
+    tight = env.tight and env.parent == MDEx.DescriptionItem
+    node.nodes |> render_nodes(out, context, tight, MDEx.DescriptionDetails) |> write("</dd>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{parent: MDExPure.CalloutTitle}) do
-    render_nodes(node.nodes, out, context, false, MDExPure.Paragraph)
+  defp format_node(%MDEx.Paragraph{} = node, out, context, %{parent: MDEx.CalloutTitle}) do
+    render_nodes(node.nodes, out, context, false, MDEx.Paragraph)
   end
 
-  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{tight: true, parent: parent} = env) when parent in @tight_parents do
-    out = if env.previous == MDExPure.Paragraph, do: write(out, "\n"), else: out
-    render_nodes(node.nodes, out, context, false, MDExPure.Paragraph)
+  defp format_node(%MDEx.Paragraph{} = node, out, context, %{tight: true, parent: parent} = env) when parent in @tight_parents do
+    out = if env.previous == MDEx.Paragraph, do: write(out, "\n"), else: out
+    render_nodes(node.nodes, out, context, false, MDEx.Paragraph)
   end
 
-  defp format_node(%MDExPure.Paragraph{} = node, out, context, %{parent: MDExPure.FootnoteDefinition, next: nil}) do
+  defp format_node(%MDEx.Paragraph{} = node, out, context, %{parent: MDEx.FootnoteDefinition, next: nil}) do
     out = out |> cr(context) |> write("<p") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
 
     {_written, out} =
-      node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write(" ") |> put_footnote_backref(context.footnote_definition, context)
+      node.nodes |> render_nodes(out, context, false, MDEx.Paragraph) |> write(" ") |> put_footnote_backref(context.footnote_definition, context)
 
     out |> write("</p>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.Paragraph{} = node, out, context, _env) do
+  defp format_node(%MDEx.Paragraph{} = node, out, context, _env) do
     out = out |> cr(context) |> write("<p") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Paragraph) |> write("</p>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.Paragraph) |> write("</p>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.FootnoteDefinition{name: name} = node, {html, lf, {footnote_ix, written, anchorizer}}, context, _env) do
+  defp format_node(%MDEx.FootnoteDefinition{name: name} = node, {html, lf, {footnote_ix, written, anchorizer}}, context, _env) do
     out = {html, lf, {footnote_ix + 1, written, anchorizer}}
 
     out =
@@ -398,7 +398,7 @@ defmodule MDExPure.Html do
       |> write("\">")
       |> cr(context)
 
-    out = render_nodes(node.nodes, out, Map.put(context, :footnote_definition, node), false, MDExPure.FootnoteDefinition)
+    out = render_nodes(node.nodes, out, Map.put(context, :footnote_definition, node), false, MDEx.FootnoteDefinition)
 
     case put_footnote_backref(out, node, context) do
       {true, out} -> out |> lf(context) |> write("</li>") |> lf(context)
@@ -406,7 +406,7 @@ defmodule MDExPure.Html do
     end
   end
 
-  defp format_node(%MDExPure.FootnoteReference{name: name, ix: ix} = node, out, context, _env) do
+  defp format_node(%MDEx.FootnoteReference{name: name, ix: ix} = node, out, context, _env) do
     out
     |> write("<sup")
     |> render_sourcepos(node, context)
@@ -417,7 +417,7 @@ defmodule MDExPure.Html do
     |> write(["\" data-footnote-ref>", Integer.to_string(ix || 0), "</a></sup>"])
   end
 
-  defp format_node(%MDExPure.Heading{level: level} = node, out, context, _env) do
+  defp format_node(%MDEx.Heading{level: level} = node, out, context, _env) do
     level = Integer.to_string(level)
     {out, anchor} = out |> cr(context) |> write(["<h", level]) |> write_heading_id(node, context)
     written = if context.header_id_prefix || match?(%{block_ids: {_marker, _owned, id}} when id != nil, context), do: ["id"], else: []
@@ -430,18 +430,18 @@ defmodule MDExPure.Html do
       |> write(">")
 
     node.nodes
-    |> render_nodes(out, context, false, MDExPure.Heading)
+    |> render_nodes(out, context, false, MDEx.Heading)
     |> write_heading_anchor(anchor, context)
     |> write(["</h", level, ">"])
     |> lf(context)
   end
 
-  defp format_node(%MDExPure.Subtext{} = node, out, context, _env) do
+  defp format_node(%MDEx.Subtext{} = node, out, context, _env) do
     out = out |> cr(context) |> write("<p><sub") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Subtext) |> write("</sub></p>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.Subtext) |> write("</sub></p>") |> lf(context)
   end
 
-  defp format_node(%MDExPure.CodeBlock{} = node, out, context, _env) do
+  defp format_node(%MDEx.CodeBlock{} = node, out, context, _env) do
     {pre_attributes, code_attributes} = code_block_attributes(node, context)
 
     out
@@ -453,7 +453,7 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
-  defp format_node(%MDExPure.MathBlock{literal: literal} = node, out, context, _env) do
+  defp format_node(%MDEx.MathBlock{literal: literal} = node, out, context, _env) do
     out
     |> cr(context)
     |> write("<div data-math-style=\"display\"")
@@ -465,7 +465,7 @@ defmodule MDExPure.Html do
     |> lf(context)
   end
 
-  defp format_node(%MDExPure.Math{literal: literal, dollar_math: dollar_math, display_math: display_math} = node, out, context, _env) do
+  defp format_node(%MDEx.Math{literal: literal, dollar_math: dollar_math, display_math: display_math} = node, out, context, _env) do
     tag = if dollar_math, do: "span", else: "code"
 
     out
@@ -476,63 +476,63 @@ defmodule MDExPure.Html do
     |> write(["</", tag, ">"])
   end
 
-  defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, %{tagfilter: true} = context, _env) do
+  defp format_node(%MDEx.HtmlBlock{literal: literal}, out, %{tagfilter: true} = context, _env) do
     [first | tags] = :binary.split(literal, "<", [:global])
     filtered = for tag <- tags, do: [if(filtered_tag?(tag), do: "&lt;", else: "<"), tag]
     out |> cr(context) |> write(IO.iodata_to_binary([first | filtered])) |> cr(context)
   end
 
-  defp format_node(%MDExPure.HtmlBlock{literal: literal}, out, context, env) do
+  defp format_node(%MDEx.HtmlBlock{literal: literal}, out, context, env) do
     out |> cr_beside(env.previous, context, env) |> raw_html(literal, context) |> cr_beside(next_block(env.following), context, env)
   end
 
-  defp format_node(%MDExPure.ThematicBreak{} = node, out, context, _env) do
+  defp format_node(%MDEx.ThematicBreak{} = node, out, context, _env) do
     out |> cr(context) |> write("<hr") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
   # comrak's `render_table`, `render_table_row` and `render_table_cell`. The
   # rows after the first one are in a `<tbody>`, which the first row after a
   # header row opens.
-  defp format_node(%MDExPure.Table{nodes: rows, alignments: alignments} = node, out, context, _env) do
+  defp format_node(%MDEx.Table{nodes: rows, alignments: alignments} = node, out, context, _env) do
     out = out |> cr(context) |> write("<table") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">") |> lf(context)
 
-    out = render_nodes(rows, out, Map.put(context, :table_alignments, alignments), false, MDExPure.Table)
+    out = render_nodes(rows, out, Map.put(context, :table_alignments, alignments), false, MDEx.Table)
     out = if match?([_, _ | _], rows), do: out |> cr(context) |> write("</tbody>") |> lf(context), else: out
     out |> cr(context) |> write("</table>") |> lf(context)
   end
 
   # comrak's src/html/grid_table.rs. A paragraph that is the only child of a
   # cell is written without its tags.
-  defp format_node(%MDExPure.GridTable{nodes: rows, columns: columns} = node, out, context, _env) do
+  defp format_node(%MDEx.GridTable{nodes: rows, columns: columns} = node, out, context, _env) do
     out = out |> cr(context) |> write("<table") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
     out = if context.grid_table_widths, do: render_colgroup(out, columns, context), else: out
     alignments = columns |> Enum.map(& &1.alignment) |> List.to_tuple()
     out = lf(out, context)
 
     rows
-    |> render_nodes(out, Map.put(context, :grid_alignments, alignments), false, MDExPure.GridTable)
+    |> render_nodes(out, Map.put(context, :grid_alignments, alignments), false, MDEx.GridTable)
     |> cr(context)
     |> write("</table>")
     |> lf(context)
   end
 
-  defp format_node(%MDExPure.TableRow{} = row, out, context, env) do
-    render_table_row(row, out, context, Map.get(context, :table_alignments, []), match?(%MDExPure.TableRow{header: true}, env.previous_node))
+  defp format_node(%MDEx.TableRow{} = row, out, context, env) do
+    render_table_row(row, out, context, Map.get(context, :table_alignments, []), match?(%MDEx.TableRow{header: true}, env.previous_node))
   end
 
-  defp format_node(%MDExPure.GridTableRow{} = row, out, context, env) do
+  defp format_node(%MDEx.GridTableRow{} = row, out, context, env) do
     render_grid_table_row(row, out, context, Map.get(context, :grid_alignments, {}), env)
   end
 
   # HTML renders nothing for a link reference definition.
-  defp format_node(%MDExPure.LinkReferenceDefinition{}, out, _context, _env), do: out
-  defp format_node(%MDExPure.FrontMatter{}, out, _context, _env), do: out
-  defp format_node(%module{}, out, _context, _env) when module in [MDExPure.CommentInline, MDExPure.MultilineComment, MDExPure.BlockId], do: out
+  defp format_node(%MDEx.LinkReferenceDefinition{}, out, _context, _env), do: out
+  defp format_node(%MDEx.FrontMatter{}, out, _context, _env), do: out
+  defp format_node(%module{}, out, _context, _env) when module in [MDEx.CommentInline, MDEx.MultilineComment, MDEx.BlockId], do: out
 
-  defp format_node(%MDExPure.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
-  defp format_node(%MDExPure.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
+  defp format_node(%MDEx.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
+  defp format_node(%MDEx.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
 
-  defp format_node(%MDExPure.Code{literal: literal} = node, out, context, _env) do
+  defp format_node(%MDEx.Code{literal: literal} = node, out, context, _env) do
     out
     |> write("<code")
     |> render_sourcepos(node, context)
@@ -542,95 +542,95 @@ defmodule MDExPure.Html do
     |> write("</code>")
   end
 
-  defp format_node(%MDExPure.HtmlInline{literal: <<?<, tag::binary>> = literal}, out, %{tagfilter: true}, _env),
+  defp format_node(%MDEx.HtmlInline{literal: <<?<, tag::binary>> = literal}, out, %{tagfilter: true}, _env),
     do: if(filtered_tag?(tag), do: write(out, "&lt;" <> tag), else: write(out, literal))
 
-  defp format_node(%MDExPure.HtmlInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
-  defp format_node(%MDExPure.HeexInline{literal: literal}, out, _context, _env), do: write(out, literal)
-  defp format_node(%MDExPure.Raw{literal: literal}, out, _context, _env), do: write(out, literal)
+  defp format_node(%MDEx.HtmlInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
+  defp format_node(%MDEx.HeexInline{literal: literal}, out, _context, _env), do: write(out, literal)
+  defp format_node(%MDEx.Raw{literal: literal}, out, _context, _env), do: write(out, literal)
 
-  defp format_node(%MDExPure.HeexBlock{literal: literal}, out, context, env) do
+  defp format_node(%MDEx.HeexBlock{literal: literal}, out, context, env) do
     out |> cr_beside(env.previous, context, env) |> write(literal) |> cr_beside(next_block(env.following), context, env)
   end
 
-  defp format_node(%MDExPure.SoftBreak{} = node, out, %{hardbreaks: true} = context, _env) do
+  defp format_node(%MDEx.SoftBreak{} = node, out, %{hardbreaks: true} = context, _env) do
     out |> write("<br") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
-  defp format_node(%MDExPure.SoftBreak{}, out, _context, _env), do: write(out, "\n")
+  defp format_node(%MDEx.SoftBreak{}, out, _context, _env), do: write(out, "\n")
 
-  defp format_node(%MDExPure.LineBreak{} = node, out, context, _env) do
+  defp format_node(%MDEx.LineBreak{} = node, out, context, _env) do
     out |> write("<br") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
   # The backslash escape of `render: [escaped_char_spans: true]`.
-  defp format_node(%MDExPure.Escaped{} = node, out, %{escaped_char_spans: true} = context, _env) do
+  defp format_node(%MDEx.Escaped{} = node, out, %{escaped_char_spans: true} = context, _env) do
     out = out |> write("<span data-escaped-char") |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Escaped) |> write("</span>")
+    node.nodes |> render_nodes(out, context, false, MDEx.Escaped) |> write("</span>")
   end
 
-  defp format_node(%MDExPure.Escaped{} = node, out, context, _env), do: render_nodes(node.nodes, out, context, false, MDExPure.Escaped)
+  defp format_node(%MDEx.Escaped{} = node, out, context, _env), do: render_nodes(node.nodes, out, context, false, MDEx.Escaped)
 
-  defp format_node(%MDExPure.Emph{} = node, out, context, _env) do
+  defp format_node(%MDEx.Emph{} = node, out, context, _env) do
     out = out |> write("<em") |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Emph) |> write("</em>")
+    node.nodes |> render_nodes(out, context, false, MDEx.Emph) |> write("</em>")
   end
 
-  defp format_node(%MDExPure.Strikethrough{} = node, out, context, _env) do
+  defp format_node(%MDEx.Strikethrough{} = node, out, context, _env) do
     out = out |> write("<del") |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Strikethrough) |> write("</del>")
+    node.nodes |> render_nodes(out, context, false, MDEx.Strikethrough) |> write("</del>")
   end
 
-  defp format_node(%MDExPure.Highlight{} = node, out, context, _env), do: format_span(node, out, context, "<mark", ">", "</mark>")
-  defp format_node(%MDExPure.Insert{} = node, out, context, _env), do: format_span(node, out, context, "<ins", ">", "</ins>")
-  defp format_node(%MDExPure.Subscript{} = node, out, context, _env), do: format_span(node, out, context, "<sub", ">", "</sub>")
-  defp format_node(%MDExPure.Superscript{} = node, out, context, _env), do: format_span(node, out, context, "<sup", ">", "</sup>")
-  defp format_node(%MDExPure.Underline{} = node, out, context, _env), do: format_span(node, out, context, "<u", ">", "</u>")
+  defp format_node(%MDEx.Highlight{} = node, out, context, _env), do: format_span(node, out, context, "<mark", ">", "</mark>")
+  defp format_node(%MDEx.Insert{} = node, out, context, _env), do: format_span(node, out, context, "<ins", ">", "</ins>")
+  defp format_node(%MDEx.Subscript{} = node, out, context, _env), do: format_span(node, out, context, "<sub", ">", "</sub>")
+  defp format_node(%MDEx.Superscript{} = node, out, context, _env), do: format_span(node, out, context, "<sup", ">", "</sup>")
+  defp format_node(%MDEx.Underline{} = node, out, context, _env), do: format_span(node, out, context, "<u", ">", "</u>")
 
-  defp format_node(%MDExPure.SpoileredText{} = node, out, context, _env),
+  defp format_node(%MDEx.SpoileredText{} = node, out, context, _env),
     do: format_span(node, out, context, "<span", " class=\"spoiler\">", "</span>")
 
-  defp format_node(%MDExPure.EscapedTag{literal: literal} = node, out, context, _env) when literal not in @escaped_tags do
-    render_nodes(node.nodes, escape(out, literal), context, false, MDExPure.Text)
+  defp format_node(%MDEx.EscapedTag{literal: literal} = node, out, context, _env) when literal not in @escaped_tags do
+    render_nodes(node.nodes, escape(out, literal), context, false, MDEx.Text)
   end
 
-  defp format_node(%MDExPure.EscapedTag{literal: literal} = node, out, context, _env) do
-    node.nodes |> render_nodes(write(out, literal), context, false, MDExPure.EscapedTag) |> write(literal)
+  defp format_node(%MDEx.EscapedTag{literal: literal} = node, out, context, _env) do
+    node.nodes |> render_nodes(write(out, literal), context, false, MDEx.EscapedTag) |> write(literal)
   end
 
   # With `gfm_quirks`, a strong directly inside a strong writes no tags.
-  defp format_node(%MDExPure.Strong{} = node, out, %{gfm_quirks: true} = context, %{parent: MDExPure.Strong}) do
-    render_nodes(node.nodes, out, context, false, MDExPure.Strong)
+  defp format_node(%MDEx.Strong{} = node, out, %{gfm_quirks: true} = context, %{parent: MDEx.Strong}) do
+    render_nodes(node.nodes, out, context, false, MDEx.Strong)
   end
 
-  defp format_node(%MDExPure.Strong{} = node, out, context, _env) do
+  defp format_node(%MDEx.Strong{} = node, out, context, _env) do
     out = out |> write("<strong") |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, false, MDExPure.Strong) |> write("</strong>")
+    node.nodes |> render_nodes(out, context, false, MDEx.Strong) |> write("</strong>")
   end
 
   # With `relaxed_autolinks`, a link directly inside a link writes no tags.
-  defp format_node(%MDExPure.Link{} = node, out, %{relaxed_autolinks: true} = context, %{parent: MDExPure.Link}) do
-    render_nodes(node.nodes, out, context, false, MDExPure.Link)
+  defp format_node(%MDEx.Link{} = node, out, %{relaxed_autolinks: true} = context, %{parent: MDEx.Link}) do
+    render_nodes(node.nodes, out, context, false, MDEx.Link)
   end
 
-  defp format_node(%MDExPure.Link{} = node, out, context, _env) do
+  defp format_node(%MDEx.Link{} = node, out, context, _env) do
     out = out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, context.link_url_rewriter, context)
     out = if node.title == "", do: out, else: out |> write("\" title=\"") |> escape(node.title)
 
     out =
       out |> write("\"") |> write_attributes(node, context.unsafe, if(node.title == "", do: ["href"], else: ["href", "title"]), context) |> write(">")
 
-    node.nodes |> render_nodes(out, context, false, MDExPure.Link) |> write("</a>")
+    node.nodes |> render_nodes(out, context, false, MDEx.Link) |> write("</a>")
   end
 
-  defp format_node(%MDExPure.WikiLink{} = node, out, context, _env) do
+  defp format_node(%MDEx.WikiLink{} = node, out, context, _env) do
     out =
       out |> write("<a") |> render_sourcepos(node, context) |> write(" href=\"") |> url(node.url, nil, context) |> write("\" data-wikilink=\"true\">")
 
-    node.nodes |> render_nodes(out, context, false, MDExPure.WikiLink) |> write("</a>")
+    node.nodes |> render_nodes(out, context, false, MDEx.WikiLink) |> write("</a>")
   end
 
-  defp format_node(%MDExPure.Image{} = node, out, context, _env) do
+  defp format_node(%MDEx.Image{} = node, out, context, _env) do
     out = if context.figure_with_caption, do: write(out, "<figure>"), else: out
 
     out =
@@ -663,8 +663,8 @@ defmodule MDExPure.Html do
     raise ArgumentError, "MDExPure cannot render #{inspect(module)} to HTML yet"
   end
 
-  @spec render_table_row(MDExPure.TableRow.t(), out(), context(), [MDExPure.Parser.Table.alignment()], boolean()) :: out()
-  defp render_table_row(%MDExPure.TableRow{header: header, nodes: cells} = row, out, context, alignments, previous_header) do
+  @spec render_table_row(MDEx.TableRow.t(), out(), context(), [MDExPure.Parser.Table.alignment()], boolean()) :: out()
+  defp render_table_row(%MDEx.TableRow{header: header, nodes: cells} = row, out, context, alignments, previous_header) do
     out = cr(out, context)
 
     out =
@@ -679,16 +679,16 @@ defmodule MDExPure.Html do
 
     render_cell = fn cell, alignment, out ->
       out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context) |> write([render_alignment(alignment), ">"])
-      cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDExPure.TableCell) |> write(["</", tag, ">"])
+      cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDEx.TableCell) |> write(["</", tag, ">"])
     end
 
-    out = render_row_children(cells, out, context, alignments, MDExPure.TableRow, nil, nil, render_cell)
+    out = render_row_children(cells, out, context, alignments, MDEx.TableRow, nil, nil, render_cell)
 
     out = out |> cr(context) |> write("</tr>")
     if header, do: out |> cr(context) |> write("</thead>"), else: out
   end
 
-  @spec render_colgroup(out(), [MDExPure.GridTableColumn.t()], context()) :: out()
+  @spec render_colgroup(out(), [MDEx.GridTableColumn.t()], context()) :: out()
   defp render_colgroup(out, columns, context) do
     total = columns |> Enum.map(& &1.width) |> Enum.sum()
 
@@ -710,8 +710,8 @@ defmodule MDExPure.Html do
     if percent == trunc(percent), do: Integer.to_string(trunc(percent)), else: Float.to_string(percent)
   end
 
-  @spec render_grid_table_row(MDExPure.GridTableRow.t(), out(), context(), column_alignments(), env()) :: out()
-  defp render_grid_table_row(%MDExPure.GridTableRow{section: section, nodes: cells} = row, out, context, alignments, env) do
+  @spec render_grid_table_row(MDEx.GridTableRow.t(), out(), context(), column_alignments(), env()) :: out()
+  defp render_grid_table_row(%MDEx.GridTableRow{section: section, nodes: cells} = row, out, context, alignments, env) do
     {section_tag, tag} =
       case section do
         :head -> {"thead", "th"}
@@ -720,7 +720,7 @@ defmodule MDExPure.Html do
       end
 
     out = cr(out, context)
-    out = if match?(%MDExPure.GridTableRow{section: ^section}, env.previous_node), do: out, else: out |> write(["<", section_tag, ">"]) |> lf(context)
+    out = if match?(%MDEx.GridTableRow{section: ^section}, env.previous_node), do: out, else: out |> write(["<", section_tag, ">"]) |> lf(context)
     out = out |> write("<tr") |> render_sourcepos(row, context) |> write(">")
 
     render_cell = fn cell, _alignment, out ->
@@ -731,16 +731,16 @@ defmodule MDExPure.Html do
       out = write(out, [render_alignment(alignment), ">"])
 
       cell.nodes
-      |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDExPure.GridTableCell)
+      |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDEx.GridTableCell)
       |> write(["</", tag, ">"])
     end
 
-    out = render_row_children(cells, out, context, [], MDExPure.GridTableRow, nil, nil, render_cell)
+    out = render_row_children(cells, out, context, [], MDEx.GridTableRow, nil, nil, render_cell)
 
     out = out |> cr(context) |> write("</tr>")
 
     case env.following do
-      [%MDExPure.GridTableRow{section: ^section} | _] -> out
+      [%MDEx.GridTableRow{section: ^section} | _] -> out
       _ -> out |> cr(context) |> write(["</", section_tag, ">"])
     end
   end
@@ -750,10 +750,10 @@ defmodule MDExPure.Html do
           out(),
           context(),
           [MDExPure.Parser.Table.alignment()],
-          MDExPure.TableRow | MDExPure.GridTableRow,
+          MDEx.TableRow | MDEx.GridTableRow,
           module() | nil,
           MDExPure.ast_node() | nil,
-          (MDExPure.TableCell.t() | MDExPure.GridTableCell.t(), MDExPure.Parser.Table.alignment(), out() -> out())
+          (MDEx.TableCell.t() | MDEx.GridTableCell.t(), MDExPure.Parser.Table.alignment(), out() -> out())
         ) :: out()
   defp render_row_children([], out, _context, _alignments, _row, _previous, _previous_node, _render_cell), do: out
 
@@ -766,12 +766,12 @@ defmodule MDExPure.Html do
 
     out =
       case {row, child} do
-        {MDExPure.TableRow, %MDExPure.TableCell{}} -> render_cell.(child, alignment, out)
-        {MDExPure.GridTableRow, %MDExPure.GridTableCell{}} -> render_cell.(child, alignment, out)
+        {MDEx.TableRow, %MDEx.TableCell{}} -> render_cell.(child, alignment, out)
+        {MDEx.GridTableRow, %MDEx.GridTableCell{}} -> render_cell.(child, alignment, out)
         _other -> render_node(child, rest, out, context, false, row, previous, previous_node)
       end
 
-    previous = if module == MDExPure.MultilineComment, do: previous, else: module
+    previous = if module == MDEx.MultilineComment, do: previous, else: module
     render_row_children(rest, out, context, alignments, row, previous, child, render_cell)
   end
 
@@ -791,19 +791,19 @@ defmodule MDExPure.Html do
   @spec plain([MDExPure.ast_node()], out()) :: out()
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
-      %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out when literal not in @escaped_tags ->
+      %MDEx.EscapedTag{literal: literal, nodes: nodes}, out when literal not in @escaped_tags ->
         plain(nodes, escape(out, literal))
 
-      %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out ->
+      %MDEx.EscapedTag{literal: literal, nodes: nodes}, out ->
         nodes |> plain(escape(out, literal)) |> escape(literal)
 
-      %module{literal: literal} = node, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline, MDExPure.Math] ->
+      %module{literal: literal} = node, out when module in [MDEx.Text, MDEx.Code, MDEx.HtmlInline, MDEx.Math] ->
         node |> leaf_children() |> plain(escape(out, literal))
 
-      %module{} = node, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] ->
+      %module{} = node, out when module in [MDEx.LineBreak, MDEx.SoftBreak] ->
         node |> leaf_children() |> plain(write(out, " "))
 
-      %MDExPure.ShortCode{emoji: emoji} = node, out ->
+      %MDEx.ShortCode{emoji: emoji} = node, out ->
         node |> leaf_children() |> plain(escape(out, emoji))
 
       %{nodes: nodes}, out ->
@@ -858,7 +858,7 @@ defmodule MDExPure.Html do
   def dangerous_url(url), do: Scanners.dangerous_url(url) != nil
 
   # comrak keeps the attributes in a BTreeMap, so they are written sorted by name.
-  @spec code_block_attributes(MDExPure.CodeBlock.t(), context()) :: {pre :: [attribute()], code :: [attribute()]}
+  @spec code_block_attributes(MDEx.CodeBlock.t(), context()) :: {pre :: [attribute()], code :: [attribute()]}
   defp code_block_attributes(%{info: info} = node, context) do
     {lang, meta} = split_info_string(info)
 
@@ -876,10 +876,10 @@ defmodule MDExPure.Html do
     {Enum.sort(pre_attributes), Enum.sort(code_attributes)}
   end
 
-  @spec authored_attributes(MDExPure.Attributes.t() | nil) :: [attribute()]
+  @spec authored_attributes(MDEx.Attributes.t() | nil) :: [attribute()]
   defp authored_attributes(nil), do: []
 
-  defp authored_attributes(%MDExPure.Attributes{id: id, classes: classes, pairs: pairs}) do
+  defp authored_attributes(%MDEx.Attributes{id: id, classes: classes, pairs: pairs}) do
     if(id, do: [{"id", id}], else: []) ++
       if(classes == [], do: [], else: [{"class", Enum.join(classes, " ")}]) ++
       Enum.filter(pairs, fn {name, _value} -> attribute_name?(name) end)
@@ -934,7 +934,7 @@ defmodule MDExPure.Html do
   @spec enter_block(context(), MDExPure.ast_node(), last :: boolean()) :: context()
   defp enter_block(%{block_ids: {parent_marker, owned, _id}} = context, %module{nodes: nodes}, last) do
     marker = if last and module not in @marker_stops, do: parent_marker, else: trailing_marker(nodes)
-    excluded = module == MDExPure.Heading and context.header_id_prefix != nil
+    excluded = module == MDEx.Heading and context.header_id_prefix != nil
     id = if marker != nil and not excluded and not MapSet.member?(owned, marker), do: marker
     owned = if marker != nil and module in @labelled_containers, do: MapSet.put(owned, marker), else: owned
     %{context | block_ids: {marker, owned, id}}
@@ -947,7 +947,7 @@ defmodule MDExPure.Html do
 
   defp trailing_marker(nodes) do
     case List.last(nodes) do
-      %MDExPure.BlockId{name: name} -> name
+      %MDEx.BlockId{name: name} -> name
       %module{} when module in @marker_stops -> nil
       %{nodes: nodes} -> trailing_marker(nodes)
       _leaf -> nil
@@ -957,7 +957,7 @@ defmodule MDExPure.Html do
   @spec block_id?([MDExPure.ast_node()]) :: boolean()
   defp block_id?(nodes) do
     Enum.any?(nodes, fn
-      %MDExPure.BlockId{} -> true
+      %MDEx.BlockId{} -> true
       %{nodes: nodes} -> block_id?(nodes)
       _leaf -> false
     end)
@@ -979,7 +979,7 @@ defmodule MDExPure.Html do
   defp written_block_ids([_leaf | rest], context, ids), do: written_block_ids(rest, context, ids)
   defp written_block_ids([], _context, ids), do: ids
 
-  @spec footnote_ref_id(MDExPure.FootnoteReference.t()) :: binary()
+  @spec footnote_ref_id(MDEx.FootnoteReference.t()) :: binary()
   defp footnote_ref_id(%{name: name, ref_num: ref_num}) when is_integer(ref_num) and ref_num > 1, do: "fnref-#{name}-#{ref_num}"
   defp footnote_ref_id(%{name: name}), do: "fnref-#{name}"
 
@@ -997,7 +997,7 @@ defmodule MDExPure.Html do
   end
 
   @spec written_ids(MDExPure.ast_node() | [MDExPure.ast_node()], context(), [written_id()]) :: [written_id()]
-  defp written_ids(%MDExPure.Heading{attrs: %{id: id}, nodes: nodes}, %{attributes: true} = context, ids) when is_binary(id),
+  defp written_ids(%MDEx.Heading{attrs: %{id: id}, nodes: nodes}, %{attributes: true} = context, ids) when is_binary(id),
     do: written_ids(nodes, context, [{:heading, id} | ids])
 
   defp written_ids(%{attrs: %{id: id}} = node, %{attributes: true} = context, ids) when is_binary(id),
@@ -1005,18 +1005,18 @@ defmodule MDExPure.Html do
 
   defp written_ids(nodes, context, ids) when is_list(nodes), do: Enum.reduce(nodes, ids, &written_ids(&1, context, &2))
 
-  defp written_ids(%MDExPure.FootnoteDefinition{name: name, nodes: nodes}, context, ids) do
+  defp written_ids(%MDEx.FootnoteDefinition{name: name, nodes: nodes}, context, ids) do
     written_ids(nodes, context, [IO.iodata_to_binary(["fn-" | href_escaped(name, context.relaxed_autolinks)]) | ids])
   end
 
-  defp written_ids(%MDExPure.FootnoteReference{} = node, context, ids) do
+  defp written_ids(%MDEx.FootnoteReference{} = node, context, ids) do
     [node |> footnote_ref_id() |> href_escaped(context.relaxed_autolinks) |> IO.iodata_to_binary() | ids]
   end
 
   defp written_ids(%{nodes: nodes}, context, ids), do: written_ids(nodes, context, ids)
   defp written_ids(_node, _context, ids), do: ids
 
-  @spec write_heading_id(out(), MDExPure.Heading.t(), context()) :: {out(), heading_anchor() | nil}
+  @spec write_heading_id(out(), MDEx.Heading.t(), context()) :: {out(), heading_anchor() | nil}
   defp write_heading_id(out, _node, %{header_id_prefix: nil}), do: {out, nil}
 
   defp write_heading_id({html, lf, {footnote_ix, written, anchorizer}}, node, %{header_id_prefix: prefix} = context) do
@@ -1049,15 +1049,15 @@ defmodule MDExPure.Html do
 
   @spec collect_text(MDExPure.ast_node() | [MDExPure.ast_node()], iolist()) :: iolist()
   defp collect_text(nodes, text) when is_list(nodes), do: Enum.reduce(nodes, text, &collect_text/2)
-  defp collect_text(%MDExPure.Text{literal: literal}, text), do: [text | literal]
-  defp collect_text(%module{literal: literal}, text) when module in [MDExPure.Code, MDExPure.Math, MDExPure.MathBlock], do: [text | literal]
-  defp collect_text(%module{}, text) when module in [MDExPure.SoftBreak, MDExPure.LineBreak], do: [text | " "]
-  defp collect_text(%MDExPure.EscapedTag{literal: literal}, text) when literal not in @escaped_tags, do: [text | literal]
-  defp collect_text(%MDExPure.EscapedTag{literal: literal, nodes: nodes}, text), do: [collect_text(nodes, [text | literal]) | literal]
+  defp collect_text(%MDEx.Text{literal: literal}, text), do: [text | literal]
+  defp collect_text(%module{literal: literal}, text) when module in [MDEx.Code, MDEx.Math, MDEx.MathBlock], do: [text | literal]
+  defp collect_text(%module{}, text) when module in [MDEx.SoftBreak, MDEx.LineBreak], do: [text | " "]
+  defp collect_text(%MDEx.EscapedTag{literal: literal}, text) when literal not in @escaped_tags, do: [text | literal]
+  defp collect_text(%MDEx.EscapedTag{literal: literal, nodes: nodes}, text), do: [collect_text(nodes, [text | literal]) | literal]
   defp collect_text(%{nodes: nodes}, text), do: collect_text(nodes, text)
   defp collect_text(_node, text), do: text
 
-  @spec put_footnote_backref(out(), MDExPure.FootnoteDefinition.t(), context()) :: {written? :: boolean(), out()}
+  @spec put_footnote_backref(out(), MDEx.FootnoteDefinition.t(), context()) :: {written? :: boolean(), out()}
   defp put_footnote_backref({_html, _lf, {footnote_ix, written, _anchorizer}} = out, _definition, _context) when written >= footnote_ix,
     do: {false, out}
 
@@ -1085,7 +1085,7 @@ defmodule MDExPure.Html do
   defp finish({_html, _lf, {0, _written, _anchorizer}} = out, _context), do: out
   defp finish(out, context), do: out |> write("</ol>") |> lf(context) |> write("</section>") |> lf(context)
 
-  @spec write_checkbox(out(), MDExPure.TaskItem.t(), context(), sourcepos? :: boolean()) :: out()
+  @spec write_checkbox(out(), MDEx.TaskItem.t(), context(), sourcepos? :: boolean()) :: out()
   defp write_checkbox(out, node, context, sourcepos?) do
     out = write(out, "<input type=\"checkbox\"")
     out = if sourcepos?, do: render_sourcepos(out, node, context), else: out
@@ -1118,11 +1118,11 @@ defmodule MDExPure.Html do
   # comrak's `cr_beside`: an HTML block keeps a line ending between it and a
   # paragraph written without its tags, also with `compact_html`.
   @spec cr_beside(out(), sibling :: module() | nil, context(), env()) :: out()
-  defp cr_beside(out, MDExPure.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
+  defp cr_beside(out, MDEx.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
 
   @spec next_block([MDExPure.ast_node()]) :: module() | nil
-  defp next_block([%MDExPure.MultilineComment{} | rest]), do: next_block(rest)
+  defp next_block([%MDEx.MultilineComment{} | rest]), do: next_block(rest)
   defp next_block([%module{} | _rest]), do: module
   defp next_block([]), do: nil
 

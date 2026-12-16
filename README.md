@@ -34,7 +34,18 @@ MDExPure.markdown_to_html("| a |\n|---|\n| b |", options)
 
 ## Using it with MDEx
 
-`MDExPure` implements the `MDEx.Parser` behaviour of `mdex_core` and returns the `MDEx` node structs, such as `MDEx.Heading`. Select it in `config/config.exs`; MDEx reads the key when it compiles:
+`MDExPure` implements the `MDEx.Parser` behaviour of `mdex_core` and returns the `MDEx` node structs, such as `MDEx.Heading`. Add it next to `mdex` in the dependencies of the application, and MDEx uses it:
+
+```elixir
+def deps do
+  [
+    {:mdex, "~> 0.16"},
+    {:mdex_pure, github: "leandrocp/mdex_pure"}
+  ]
+end
+```
+
+When `mdex_native` is also a dependency, MDEx uses `mdex_native` and prints a warning when it compiles. Select mdex_pure in `config/config.exs` in that case; MDEx reads the key when it compiles:
 
 ```elixir
 config :mdex, parser: MDExPure

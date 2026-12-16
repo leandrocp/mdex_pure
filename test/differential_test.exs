@@ -1501,6 +1501,8 @@ defmodule MDExPure.DifferentialTest do
     paragraph = &%MDExPure.Paragraph{nodes: &1, sourcepos: sourcepos}
     document = &%MDExPure.Document{nodes: &1, sourcepos: sourcepos}
     code_block = %MDExPure.CodeBlock{fenced: true, fence_char: "`", fence_length: 3, info: "", literal: "x\n", closed: true, sourcepos: sourcepos}
+    comment = %MDExPure.MultilineComment{literal: "c", closed: true, sourcepos: sourcepos}
+    block_id = %MDExPure.BlockId{name: "bid", sourcepos: sourcepos}
 
     documents = [
       document.([paragraph.([document.([text.("x")])])]),
@@ -1608,13 +1610,38 @@ defmodule MDExPure.DifferentialTest do
       document.(
         for label <- [" a  b ", "x\ny", "a\tb", "A\u00A0B", "\n", "É  é"],
             do: %MDExPure.LinkReferenceDefinition{label: label, url: "/u", title: "", sourcepos: sourcepos}
-      )
+      ),
+      document.([
+        %MDExPure.Table{
+          alignments: [:left, :right],
+          nodes: [
+            %MDExPure.TableRow{header: true, nodes: [%MDExPure.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
+            comment,
+            %MDExPure.TableRow{nodes: [comment, %MDExPure.TableCell{nodes: [text.("b")], sourcepos: sourcepos}], sourcepos: sourcepos}
+          ],
+          sourcepos: sourcepos
+        },
+        %MDExPure.GridTable{
+          nodes: [%MDExPure.GridTableRow{section: :body, sourcepos: sourcepos}, comment, %MDExPure.GridTableRow{section: :body, sourcepos: sourcepos}],
+          sourcepos: sourcepos
+        }
+      ]),
+      document.([%MDExPure.TableRow{header: true, sourcepos: sourcepos}, comment, %MDExPure.TableRow{sourcepos: sourcepos}]),
+      document.([%MDExPure.GridTableRow{section: :head, sourcepos: sourcepos}, comment, %MDExPure.GridTableRow{section: :head, sourcepos: sourcepos}]),
+      document.([%MDExPure.TableRow{nodes: [paragraph.([text.("p")]), block_id], sourcepos: sourcepos}]),
+      document.([
+        %MDExPure.GridTable{
+          columns: [%MDExPure.GridTableColumn{alignment: :none, width: 1}, %MDExPure.GridTableColumn{alignment: :none, width: 1}],
+          nodes: [%MDExPure.GridTableRow{section: :body, nodes: [paragraph.([text.("p")]), block_id], sourcepos: sourcepos}],
+          sourcepos: sourcepos
+        }
+      ])
     ]
 
     differ =
       for document <- documents,
           function <- [:document_to_html, :document_to_xml, :document_to_commonmark],
-          options <- [[], [render: [unsafe: true]]],
+          options <- [[], [render: [unsafe: true]], [extension: [ofm_block_ids: true]]],
           expected = apply(Reference, function, [document, options]),
           actual = apply(MDExPure, function, [document, options]),
           actual != expected,

@@ -104,6 +104,7 @@ defmodule MDExPure.Html do
            following: [MDExPure.ast_node()]
          }
   @typep column_alignments :: tuple()
+  @typep previous :: {module() | nil, MDExPure.ast_node() | nil}
   @typep attribute :: {name :: binary(), value :: binary()}
   @typep written_id :: binary() | {:heading, id :: binary()}
   @typep heading_anchor :: {id :: binary(), text :: binary()}
@@ -162,30 +163,33 @@ defmodule MDExPure.Html do
   # which is the case for the children of an item of a tight list, of a
   # description term and of the details of a tight description item.
   @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil) :: out()
-  defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil)
+  defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, {nil, nil})
 
   # `previous` and `next` are the modules of the siblings of a node.
-  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, MDExPure.ast_node() | nil) :: out()
-  defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous) do
+  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, previous()) :: out()
+  defp render_nodes([node | rest], out, context, tight, parent, previous) do
+    out = render_node(node, rest, out, context, tight, parent, previous)
+    render_nodes(rest, out, context, tight, parent, previous(node, previous))
+  end
+
+  defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
+
+  @spec render_node(MDExPure.ast_node(), [MDExPure.ast_node()], out(), context(), boolean(), module() | nil, previous()) :: out()
+  defp render_node(node, rest, out, context, tight, parent, {previous, previous_node}) do
     next =
       case rest do
         [%next{} | _] -> next
         [] -> nil
       end
 
-    previous_module =
-      case previous do
-        %previous_module{} -> previous_module
-        nil -> nil
-      end
-
-    env = %{tight: tight, parent: parent, previous: previous_module, previous_node: previous, next: next, following: rest}
+    env = %{tight: tight, parent: parent, previous: previous, previous_node: previous_node, next: next, following: rest}
     out = format_node(node, out, enter_block(context, node, rest == []), env)
-    out = render_leaf_children(node, out, context)
-    render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: node))
+    render_leaf_children(node, out, context)
   end
 
-  defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
+  @spec previous(MDExPure.ast_node(), previous()) :: previous()
+  defp previous(%MDExPure.MultilineComment{} = node, {previous, _previous_node}), do: {previous, node}
+  defp previous(%module{} = node, _previous), do: {module, node}
 
   @spec render_leaf_children(MDExPure.ast_node(), out(), context()) :: out()
   defp render_leaf_children(%{__struct__: module, nodes: [_child | _rest] = nodes}, out, context) when module in @leaves,
@@ -667,26 +671,12 @@ defmodule MDExPure.Html do
     out = out |> write("<tr") |> render_sourcepos(row, context) |> write(">")
     tag = if header, do: "th", else: "td"
 
-    {out, _alignments} =
-      Enum.reduce(cells, {out, alignments}, fn child, {out, alignments} ->
-        {alignment, alignments} =
-          case alignments do
-            [alignment | alignments] -> {alignment, alignments}
-            [] -> {:none, []}
-          end
+    render_cell = fn cell, alignment, out ->
+      out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context) |> write([render_alignment(alignment), ">"])
+      cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDExPure.TableCell) |> write(["</", tag, ">"])
+    end
 
-        out =
-          case child do
-            %MDExPure.TableCell{} = cell ->
-              out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context) |> write([render_alignment(alignment), ">"])
-              cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDExPure.TableCell) |> write(["</", tag, ">"])
-
-            child ->
-              render_nodes([child], out, context, false, MDExPure.TableRow)
-          end
-
-        {out, alignments}
-      end)
+    out = render_row_children(cells, out, context, alignments, MDExPure.TableRow, {nil, nil}, render_cell)
 
     out = out |> cr(context) |> write("</tr>")
     if header, do: out |> cr(context) |> write("</thead>"), else: out
@@ -727,22 +717,19 @@ defmodule MDExPure.Html do
     out = if match?(%MDExPure.GridTableRow{section: ^section}, env.previous_node), do: out, else: out |> write(["<", section_tag, ">"]) |> lf(context)
     out = out |> write("<tr") |> render_sourcepos(row, context) |> write(">")
 
-    out =
-      Enum.reduce(cells, out, fn
-        %MDExPure.GridTableCell{} = cell, out ->
-          alignment = if cell.column < tuple_size(alignments), do: elem(alignments, cell.column), else: :none
-          out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context)
-          out = if cell.colspan > 1, do: write(out, [" colspan=\"", Integer.to_string(cell.colspan), "\""]), else: out
-          out = if cell.rowspan > 1, do: write(out, [" rowspan=\"", Integer.to_string(cell.rowspan), "\""]), else: out
-          out = write(out, [render_alignment(alignment), ">"])
+    render_cell = fn cell, _alignment, out ->
+      alignment = if cell.column < tuple_size(alignments), do: elem(alignments, cell.column), else: :none
+      out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context)
+      out = if cell.colspan > 1, do: write(out, [" colspan=\"", Integer.to_string(cell.colspan), "\""]), else: out
+      out = if cell.rowspan > 1, do: write(out, [" rowspan=\"", Integer.to_string(cell.rowspan), "\""]), else: out
+      out = write(out, [render_alignment(alignment), ">"])
 
-          cell.nodes
-          |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDExPure.GridTableCell)
-          |> write(["</", tag, ">"])
+      cell.nodes
+      |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDExPure.GridTableCell)
+      |> write(["</", tag, ">"])
+    end
 
-        child, out ->
-          render_nodes([child], out, context, false, MDExPure.GridTableRow)
-      end)
+    out = render_row_children(cells, out, context, [], MDExPure.GridTableRow, {nil, nil}, render_cell)
 
     out = out |> cr(context) |> write("</tr>")
 
@@ -750,6 +737,34 @@ defmodule MDExPure.Html do
       [%MDExPure.GridTableRow{section: ^section} | _] -> out
       _ -> out |> cr(context) |> write(["</", section_tag, ">"])
     end
+  end
+
+  @spec render_row_children(
+          [MDExPure.ast_node()],
+          out(),
+          context(),
+          [MDExPure.Parser.Table.alignment()],
+          MDExPure.TableRow | MDExPure.GridTableRow,
+          previous(),
+          (MDExPure.TableCell.t() | MDExPure.GridTableCell.t(), MDExPure.Parser.Table.alignment(), out() -> out())
+        ) :: out()
+  defp render_row_children([], out, _context, _alignments, _row, _previous, _render_cell), do: out
+
+  defp render_row_children([child | rest], out, context, alignments, row, previous, render_cell) do
+    {alignment, alignments} =
+      case alignments do
+        [alignment | alignments] -> {alignment, alignments}
+        [] -> {:none, []}
+      end
+
+    out =
+      case {row, child} do
+        {MDExPure.TableRow, %MDExPure.TableCell{}} -> render_cell.(child, alignment, out)
+        {MDExPure.GridTableRow, %MDExPure.GridTableCell{}} -> render_cell.(child, alignment, out)
+        _other -> render_node(child, rest, out, context, false, row, previous)
+      end
+
+    render_row_children(rest, out, context, alignments, row, previous(child, previous), render_cell)
   end
 
   @spec render_alignment(MDExPure.Parser.Table.alignment()) :: binary() | []

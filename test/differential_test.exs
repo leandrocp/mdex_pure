@@ -1364,6 +1364,194 @@ defmodule MDExPure.DifferentialTest do
     assert catch_error(Reference.safe_html(<<255>>, sanitize: nil))
     assert catch_error(Reference.safe_html(<<255>>, []))
     assert catch_error(Reference.safe_html("x", bogus: 1))
+
+    for flag <- [:escape_content, :escape_curly_braces_in_code], value <- [nil, 1, "true"] do
+      assert_raise ArgumentError, fn -> MDExPure.safe_html("<code>{a}</code>", [{:sanitize, nil}, {flag, value}]) end
+      assert catch_error(Reference.safe_html("<code>{a}</code>", [{:sanitize, nil}, {flag, value}]))
+    end
+
+    assert MDExPure.safe_html("<code>{a}</code>/'", sanitize: false, escape_content: true) ==
+             Reference.safe_html("<code>{a}</code>/'", sanitize: nil, escape_content: true)
+  end
+
+  test "a document mdex_native cannot read returns InvalidInputError, for every field of every node" do
+    sourcepos = %MDExPure.Sourcepos{start: {1, 1}, end: {1, 2}}
+
+    wrong = [
+      nil,
+      true,
+      -1,
+      0,
+      1,
+      7,
+      256,
+      2 ** 32,
+      2 ** 64,
+      1.5,
+      "",
+      "é",
+      <<255>>,
+      <<1::3>>,
+      :bogus,
+      :note,
+      [],
+      ["a"],
+      [:x],
+      [{"a", "b"}],
+      {"a", 1},
+      %{},
+      sourcepos
+    ]
+
+    nodes =
+      for %{sourcepos: _} = node <- Reference.structs() do
+        node = %{node | sourcepos: sourcepos}
+        node = if Map.has_key?(node, :ref_num), do: %{node | ref_num: 1, ix: 1}, else: node
+
+        if Map.has_key?(node, :title) and node.title == nil and node.__struct__ in [MDExPure.Link, MDExPure.Image],
+          do: %{node | title: ""},
+          else: node
+      end
+
+    assert length(nodes) == 58
+
+    variants =
+      Enum.flat_map(nodes, fn node ->
+        keys = node |> Map.keys() |> List.delete(:__struct__) |> Enum.sort()
+
+        [node, Map.put(node, :extra, <<255>>)] ++
+          Enum.map(keys, &Map.delete(node, &1)) ++
+          for(key <- keys, key != :sourcepos, value <- wrong, do: Map.put(node, key, value)) ++
+          for(
+            value <- [
+              nil,
+              %{start: {1, 1}, end: {1, 1}},
+              %MDExPure.Sourcepos{start: {-1, 1}, end: {1, 1}},
+              %MDExPure.Sourcepos{start: {1, 1, 1}, end: {1, 1}}
+            ],
+            do: Map.put(node, :sourcepos, value)
+          )
+      end)
+
+    attributes = %MDExPure.Attributes{id: "i", classes: ["c"], pairs: [{"k", "v"}]}
+    column = %MDExPure.GridTableColumn{alignment: :left, width: 1}
+
+    parts =
+      for(
+        key <- [:id, :classes, :pairs],
+        value <- wrong,
+        do: %MDExPure.Code{literal: "c", num_backticks: 1, attrs: Map.put(attributes, key, value), sourcepos: sourcepos}
+      ) ++
+        for(key <- [:alignment, :width], value <- wrong, do: %MDExPure.GridTable{columns: [Map.put(column, key, value)], sourcepos: sourcepos}) ++
+        [
+          %MDExPure.Code{literal: "c", attrs: Map.from_struct(attributes), sourcepos: sourcepos},
+          %MDExPure.GridTable{columns: [Map.from_struct(column)], sourcepos: sourcepos}
+        ]
+
+    paragraph = &%MDExPure.Paragraph{nodes: &1, sourcepos: sourcepos}
+    text = %MDExPure.Text{literal: "t", sourcepos: sourcepos}
+
+    nested = [
+      paragraph.([Map.put(text, :nodes, [%{text | literal: <<255>>}])]),
+      paragraph.([Map.put(text, :nodes, nil)]),
+      paragraph.([%MDExPure.Document{nodes: [text], sourcepos: sourcepos}]),
+      paragraph.([%{literal: "x"}]),
+      paragraph.([:x]),
+      paragraph.([[text]]),
+      paragraph.([sourcepos])
+    ]
+
+    documents =
+      Enum.map(variants ++ parts ++ nested, &%MDExPure.Document{nodes: [&1], sourcepos: sourcepos}) ++
+        [
+          %MDExPure.Document{nodes: [], sourcepos: nil},
+          %MDExPure.Document{nodes: nil, sourcepos: sourcepos},
+          Map.delete(%MDExPure.Document{}, :nodes)
+        ]
+
+    for function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+      args = for document <- documents, do: [document, []]
+      expected = Reference.invalid_documents(function, args)
+
+      actual =
+        for [document, options] <- args do
+          try do
+            case apply(MDExPure, function, [document, options]) do
+              {:error, %MDExPure.InvalidInputError{reason: :invalid_document}} -> true
+              {:ok, _output} -> false
+            end
+          rescue
+            _exception -> :raised
+          end
+        end
+
+      differ =
+        for {document, pure, native} <- Enum.zip([documents, actual, expected]),
+            native != :raised and pure == true != native,
+            do: {document, pure, native}
+
+      assert {function, Enum.take(differ, 3)} == {function, []}
+      assert Enum.count(expected, &(&1 == true)) > 1000
+    end
+  end
+
+  test "documents mdex_native reads but the parser never builds render as in mdex_native" do
+    sourcepos = %MDExPure.Sourcepos{start: {1, 1}, end: {1, 1}}
+    text = &%MDExPure.Text{literal: &1, sourcepos: sourcepos}
+    paragraph = &%MDExPure.Paragraph{nodes: &1, sourcepos: sourcepos}
+    document = &%MDExPure.Document{nodes: &1, sourcepos: sourcepos}
+    code_block = %MDExPure.CodeBlock{fenced: true, fence_char: "`", fence_length: 3, info: "", literal: "x\n", closed: true, sourcepos: sourcepos}
+
+    documents = [
+      document.([paragraph.([document.([text.("x")])])]),
+      document.([paragraph.([document.([])]), paragraph.([text.("y")])]),
+      document.([text.("x")]),
+      document.([paragraph.([Map.put(text.("a"), :nodes, [text.("b")])])]),
+      document.([paragraph.([Map.put(%MDExPure.Code{literal: "c", num_backticks: 1, sourcepos: sourcepos}, :nodes, [text.("d")])])]),
+      document.([
+        paragraph.([
+          Map.put(%MDExPure.SoftBreak{sourcepos: sourcepos}, :nodes, [text.("e")]),
+          Map.put(%MDExPure.HtmlInline{literal: "<b>", sourcepos: sourcepos}, :nodes, [text.("f")])
+        ])
+      ]),
+      document.([
+        %{code_block | nodes: [paragraph.([text.("g")])]},
+        Map.put(%MDExPure.ThematicBreak{sourcepos: sourcepos}, :nodes, [paragraph.([text.("h")])])
+      ]),
+      document.([paragraph.([%MDExPure.Image{url: "u", title: "", nodes: [Map.put(text.("i"), :nodes, [text.("j")])], sourcepos: sourcepos}])]),
+      document.([Map.put(paragraph.([text.("a")]), :extra, 1)]),
+      document.([%{code_block | fence_char: "~~"}, %{code_block | fence_char: ""}, %{code_block | fence_char: "é"}]),
+      document.(
+        for(
+          type <- [0, 1, 6, 7, 255, 256, 257, 262, 300, 2 ** 32 - 1],
+          do: %MDExPure.HtmlBlock{block_type: type, literal: "<!--\n", sourcepos: sourcepos}
+        ) ++ [paragraph.([text.("p")])]
+      ),
+      document.([%MDExPure.Heading{level: 6, nodes: [text.("h")], sourcepos: sourcepos}])
+    ]
+
+    differ =
+      for document <- documents,
+          function <- [:document_to_html, :document_to_xml, :document_to_commonmark],
+          options <- [[], [render: [unsafe: true]]],
+          expected = apply(Reference, function, [document, options]),
+          actual = apply(MDExPure, function, [document, options]),
+          actual != expected,
+          do: {function, options, document, actual, expected}
+
+    assert differ == []
+  end
+
+  test "nodes that are an improper list are a document that is not valid, where mdex_native raises" do
+    sourcepos = %MDExPure.Sourcepos{start: {1, 1}, end: {1, 1}}
+    text = %MDExPure.Text{literal: "a", sourcepos: sourcepos}
+
+    for nodes <- [[text | :x], [%MDExPure.Paragraph{nodes: [text | text], sourcepos: sourcepos}]],
+        function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+      document = %MDExPure.Document{nodes: nodes, sourcepos: sourcepos}
+      assert Reference.invalid_documents(function, [[document, []]]) == [:raised]
+      assert apply(MDExPure, function, [document, []]) == {:error, %MDExPure.InvalidInputError{reason: :invalid_document}}
+    end
   end
 
   test "syntax_highlight: is refused by the HTML functions until highlighting is ported" do

@@ -27,6 +27,7 @@ defmodule MDExPure.Test.Reference do
           | :anchorize
           | :dangerous_url?
           | :safe_html
+          | :invalid_documents
           | :invalid_input_message
           | :structs
           | :same?
@@ -79,6 +80,13 @@ defmodule MDExPure.Test.Reference do
   @doc "What `MDExNative.Ammonia.safe_html/2` returns for `html` and `options`."
   @spec safe_html(MDExPure.html(), keyword()) :: MDExPure.html()
   def safe_html(html, options), do: call({:safe_html, [html, options]})
+
+  @doc """
+  For each of `args_list`, whether `MDExNative.Comrak`'s `function` returns `InvalidInputError` with
+  `reason: :invalid_document`, or `:raised` when it raises.
+  """
+  @spec invalid_documents(function_name(), [[term()]]) :: [boolean() | :raised]
+  def invalid_documents(function, args_list), do: call({:invalid_documents, [function, args_list]})
 
   @doc "The message of `MDExNative.InvalidInputError` for `reason`."
   @spec invalid_input_message(:invalid_utf8 | :invalid_document) :: String.t()
@@ -139,6 +147,16 @@ defmodule MDExPure.Test.Reference do
 
   defp native({:safe_html, args}), do: apply(MDExNative.Ammonia, :safe_html, args)
 
+  defp native({:invalid_documents, [function, args_list]}) do
+    for args <- args_list do
+      try do
+        match?({:error, %{reason: :invalid_document}}, native({function, args}))
+      catch
+        _kind, _reason -> :raised
+      end
+    end
+  end
+
   defp native({:same?, [function, args_list]}), do: digest(Enum.map(args_list, &native({function, &1})))
 
   defp native({:structs, []}) do
@@ -158,12 +176,16 @@ defmodule MDExPure.Test.Reference do
   end
 
   @spec to_native(term()) :: term()
-  defp to_native(%module{} = node) do
-    ["MDExPure", name] = Module.split(module)
-    struct!(Module.concat(@native, name), Map.new(Map.from_struct(node), fn {key, value} -> {key, to_native(value)} end))
+  defp to_native(%{__struct__: module} = node) when is_atom(module) do
+    fields = node |> Map.delete(:__struct__) |> Map.new(fn {key, value} -> {key, to_native(value)} end)
+
+    case Atom.to_string(module) do
+      "Elixir.MDExPure." <> name -> Map.put(fields, :__struct__, Module.concat(@native, name))
+      _other -> Map.put(fields, :__struct__, module)
+    end
   end
 
-  defp to_native(nodes) when is_list(nodes), do: Enum.map(nodes, &to_native/1)
+  defp to_native([head | tail]), do: [to_native(head) | to_native(tail)]
   defp to_native(value), do: value
 
   @spec write(:ets.tid()) :: :ok

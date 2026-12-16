@@ -80,6 +80,7 @@ defmodule MDExPure.CommonMark.Tree do
 
   @spec normalize(MDExPure.ast_node()) :: MDExPure.ast_node()
   defp normalize(%MDExPure.EscapedTag{literal: literal}) when literal not in @escaped_tags, do: %MDExPure.Text{literal: literal}
+  defp normalize(%MDExPure.HtmlBlock{block_type: type} = node) when type > 255, do: normalize(%{node | block_type: Bitwise.band(type, 255)})
   defp normalize(%MDExPure.Link{title: nil} = node), do: normalize(%{node | title: ""})
   defp normalize(%MDExPure.Image{title: nil} = node), do: normalize(%{node | title: ""})
 

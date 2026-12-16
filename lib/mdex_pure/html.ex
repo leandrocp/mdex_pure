@@ -13,6 +13,29 @@ defmodule MDExPure.Html do
 
   @href_safe ~c"-_.+!*(),#@?=;:/,+$~abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
   @filtered_tags ~w(title textarea style xmp iframe noembed noframes script plaintext)
+  @leaves [
+    MDExPure.FrontMatter,
+    MDExPure.CodeBlock,
+    MDExPure.HtmlBlock,
+    MDExPure.HeexBlock,
+    MDExPure.ThematicBreak,
+    MDExPure.FootnoteReference,
+    MDExPure.Text,
+    MDExPure.SoftBreak,
+    MDExPure.LineBreak,
+    MDExPure.Code,
+    MDExPure.HtmlInline,
+    MDExPure.HeexInline,
+    MDExPure.Raw,
+    MDExPure.ShortCode,
+    MDExPure.Math,
+    MDExPure.MathBlock,
+    MDExPure.BlockId,
+    MDExPure.LinkReferenceDefinition,
+    MDExPure.CommentInline,
+    MDExPure.MultilineComment
+  ]
+
   @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails, MDExPure.GridTableCell]
 
   @marker_stops [MDExPure.List, MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionList, MDExPure.DescriptionItem]
@@ -152,10 +175,17 @@ defmodule MDExPure.Html do
 
     env = %{tight: tight, parent: parent, previous: previous, next: next, following: rest}
     out = format_node(node, out, enter_block(context, node, rest == []), env)
+    out = render_leaf_children(node, out, context)
     render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: module))
   end
 
   defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
+
+  @spec render_leaf_children(MDExPure.ast_node(), out(), context()) :: out()
+  defp render_leaf_children(%{__struct__: module, nodes: [_child | _rest] = nodes}, out, context) when module in @leaves,
+    do: render_nodes(nodes, out, context, false, module)
+
+  defp render_leaf_children(_node, out, _context), do: out
 
   @spec format_node(MDExPure.ast_node(), out(), context(), env()) :: out()
   defp format_node(%module{} = node, out, context, _env) when module in [MDExPure.BlockQuote, MDExPure.MultilineBlockQuote] do
@@ -597,6 +627,8 @@ defmodule MDExPure.Html do
     end
   end
 
+  defp format_node(%MDExPure.Document{} = node, out, context, _env), do: render_nodes(node.nodes, out, context, false, MDExPure.Document)
+
   defp format_node(%module{}, _out, _context, _env) do
     raise ArgumentError, "MDExPure cannot render #{inspect(module)} to HTML yet"
   end
@@ -709,14 +741,29 @@ defmodule MDExPure.Html do
   @spec plain([MDExPure.ast_node()], out()) :: out()
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
-      %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out -> nodes |> plain(escape(out, literal)) |> escape(literal)
-      %module{literal: literal}, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline, MDExPure.Math] -> escape(out, literal)
-      %module{}, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] -> write(out, " ")
-      %MDExPure.ShortCode{emoji: emoji}, out -> escape(out, emoji)
-      %{nodes: nodes}, out -> plain(nodes, out)
-      _node, out -> out
+      %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out ->
+        nodes |> plain(escape(out, literal)) |> escape(literal)
+
+      %module{literal: literal} = node, out when module in [MDExPure.Text, MDExPure.Code, MDExPure.HtmlInline, MDExPure.Math] ->
+        node |> leaf_children() |> plain(escape(out, literal))
+
+      %module{} = node, out when module in [MDExPure.LineBreak, MDExPure.SoftBreak] ->
+        node |> leaf_children() |> plain(write(out, " "))
+
+      %MDExPure.ShortCode{emoji: emoji} = node, out ->
+        node |> leaf_children() |> plain(escape(out, emoji))
+
+      %{nodes: nodes}, out ->
+        plain(nodes, out)
+
+      _node, out ->
+        out
     end)
   end
+
+  @spec leaf_children(MDExPure.ast_node()) :: [MDExPure.ast_node()]
+  defp leaf_children(%{nodes: nodes}), do: nodes
+  defp leaf_children(_node), do: []
 
   @spec filtered_tag?(binary()) :: boolean()
   defp filtered_tag?(<<?/, name::binary>>), do: filtered_name?(name)

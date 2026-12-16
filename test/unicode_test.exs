@@ -42,7 +42,7 @@ defmodule MDExPure.UnicodeTest do
 
   test "case folding of link labels, for every folding of priv/unicode/case_folding.txt" do
     assert map_size(case_folding()) > 1_000
-    assert differing_labels(Map.keys(case_folding())) == []
+    assert differing_labels(case_folding() |> Map.keys() |> Enum.sort()) == []
   end
 
   @tag :exhaustive
@@ -135,8 +135,10 @@ defmodule MDExPure.UnicodeTest do
     end)
   end
 
-  defp case_folding do
-    for line <- File.stream!(Path.expand("../priv/unicode/case_folding.txt", __DIR__)), not String.starts_with?(line, "#"), into: %{} do
+  defp case_folding, do: mapping("case_folding.txt")
+
+  defp mapping(file) do
+    for line <- File.stream!(Path.expand("../priv/unicode/#{file}", __DIR__)), not String.starts_with?(line, "#"), into: %{} do
       [code, folded] = line |> String.trim() |> String.split("; ")
       {String.to_integer(code, 16), for(code <- String.split(folded, " "), into: "", do: <<String.to_integer(code, 16)::utf8>>)}
     end
@@ -144,14 +146,14 @@ defmodule MDExPure.UnicodeTest do
 
   # "[n X]" refers to the definition "[n Y]: /u" when X and Y fold to the same
   # text. Y is what priv/unicode/case_folding.txt folds X to, and X in the
-  # other cases Elixir and OTP know, where a missing folding would show.
+  # lowercase and uppercase of priv/unicode, where a missing folding would show.
   defp differing_labels(codepoints) do
-    case_folding = case_folding()
+    mappings = [case_folding(), mapping("lowercase.txt"), mapping("uppercase.txt")]
 
     pairs =
       for codepoint <- codepoints,
           character = <<codepoint::utf8>>,
-          other <- Enum.uniq([case_folding[codepoint], String.downcase(character), String.upcase(character), :string.casefold(character)]),
+          other <- Enum.uniq(for(mapping <- mappings, do: mapping[codepoint])),
           other not in [nil, character],
           do: {codepoint, other}
 

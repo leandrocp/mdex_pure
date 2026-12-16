@@ -19,7 +19,7 @@ defmodule MDExPure do
   `anchorize/1` and `dangerous_url?/1` work. `markdown_to_html/2` and `document_to_html/2`
   return `{:error, %MDExPure.NotImplementedError{option: option}}` when `sanitize:` or
   `syntax_highlight:` is set, because neither is ported yet. `safe_html/2` escapes without a sanitizer
-  and raises it for any `sanitize:` but `nil`.
+  and raises it for any `sanitize:` but `nil` or `false`.
   """
 
   alias MDExPure.Html
@@ -106,33 +106,34 @@ defmodule MDExPure do
 
   @spec parse_document(markdown(), MDExPure.options()) :: {:ok, MDExPure.Document.t()} | {:error, Exception.t()}
   def parse_document(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget], markdown), do: {:ok, Blocks.parse(markdown, options)}
+    with {:ok, options} <- options(options, [:budget], {:markdown, markdown}), do: {:ok, Blocks.parse(markdown, options)}
   end
 
   @spec markdown_to_html(markdown(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], markdown),
+    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
          do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
   @spec document_to_html(MDExPure.Document.t(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
   def document_to_html(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight]), do: {:ok, Html.format_document(document, options)}
+    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, document}), do: {:ok, Html.format_document(document, options)}
   end
 
   @spec markdown_to_xml(markdown(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
   def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget], markdown), do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
+    with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
+         do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
   @spec document_to_xml(MDExPure.Document.t(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
   def document_to_xml(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, []), do: {:ok, Xml.format_document(document, options)}
+    with {:ok, options} <- options(options, [], {:document, document}), do: {:ok, Xml.format_document(document, options)}
   end
 
   @spec document_to_commonmark(MDExPure.Document.t(), MDExPure.options()) :: {:ok, markdown()} | {:error, Exception.t()}
   def document_to_commonmark(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, []), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
+    with {:ok, options} <- options(options, [], {:document, document}), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
   end
 
   @spec anchorize(String.t()) :: String.t()
@@ -144,20 +145,27 @@ defmodule MDExPure do
   @doc """
   Escapes the HTML a caller already has, as `MDExNative.Ammonia.safe_html/2` does without a sanitizer.
 
-  With `sanitize: nil`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
+  With `sanitize: nil` or `sanitize: false`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
   unless `escape_curly_braces_in_code: false`, and with `escape_content: true` the whole string is then
   escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default, raises
   `MDExPure.NotImplementedError`, because the sanitizer is not ported yet. An unknown option and HTML that
-  is not valid UTF-8 raise `ArgumentError`, as in mdex_native.
+  is not valid UTF-8 raise `ArgumentError`, as in mdex_native, and so does an `escape_content:` or
+  `escape_curly_braces_in_code:` that is not a boolean.
   """
-  @spec safe_html(html(), sanitize: nil | atom() | keyword() | {:custom, map()}, escape_content: boolean(), escape_curly_braces_in_code: boolean()) ::
+  @spec safe_html(html(),
+          sanitize: nil | false | atom() | keyword() | {:custom, map()},
+          escape_content: boolean(),
+          escape_curly_braces_in_code: boolean()
+        ) ::
           html()
   def safe_html(html, options \\ []) when is_binary(html) and is_list(options) do
     options = Keyword.validate!(options, sanitize: :clean, escape_content: false, escape_curly_braces_in_code: true)
 
     cond do
       not String.valid?(html) -> raise ArgumentError, "argument error"
-      Keyword.fetch!(options, :sanitize) != nil -> raise NotImplementedError, option: :sanitize
+      not is_boolean(Keyword.fetch!(options, :escape_content)) -> raise ArgumentError, "argument error"
+      not is_boolean(Keyword.fetch!(options, :escape_curly_braces_in_code)) -> raise ArgumentError, "argument error"
+      Keyword.fetch!(options, :sanitize) not in [nil, false] -> raise NotImplementedError, option: :sanitize
       true -> escape_html(html, Keyword.fetch!(options, :escape_curly_braces_in_code), Keyword.fetch!(options, :escape_content))
     end
   end
@@ -169,24 +177,23 @@ defmodule MDExPure do
     MDExPure.CodeBraces.unescape_entities(html)
   end
 
-  @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget]) ::
-          {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
-  defp options(options, unported), do: options(options, unported, "")
-
-  @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget], markdown()) ::
+  @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget], {:markdown, markdown()} | {:document, MDExPure.Document.t()}) ::
           {:ok, MDExPure.Options.t()}
           | {:error, NimbleOptions.ValidationError.t() | InvalidInputError.t() | NotImplementedError.t()}
-  defp options(options, unported, markdown) do
+  defp options(options, unported, input) do
     with {:ok, validated} <- MDExPure.Options.validate(options),
-         true <- String.valid?(markdown),
+         :ok <- check_input(input),
          nil <- Enum.find(unported, &set?(&1, validated)) do
       {:ok, validated}
     else
-      false -> {:error, %InvalidInputError{reason: :invalid_utf8}}
       option when option in [:sanitize, :syntax_highlight, :budget] -> {:error, %NotImplementedError{option: option}}
       {:error, _error} = error -> error
     end
   end
+
+  @spec check_input({:markdown, markdown()} | {:document, MDExPure.Document.t()}) :: :ok | {:error, InvalidInputError.t()}
+  defp check_input({:markdown, markdown}), do: if(String.valid?(markdown), do: :ok, else: {:error, %InvalidInputError{reason: :invalid_utf8}})
+  defp check_input({:document, document}), do: MDExPure.DocumentCheck.check(document)
 
   @spec set?(:sanitize | :syntax_highlight | :budget, MDExPure.Options.t()) :: boolean()
   defp set?(:sanitize, %MDExPure.Options{sanitize: sanitize}), do: sanitize not in [nil, false]

@@ -7,3 +7,4 @@
 - Every function takes a keyword list, a map or `%MDExPure.Options{}`, and never validates a struct again.
 - Never add mdex_native or MDEx as a dependency of mdex_pure. The tests compare with mdex_native's results recorded in `test/fixtures/reference.etf`; only `reference/`, which records them, and `fuzz/` depend on mdex_native.
 - In MDEx, name mdex_pure only where the code needs it: `lib/mdex/parser.ex`, `lib/mdex/parser/pure.ex`, `mix.exs` and `config/config.exs`. Never name it in mdex_native, or in MDEx's docs, guides, changelog or other files.
+- Never add ex_doc as a dependency. `mix docs` is an alias that runs the ex_doc escript, installed with `mix escript.install hex ex_doc`, with the settings in `docs.exs`, as mdex_native does.

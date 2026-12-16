@@ -29,13 +29,10 @@ defmodule MDExPure.Html do
     MDExPure.Raw,
     MDExPure.ShortCode,
     MDExPure.Math,
-    MDExPure.MathBlock,
-    MDExPure.BlockId,
-    MDExPure.LinkReferenceDefinition,
-    MDExPure.CommentInline,
-    MDExPure.MultilineComment
+    MDExPure.MathBlock
   ]
 
+  @escaped_tags ["|", "~", "~~", "==", "++"]
   @tight_parents [MDExPure.ListItem, MDExPure.DescriptionTerm, MDExPure.DescriptionDetails, MDExPure.GridTableCell]
 
   @marker_stops [MDExPure.List, MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionList, MDExPure.DescriptionItem]
@@ -91,7 +88,9 @@ defmodule MDExPure.Html do
            required(:block_ids) => block_ids() | nil,
            required(:image_url_rewriter) => binary() | nil,
            required(:link_url_rewriter) => binary() | nil,
-           optional(:footnote_definition) => MDExPure.FootnoteDefinition.t()
+           optional(:footnote_definition) => MDExPure.FootnoteDefinition.t(),
+           optional(:table_alignments) => [MDExPure.Parser.Table.alignment()],
+           optional(:grid_alignments) => column_alignments()
          }
 
   @typep block_ids :: {marker :: binary() | nil, owned :: MapSet.t(binary()), id :: binary() | nil}
@@ -100,6 +99,7 @@ defmodule MDExPure.Html do
            tight: boolean(),
            parent: module() | nil,
            previous: module() | nil,
+           previous_node: MDExPure.ast_node() | nil,
            next: module() | nil,
            following: [MDExPure.ast_node()]
          }
@@ -165,7 +165,7 @@ defmodule MDExPure.Html do
   defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil)
 
   # `previous` and `next` are the modules of the siblings of a node.
-  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, module() | nil) :: out()
+  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, MDExPure.ast_node() | nil) :: out()
   defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous) do
     next =
       case rest do
@@ -173,10 +173,16 @@ defmodule MDExPure.Html do
         [] -> nil
       end
 
-    env = %{tight: tight, parent: parent, previous: previous, next: next, following: rest}
+    previous_module =
+      case previous do
+        %previous_module{} -> previous_module
+        nil -> nil
+      end
+
+    env = %{tight: tight, parent: parent, previous: previous_module, previous_node: previous, next: next, following: rest}
     out = format_node(node, out, enter_block(context, node, rest == []), env)
     out = render_leaf_children(node, out, context)
-    render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: module))
+    render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: node))
   end
 
   defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
@@ -480,11 +486,7 @@ defmodule MDExPure.Html do
   defp format_node(%MDExPure.Table{nodes: rows, alignments: alignments} = node, out, context, _env) do
     out = out |> cr(context) |> write("<table") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">") |> lf(context)
 
-    {out, _previous_header} =
-      Enum.reduce(rows, {out, false}, fn %MDExPure.TableRow{header: header} = row, {out, previous_header} ->
-        {render_table_row(row, out, context, alignments, previous_header), header}
-      end)
-
+    out = render_nodes(rows, out, Map.put(context, :table_alignments, alignments), false, MDExPure.Table)
     out = if match?([_, _ | _], rows), do: out |> cr(context) |> write("</tbody>") |> lf(context), else: out
     out |> cr(context) |> write("</table>") |> lf(context)
   end
@@ -495,7 +497,21 @@ defmodule MDExPure.Html do
     out = out |> cr(context) |> write("<table") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
     out = if context.grid_table_widths, do: render_colgroup(out, columns, context), else: out
     alignments = columns |> Enum.map(& &1.alignment) |> List.to_tuple()
-    rows |> render_grid_table_rows(out, context, alignments, nil) |> cr(context) |> write("</table>") |> lf(context)
+    out = lf(out, context)
+
+    rows
+    |> render_nodes(out, Map.put(context, :grid_alignments, alignments), false, MDExPure.GridTable)
+    |> cr(context)
+    |> write("</table>")
+    |> lf(context)
+  end
+
+  defp format_node(%MDExPure.TableRow{} = row, out, context, env) do
+    render_table_row(row, out, context, Map.get(context, :table_alignments, []), match?(%MDExPure.TableRow{header: true}, env.previous_node))
+  end
+
+  defp format_node(%MDExPure.GridTableRow{} = row, out, context, env) do
+    render_grid_table_row(row, out, context, Map.get(context, :grid_alignments, {}), env)
   end
 
   # HTML renders nothing for a link reference definition.
@@ -563,6 +579,10 @@ defmodule MDExPure.Html do
 
   defp format_node(%MDExPure.SpoileredText{} = node, out, context, _env),
     do: format_span(node, out, context, "<span", " class=\"spoiler\">", "</span>")
+
+  defp format_node(%MDExPure.EscapedTag{literal: literal} = node, out, context, _env) when literal not in @escaped_tags do
+    render_nodes(node.nodes, escape(out, literal), context, false, MDExPure.Text)
+  end
 
   defp format_node(%MDExPure.EscapedTag{literal: literal} = node, out, context, _env) do
     node.nodes |> render_nodes(write(out, literal), context, false, MDExPure.EscapedTag) |> write(literal)
@@ -648,15 +668,24 @@ defmodule MDExPure.Html do
     tag = if header, do: "th", else: "td"
 
     {out, _alignments} =
-      Enum.reduce(cells, {out, alignments}, fn %MDExPure.TableCell{} = cell, {out, alignments} ->
+      Enum.reduce(cells, {out, alignments}, fn child, {out, alignments} ->
         {alignment, alignments} =
           case alignments do
             [alignment | alignments] -> {alignment, alignments}
             [] -> {:none, []}
           end
 
-        out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context) |> write([render_alignment(alignment), ">"])
-        {cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDExPure.TableCell) |> write(["</", tag, ">"]), alignments}
+        out =
+          case child do
+            %MDExPure.TableCell{} = cell ->
+              out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context) |> write([render_alignment(alignment), ">"])
+              cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDExPure.TableCell) |> write(["</", tag, ">"])
+
+            child ->
+              render_nodes([child], out, context, false, MDExPure.TableRow)
+          end
+
+        {out, alignments}
       end)
 
     out = out |> cr(context) |> write("</tr>")
@@ -685,11 +714,8 @@ defmodule MDExPure.Html do
     if percent == trunc(percent), do: Integer.to_string(trunc(percent)), else: Float.to_string(percent)
   end
 
-  @spec render_grid_table_rows([MDExPure.GridTableRow.t()], out(), context(), column_alignments(), MDExPure.Parser.GridTable.Layout.section() | nil) ::
-          out()
-  defp render_grid_table_rows([], out, _context, _alignments, _previous), do: out
-
-  defp render_grid_table_rows([%MDExPure.GridTableRow{section: section, nodes: cells} = row | rows], out, context, alignments, previous) do
+  @spec render_grid_table_row(MDExPure.GridTableRow.t(), out(), context(), column_alignments(), env()) :: out()
+  defp render_grid_table_row(%MDExPure.GridTableRow{section: section, nodes: cells} = row, out, context, alignments, env) do
     {section_tag, tag} =
       case section do
         :head -> {"thead", "th"}
@@ -698,31 +724,32 @@ defmodule MDExPure.Html do
       end
 
     out = cr(out, context)
-    out = if previous == section, do: out, else: out |> write(["<", section_tag, ">"]) |> lf(context)
+    out = if match?(%MDExPure.GridTableRow{section: ^section}, env.previous_node), do: out, else: out |> write(["<", section_tag, ">"]) |> lf(context)
     out = out |> write("<tr") |> render_sourcepos(row, context) |> write(">")
 
     out =
-      Enum.reduce(cells, out, fn %MDExPure.GridTableCell{} = cell, out ->
-        alignment = if cell.column < tuple_size(alignments), do: elem(alignments, cell.column), else: :none
-        out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context)
-        out = if cell.colspan > 1, do: write(out, [" colspan=\"", Integer.to_string(cell.colspan), "\""]), else: out
-        out = if cell.rowspan > 1, do: write(out, [" rowspan=\"", Integer.to_string(cell.rowspan), "\""]), else: out
-        out = write(out, [render_alignment(alignment), ">"])
+      Enum.reduce(cells, out, fn
+        %MDExPure.GridTableCell{} = cell, out ->
+          alignment = if cell.column < tuple_size(alignments), do: elem(alignments, cell.column), else: :none
+          out = out |> cr(context) |> write(["<", tag]) |> render_sourcepos(cell, context)
+          out = if cell.colspan > 1, do: write(out, [" colspan=\"", Integer.to_string(cell.colspan), "\""]), else: out
+          out = if cell.rowspan > 1, do: write(out, [" rowspan=\"", Integer.to_string(cell.rowspan), "\""]), else: out
+          out = write(out, [render_alignment(alignment), ">"])
 
-        cell.nodes
-        |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDExPure.GridTableCell)
-        |> write(["</", tag, ">"])
+          cell.nodes
+          |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDExPure.GridTableCell)
+          |> write(["</", tag, ">"])
+
+        child, out ->
+          render_nodes([child], out, context, false, MDExPure.GridTableRow)
       end)
 
     out = out |> cr(context) |> write("</tr>")
 
-    out =
-      case rows do
-        [%MDExPure.GridTableRow{section: ^section} | _] -> out
-        _ -> out |> cr(context) |> write(["</", section_tag, ">"])
-      end
-
-    render_grid_table_rows(rows, out, context, alignments, section)
+    case env.following do
+      [%MDExPure.GridTableRow{section: ^section} | _] -> out
+      _ -> out |> cr(context) |> write(["</", section_tag, ">"])
+    end
   end
 
   @spec render_alignment(MDExPure.Parser.Table.alignment()) :: binary() | []
@@ -741,6 +768,9 @@ defmodule MDExPure.Html do
   @spec plain([MDExPure.ast_node()], out()) :: out()
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
+      %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out when literal not in @escaped_tags ->
+        plain(nodes, escape(out, literal))
+
       %MDExPure.EscapedTag{literal: literal, nodes: nodes}, out ->
         nodes |> plain(escape(out, literal)) |> escape(literal)
 
@@ -999,6 +1029,7 @@ defmodule MDExPure.Html do
   defp collect_text(%MDExPure.Text{literal: literal}, text), do: [text | literal]
   defp collect_text(%module{literal: literal}, text) when module in [MDExPure.Code, MDExPure.Math, MDExPure.MathBlock], do: [text | literal]
   defp collect_text(%module{}, text) when module in [MDExPure.SoftBreak, MDExPure.LineBreak], do: [text | " "]
+  defp collect_text(%MDExPure.EscapedTag{literal: literal}, text) when literal not in @escaped_tags, do: [text | literal]
   defp collect_text(%MDExPure.EscapedTag{literal: literal, nodes: nodes}, text), do: [collect_text(nodes, [text | literal]) | literal]
   defp collect_text(%{nodes: nodes}, text), do: collect_text(nodes, text)
   defp collect_text(_node, text), do: text

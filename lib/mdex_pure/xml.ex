@@ -4,6 +4,7 @@ defmodule MDExPure.Xml do
   alias MDExPure.Html
 
   @max_indent 40
+  @escaped_tags ["|", "~", "~~", "==", "++"]
 
   @typep context :: %{sourcepos: boolean(), escaped_char_spans: boolean(), math_code: boolean()}
   @typep alignment :: :none | :left | :center | :right
@@ -30,6 +31,9 @@ defmodule MDExPure.Xml do
   @spec format_node(MDExPure.ast_node(), non_neg_integer(), inherited(), context()) :: iodata()
   defp format_node(%MDExPure.Escaped{} = node, indent, _inherited, %{escaped_char_spans: false} = context),
     do: format_children(node, indent, nil, context)
+
+  defp format_node(%MDExPure.EscapedTag{literal: literal} = node, indent, inherited, context) when literal not in @escaped_tags,
+    do: format_node(Map.put(%MDExPure.Text{literal: literal, sourcepos: node.sourcepos}, :nodes, node.nodes), indent, inherited, context)
 
   defp format_node(node, indent, inherited, context) do
     name = name(node)
@@ -133,7 +137,7 @@ defmodule MDExPure.Xml do
 
   defp attributes(%MDExPure.LinkReferenceDefinition{} = definition, _inherited, _context) do
     {[
-       attribute("label", Html.escape(definition.label)),
+       attribute("label", definition.label |> MDExPure.Strings.normalize_label(:preserve) |> Html.escape()),
        attribute("destination", Html.escape(definition.url)),
        attribute("title", Html.escape(definition.title))
      ], nil}

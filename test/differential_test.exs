@@ -1527,7 +1527,88 @@ defmodule MDExPure.DifferentialTest do
           do: %MDExPure.HtmlBlock{block_type: type, literal: "<!--\n", sourcepos: sourcepos}
         ) ++ [paragraph.([text.("p")])]
       ),
-      document.([%MDExPure.Heading{level: 6, nodes: [text.("h")], sourcepos: sourcepos}])
+      document.([%MDExPure.Heading{level: 6, nodes: [text.("h")], sourcepos: sourcepos}]),
+      document.([
+        paragraph.(
+          for literal <- ["<script>alert(1)</script>", "", "|", "~", "~~", "==", "++", "&"],
+              do: %MDExPure.EscapedTag{literal: literal, nodes: [text.("t")], sourcepos: sourcepos}
+        ),
+        paragraph.([
+          %MDExPure.Image{
+            url: "u",
+            title: "",
+            nodes: [%MDExPure.EscapedTag{literal: "\"x", nodes: [text.("t")], sourcepos: sourcepos}],
+            sourcepos: sourcepos
+          },
+          %MDExPure.Image{
+            url: "u",
+            title: "",
+            nodes: [%MDExPure.EscapedTag{literal: "~", nodes: [text.("t")], sourcepos: sourcepos}],
+            sourcepos: sourcepos
+          }
+        ]),
+        %MDExPure.Heading{level: 1, nodes: [%MDExPure.EscapedTag{literal: "<b>", nodes: [text.("t")], sourcepos: sourcepos}], sourcepos: sourcepos}
+      ]),
+      document.([
+        %MDExPure.Table{
+          alignments: [:none],
+          nodes: [
+            %MDExPure.HtmlBlock{block_type: 6, literal: "<caption>c</caption>\n", sourcepos: sourcepos},
+            %MDExPure.TableRow{header: true, nodes: [%MDExPure.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
+            %MDExPure.TableRow{nodes: [%MDExPure.TableCell{nodes: [text.("b")], sourcepos: sourcepos}], sourcepos: sourcepos}
+          ],
+          sourcepos: sourcepos
+        },
+        %MDExPure.Table{alignments: [:none], nodes: [text.("t")], sourcepos: sourcepos},
+        %MDExPure.Table{
+          alignments: [:left, :right],
+          nodes: [
+            %MDExPure.TableRow{header: true, nodes: [%MDExPure.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
+            text.("t")
+          ],
+          sourcepos: sourcepos
+        },
+        %MDExPure.Table{
+          alignments: [:none],
+          nodes: [%MDExPure.TableRow{header: true, nodes: [text.("t")], sourcepos: sourcepos}],
+          sourcepos: sourcepos
+        },
+        %MDExPure.Table{
+          alignments: [:left, :right],
+          nodes: [%MDExPure.TableRow{nodes: [text.("t"), %MDExPure.TableCell{nodes: [text.("c")], sourcepos: sourcepos}], sourcepos: sourcepos}],
+          sourcepos: sourcepos
+        }
+      ]),
+      document.([%MDExPure.TableRow{header: true, sourcepos: sourcepos}]),
+      document.([%MDExPure.BlockQuote{nodes: [%MDExPure.TableRow{sourcepos: sourcepos}], sourcepos: sourcepos}]),
+      document.([
+        %MDExPure.GridTable{nodes: [text.("t")], sourcepos: sourcepos},
+        %MDExPure.GridTable{nodes: [%MDExPure.GridTableRow{section: :body, nodes: [text.("t")], sourcepos: sourcepos}], sourcepos: sourcepos},
+        %MDExPure.GridTable{
+          nodes: [
+            %MDExPure.GridTableRow{section: :head, sourcepos: sourcepos},
+            text.("t"),
+            %MDExPure.GridTableRow{section: :head, sourcepos: sourcepos},
+            %MDExPure.GridTableRow{section: :foot, sourcepos: sourcepos}
+          ],
+          sourcepos: sourcepos
+        }
+      ]),
+      document.(for section <- [:head, :body, :foot], do: %MDExPure.GridTableRow{section: section, sourcepos: sourcepos}),
+      document.([
+        paragraph.([
+          text.("a"),
+          Map.put(%MDExPure.BlockId{name: "", sourcepos: sourcepos}, :nodes, [text.("t")]),
+          Map.put(%MDExPure.CommentInline{literal: "<!-- c -->", sourcepos: sourcepos}, :nodes, [text.("t")]),
+          text.("b")
+        ]),
+        Map.put(%MDExPure.MultilineComment{literal: "%%\nc\n%%", closed: true, sourcepos: sourcepos}, :nodes, [paragraph.([text.("t")])]),
+        Map.put(%MDExPure.LinkReferenceDefinition{label: "x", url: "/u", title: "", sourcepos: sourcepos}, :nodes, [paragraph.([text.("t")])])
+      ]),
+      document.(
+        for label <- [" a  b ", "x\ny", "a\tb", "A\u00A0B", "\n", "É  é"],
+            do: %MDExPure.LinkReferenceDefinition{label: label, url: "/u", title: "", sourcepos: sourcepos}
+      )
     ]
 
     differ =

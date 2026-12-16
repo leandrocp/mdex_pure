@@ -42,6 +42,7 @@ defmodule MDExPure.DocumentCheck do
 
   @nodes [
     {MDExPure.Document, [nodes: :nodes, sourcepos: :sourcepos]},
+    {MDEx.Document, [nodes: :nodes, sourcepos: :sourcepos]},
     {MDEx.FrontMatter, [literal: :string, sourcepos: :sourcepos]},
     {MDEx.BlockQuote, [nodes: :nodes, sourcepos: :sourcepos]},
     {MDEx.List,

@@ -115,7 +115,7 @@ defmodule MDExPure.CommonMark do
     literal = Tree.value(tree, id).literal
     parent = Tree.parent(tree, id)
 
-    Tree.previous_sibling(tree, id) == nil and parent != nil and Tree.is?(tree, parent, MDExPure.Document) and
+    Tree.previous_sibling(tree, id) == nil and parent != nil and Tree.is?(tree, parent, [MDExPure.Document, MDEx.Document]) and
       MDExPure.Parser.Blocks.split_off_front_matter(literal, options.extension.front_matter_delimiter) == {literal, byte_size(literal)}
   end
 
@@ -667,6 +667,7 @@ defmodule MDExPure.CommonMark do
 
     case node do
       %MDExPure.Document{} -> {st, true}
+      %{__struct__: MDEx.Document} -> {st, true}
       %MDEx.FrontMatter{} -> {format_front_matter(st, id, node, entering), true}
       %MDEx.BlockQuote{} -> {format_block_quote(st, entering), true}
       %MDEx.List{} -> {format_list(st, id, node, entering), true}

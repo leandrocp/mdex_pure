@@ -657,7 +657,8 @@ defmodule MDExPure.Html do
     end
   end
 
-  defp format_node(%MDExPure.Document{} = node, out, context, _env), do: render_nodes(node.nodes, out, context, false, MDExPure.Document)
+  defp format_node(%module{} = node, out, context, _env) when module in [MDExPure.Document, MDEx.Document],
+    do: render_nodes(node.nodes, out, context, false, MDExPure.Document)
 
   defp format_node(%module{}, _out, _context, _env) do
     raise ArgumentError, "MDExPure cannot render #{inspect(module)} to HTML yet"

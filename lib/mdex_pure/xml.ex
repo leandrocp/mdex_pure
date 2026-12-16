@@ -91,7 +91,8 @@ defmodule MDExPure.Xml do
   defp attribute(name, value), do: [" ", name, "=\"", value, "\""]
 
   @spec attributes(MDExPure.ast_node(), inherited(), context()) :: {iodata(), binary() | nil}
-  defp attributes(%MDExPure.Document{}, _inherited, _context), do: {" xmlns=\"http://commonmark.org/xml/1.0\"", nil}
+  defp attributes(%module{}, _inherited, _context) when module in [MDExPure.Document, MDEx.Document],
+    do: {" xmlns=\"http://commonmark.org/xml/1.0\"", nil}
 
   defp attributes(%module{literal: literal}, _inherited, _context)
        when module in [
@@ -196,7 +197,7 @@ defmodule MDExPure.Xml do
   defp math_info?(info), do: info |> :binary.split([" ", "\t", "\n", "\r"]) |> hd() == "math"
 
   @spec name(MDExPure.ast_node()) :: binary()
-  defp name(%MDExPure.Document{}), do: "document"
+  defp name(%module{}) when module in [MDExPure.Document, MDEx.Document], do: "document"
   defp name(%MDEx.BlockQuote{}), do: "block_quote"
   defp name(%MDEx.FootnoteDefinition{}), do: "footnote_definition"
   defp name(%MDEx.List{}), do: "list"

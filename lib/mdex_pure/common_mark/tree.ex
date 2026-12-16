@@ -5,6 +5,7 @@ defmodule MDExPure.CommonMark.Tree do
 
   @blocks [
     MDExPure.Document,
+    MDEx.Document,
     MDEx.FrontMatter,
     MDEx.BlockQuote,
     MDEx.FootnoteDefinition,

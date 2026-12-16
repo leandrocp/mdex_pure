@@ -40,7 +40,7 @@ MDEx picks its parser when it compiles. The private, undocumented environment va
 MDEX_PARSER=pure mix test
 ```
 
-In MDEx's own repository that adds mdex_pure as a dependency, from `MDEX_PURE_PATH` if set or else from this repository's `main`. In a project that depends on MDEx, add mdex_pure yourself and run `mix deps.compile mdex --force` after changing the variable. No MDEx release reads it yet: it is on MDEx's `parser-adapter` branch.
+It is for MDEx's own test runs only: in MDEx's repository it adds mdex_pure as a dependency, from `MDEX_PURE_PATH` if set or else from this repository's `main`. A project that depends on MDEx can't use it.
 
 ## What is missing
 

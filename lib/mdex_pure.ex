@@ -16,9 +16,9 @@ defmodule MDExPure do
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDExPure.Options{}` that `MDExPure.Options.validate/1` returns without checking it again.
   Markdown that is not valid UTF-8 returns `{:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}`.
-  `anchorize/1` and `dangerous_url?/1` work; `safe_html/2` reports
-  `MDExPure.NotImplementedError`, and so do `markdown_to_html/2` and
-  `document_to_html/2` when `sanitize:` is set, because the sanitizer is not ported yet.
+  `anchorize/1` and `dangerous_url?/1` work. `markdown_to_html/2` and `document_to_html/2`
+  return `{:error, %MDExPure.NotImplementedError{option: option}}` when `sanitize:` or
+  `syntax_highlight:` is set, because neither is ported yet, and `safe_html/2` raises it.
   """
 
   alias MDExPure.Html
@@ -110,13 +110,13 @@ defmodule MDExPure do
 
   @spec markdown_to_html(markdown(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
   def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:sanitize, :budget], markdown),
+    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], markdown),
          do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
   @spec document_to_html(MDExPure.Document.t(), MDExPure.options()) :: {:ok, html()} | {:error, Exception.t()}
   def document_to_html(%MDExPure.Document{} = document, options \\ []) do
-    with {:ok, options} <- options(options, [:sanitize]), do: {:ok, Html.format_document(document, options)}
+    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight]), do: {:ok, Html.format_document(document, options)}
   end
 
   @spec markdown_to_xml(markdown(), MDExPure.options()) :: {:ok, xml()} | {:error, Exception.t()}
@@ -141,16 +141,13 @@ defmodule MDExPure do
   def dangerous_url?(url) when is_binary(url), do: Html.dangerous_url(url)
 
   @spec safe_html(html(), keyword()) :: html()
-  def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, function: {:safe_html, 2})
+  def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, option: :sanitize)
 
-  @spec not_implemented(atom()) :: {:error, NotImplementedError.t()}
-  defp not_implemented(name), do: {:error, %NotImplementedError{function: {name, 2}}}
-
-  @spec options(MDExPure.options(), [:sanitize | :budget]) ::
+  @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget]) ::
           {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}
   defp options(options, unported), do: options(options, unported, "")
 
-  @spec options(MDExPure.options(), [:sanitize | :budget], markdown()) ::
+  @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget], markdown()) ::
           {:ok, MDExPure.Options.t()}
           | {:error, NimbleOptions.ValidationError.t() | InvalidInputError.t() | NotImplementedError.t()}
   defp options(options, unported, markdown) do
@@ -160,13 +157,13 @@ defmodule MDExPure do
       {:ok, validated}
     else
       false -> {:error, %InvalidInputError{reason: :invalid_utf8}}
-      :sanitize -> not_implemented(:safe_html)
-      :budget -> {:error, %NotImplementedError{option: :budget}}
+      option when option in [:sanitize, :syntax_highlight, :budget] -> {:error, %NotImplementedError{option: option}}
       {:error, _error} = error -> error
     end
   end
 
-  @spec set?(:sanitize | :budget, MDExPure.Options.t()) :: boolean()
+  @spec set?(:sanitize | :syntax_highlight | :budget, MDExPure.Options.t()) :: boolean()
   defp set?(:sanitize, %MDExPure.Options{sanitize: sanitize}), do: sanitize not in [nil, false]
+  defp set?(:syntax_highlight, %MDExPure.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight not in [nil, false]
   defp set?(:budget, %MDExPure.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
 end

@@ -1181,13 +1181,28 @@ defmodule MDExPure.DifferentialTest do
 
   test "sanitize: is refused until the sanitizer is ported" do
     markdown = "<script>attack()</script>"
-    refused = {:error, %MDExPure.NotImplementedError{function: {:safe_html, 2}}}
+    refused = {:error, %MDExPure.NotImplementedError{option: :sanitize}}
     {:ok, document} = MDExPure.parse_document(markdown)
 
     for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
       assert MDExPure.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.document_to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
+      assert Reference.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
+      assert Reference.document_to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
+
+      for function <- [:parse_document, :markdown_to_xml] do
+        options = [render: [unsafe: true], sanitize: sanitize]
+        assert {function, apply(MDExPure, function, [markdown, options])} == {function, apply(Reference, function, [markdown, options])}
+      end
+
+      for function <- [:document_to_xml, :document_to_commonmark] do
+        options = [render: [unsafe: true], sanitize: sanitize]
+        assert {function, apply(MDExPure, function, [document, options])} == {function, apply(Reference, function, [document, options])}
+      end
     end
+
+    assert MDExPure.markdown_to_html(<<255>>, sanitize: :clean) == {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}
+    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.markdown_to_html(<<255>>, sanitize: :clean, extension: [table: 1])
 
     options = [render: [unsafe: true], sanitize: nil]
     assert Reference.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
@@ -1310,6 +1325,38 @@ defmodule MDExPure.DifferentialTest do
         ] do
       assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, Reference.markdown_to_html(markdown, options)}
     end
+  end
+
+  test "syntax_highlight: is refused by the HTML functions until highlighting is ported" do
+    markdown = "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
+    refused = {:error, %MDExPure.NotImplementedError{option: :syntax_highlight}}
+    {:ok, document} = MDExPure.parse_document(markdown)
+    {:ok, plain} = Reference.markdown_to_html(markdown, [])
+
+    for syntax_highlight <- [[], [engine: :lumis], %{engine: :lumis}, [formatter: {:html_inline, theme: "github_light"}]] do
+      options = [syntax_highlight: syntax_highlight]
+      assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, refused}
+      assert {options, MDExPure.document_to_html(document, options)} == {options, refused}
+      assert {:error, %{__struct__: MDExNative.SyntaxHighlightError}} = Reference.markdown_to_html(markdown, options)
+      assert {options, MDExPure.parse_document(markdown, options)} == {options, Reference.parse_document(markdown, options)}
+
+      for function <- [:markdown_to_xml] do
+        assert {function, options, apply(MDExPure, function, [markdown, options])} == {function, options, apply(Reference, function, [markdown, []])}
+      end
+
+      for function <- [:document_to_xml, :document_to_commonmark] do
+        assert {function, options, apply(MDExPure, function, [document, options])} == {function, options, apply(Reference, function, [document, []])}
+      end
+    end
+
+    for syntax_highlight <- [nil, false] do
+      assert MDExPure.markdown_to_html(markdown, syntax_highlight: syntax_highlight) == {:ok, plain}
+      assert MDExPure.document_to_html(document, syntax_highlight: syntax_highlight) == {:ok, plain}
+    end
+
+    assert MDExPure.markdown_to_html(markdown, sanitize: :clean, syntax_highlight: []) == {:error, %MDExPure.NotImplementedError{option: :sanitize}}
+    assert MDExPure.markdown_to_html(markdown, syntax_highlight: [], budget: [parse_time: 5]) == refused
+    assert MDExPure.markdown_to_html(<<255>>, syntax_highlight: []) == {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}
   end
 
   test "budget: with a limit is refused until budgets are ported" do

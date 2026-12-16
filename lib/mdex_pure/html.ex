@@ -104,7 +104,6 @@ defmodule MDExPure.Html do
            following: [MDExPure.ast_node()]
          }
   @typep column_alignments :: tuple()
-  @typep previous :: {module() | nil, MDExPure.ast_node() | nil}
   @typep attribute :: {name :: binary(), value :: binary()}
   @typep written_id :: binary() | {:heading, id :: binary()}
   @typep heading_anchor :: {id :: binary(), text :: binary()}
@@ -163,19 +162,30 @@ defmodule MDExPure.Html do
   # which is the case for the children of an item of a tight list, of a
   # description term and of the details of a tight description item.
   @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil) :: out()
-  defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, {nil, nil})
+  defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil, nil)
 
   # `previous` and `next` are the modules of the siblings of a node.
-  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, previous()) :: out()
-  defp render_nodes([node | rest], out, context, tight, parent, previous) do
-    out = render_node(node, rest, out, context, tight, parent, previous)
-    render_nodes(rest, out, context, tight, parent, previous(node, previous))
+  @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, module() | nil, MDExPure.ast_node() | nil) :: out()
+  defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous, previous_node) do
+    out = render_node(node, rest, out, context, tight, parent, previous, previous_node)
+    render_nodes(rest, out, context, tight, parent, if(module == MDExPure.MultilineComment, do: previous, else: module), node)
   end
 
-  defp render_nodes([], out, _context, _tight, _parent, _previous), do: out
+  defp render_nodes([], out, _context, _tight, _parent, _previous, _previous_node), do: out
 
-  @spec render_node(MDExPure.ast_node(), [MDExPure.ast_node()], out(), context(), boolean(), module() | nil, previous()) :: out()
-  defp render_node(node, rest, out, context, tight, parent, {previous, previous_node}) do
+  @compile {:inline, render_node: 8}
+  @spec render_node(
+          MDExPure.ast_node(),
+          [MDExPure.ast_node()],
+          out(),
+          context(),
+          boolean(),
+          module() | nil,
+          module() | nil,
+          MDExPure.ast_node() | nil
+        ) ::
+          out()
+  defp render_node(node, rest, out, context, tight, parent, previous, previous_node) do
     next =
       case rest do
         [%next{} | _] -> next
@@ -186,10 +196,6 @@ defmodule MDExPure.Html do
     out = format_node(node, out, enter_block(context, node, rest == []), env)
     render_leaf_children(node, out, context)
   end
-
-  @spec previous(MDExPure.ast_node(), previous()) :: previous()
-  defp previous(%MDExPure.MultilineComment{} = node, {previous, _previous_node}), do: {previous, node}
-  defp previous(%module{} = node, _previous), do: {module, node}
 
   @spec render_leaf_children(MDExPure.ast_node(), out(), context()) :: out()
   defp render_leaf_children(%{__struct__: module, nodes: [_child | _rest] = nodes}, out, context) when module in @leaves,
@@ -676,7 +682,7 @@ defmodule MDExPure.Html do
       cell.nodes |> render_nodes(out, enter_block(context, cell, false), false, MDExPure.TableCell) |> write(["</", tag, ">"])
     end
 
-    out = render_row_children(cells, out, context, alignments, MDExPure.TableRow, {nil, nil}, render_cell)
+    out = render_row_children(cells, out, context, alignments, MDExPure.TableRow, nil, nil, render_cell)
 
     out = out |> cr(context) |> write("</tr>")
     if header, do: out |> cr(context) |> write("</thead>"), else: out
@@ -729,7 +735,7 @@ defmodule MDExPure.Html do
       |> write(["</", tag, ">"])
     end
 
-    out = render_row_children(cells, out, context, [], MDExPure.GridTableRow, {nil, nil}, render_cell)
+    out = render_row_children(cells, out, context, [], MDExPure.GridTableRow, nil, nil, render_cell)
 
     out = out |> cr(context) |> write("</tr>")
 
@@ -745,12 +751,13 @@ defmodule MDExPure.Html do
           context(),
           [MDExPure.Parser.Table.alignment()],
           MDExPure.TableRow | MDExPure.GridTableRow,
-          previous(),
+          module() | nil,
+          MDExPure.ast_node() | nil,
           (MDExPure.TableCell.t() | MDExPure.GridTableCell.t(), MDExPure.Parser.Table.alignment(), out() -> out())
         ) :: out()
-  defp render_row_children([], out, _context, _alignments, _row, _previous, _render_cell), do: out
+  defp render_row_children([], out, _context, _alignments, _row, _previous, _previous_node, _render_cell), do: out
 
-  defp render_row_children([child | rest], out, context, alignments, row, previous, render_cell) do
+  defp render_row_children([%module{} = child | rest], out, context, alignments, row, previous, previous_node, render_cell) do
     {alignment, alignments} =
       case alignments do
         [alignment | alignments] -> {alignment, alignments}
@@ -761,10 +768,11 @@ defmodule MDExPure.Html do
       case {row, child} do
         {MDExPure.TableRow, %MDExPure.TableCell{}} -> render_cell.(child, alignment, out)
         {MDExPure.GridTableRow, %MDExPure.GridTableCell{}} -> render_cell.(child, alignment, out)
-        _other -> render_node(child, rest, out, context, false, row, previous)
+        _other -> render_node(child, rest, out, context, false, row, previous, previous_node)
       end
 
-    render_row_children(rest, out, context, alignments, row, previous(child, previous), render_cell)
+    previous = if module == MDExPure.MultilineComment, do: previous, else: module
+    render_row_children(rest, out, context, alignments, row, previous, child, render_cell)
   end
 
   @spec render_alignment(MDExPure.Parser.Table.alignment()) :: binary() | []

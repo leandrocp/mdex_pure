@@ -46,14 +46,14 @@ defmodule MDExPure.MixProject do
     ]
   end
 
-  @spec aliases() :: [docs: ([String.t()] -> {String.t(), non_neg_integer()})]
+  @spec aliases() :: [docs: ([String.t()] -> :ok)]
   defp aliases do
     [
       docs: &build_docs/1
     ]
   end
 
-  @spec build_docs([String.t()]) :: {String.t(), non_neg_integer()}
+  @spec build_docs([String.t()]) :: :ok
   defp build_docs(_) do
     Mix.Task.run("compile")
     ex_doc = Path.join(Mix.path_for(:escripts), "ex_doc")
@@ -68,6 +68,9 @@ defmodule MDExPure.MixProject do
     opts =
       ~w[--main MDExPure --source-ref v#{@version} --source-url #{@source_url} --config docs.exs]
 
-    System.cmd(ex_doc, args ++ opts)
+    case System.cmd(ex_doc, args ++ opts, into: IO.stream()) do
+      {_, 0} -> :ok
+      {_, status} -> Mix.raise("ex_doc failed with exit status #{status}")
+    end
   end
 end

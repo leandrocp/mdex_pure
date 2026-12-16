@@ -18,7 +18,8 @@ defmodule MDExPure do
   Markdown that is not valid UTF-8 returns `{:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}`.
   `anchorize/1` and `dangerous_url?/1` work. `markdown_to_html/2` and `document_to_html/2`
   return `{:error, %MDExPure.NotImplementedError{option: option}}` when `sanitize:` or
-  `syntax_highlight:` is set, because neither is ported yet, and `safe_html/2` raises it.
+  `syntax_highlight:` is set, because neither is ported yet. `safe_html/2` escapes without a sanitizer
+  and raises it for any `sanitize:` but `nil`.
   """
 
   alias MDExPure.Html
@@ -140,8 +141,33 @@ defmodule MDExPure do
   @spec dangerous_url?(String.t()) :: boolean()
   def dangerous_url?(url) when is_binary(url), do: Html.dangerous_url(url)
 
-  @spec safe_html(html(), keyword()) :: html()
-  def safe_html(html, options \\ []) when is_binary(html) and is_list(options), do: raise(NotImplementedError, option: :sanitize)
+  @doc """
+  Escapes the HTML a caller already has, as `MDExNative.Ammonia.safe_html/2` does without a sanitizer.
+
+  With `sanitize: nil`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
+  unless `escape_curly_braces_in_code: false`, and with `escape_content: true` the whole string is then
+  escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default, raises
+  `MDExPure.NotImplementedError`, because the sanitizer is not ported yet. An unknown option and HTML that
+  is not valid UTF-8 raise `ArgumentError`, as in mdex_native.
+  """
+  @spec safe_html(html(), sanitize: nil | atom() | keyword() | {:custom, map()}, escape_content: boolean(), escape_curly_braces_in_code: boolean()) ::
+          html()
+  def safe_html(html, options \\ []) when is_binary(html) and is_list(options) do
+    options = Keyword.validate!(options, sanitize: :clean, escape_content: false, escape_curly_braces_in_code: true)
+
+    cond do
+      not String.valid?(html) -> raise ArgumentError, "argument error"
+      Keyword.fetch!(options, :sanitize) != nil -> raise NotImplementedError, option: :sanitize
+      true -> escape_html(html, Keyword.fetch!(options, :escape_curly_braces_in_code), Keyword.fetch!(options, :escape_content))
+    end
+  end
+
+  @spec escape_html(html(), escape_curly_braces_in_code :: boolean(), escape_content :: boolean()) :: html()
+  defp escape_html(html, escape_curly_braces_in_code, escape_content) do
+    html = if escape_curly_braces_in_code, do: MDExPure.CodeBraces.escape(html), else: html
+    html = if escape_content, do: html |> Html.escape_content() |> IO.iodata_to_binary(), else: html
+    MDExPure.CodeBraces.unescape_entities(html)
+  end
 
   @spec options(MDExPure.options(), [:sanitize | :syntax_highlight | :budget]) ::
           {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t() | NotImplementedError.t()}

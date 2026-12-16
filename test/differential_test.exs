@@ -1327,6 +1327,45 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
+  test "safe_html/2 without a sanitizer escapes as mdex_native does" do
+    pieces = [
+      "<code>{a}</code>",
+      "<pre><code class=\"x\">{ b }\n}</code></pre>",
+      "<p title='{t}'>{p}</p>",
+      "&amp;lbrace; &lbrace; &amp;rbrace;",
+      "<a href=\"/u?a=1&b=2\">l</a>",
+      "<script>{s}</script><code>c</code>",
+      "<svg><code>{v}</code></svg>",
+      "<textarea><code>{x}</code></textarea>",
+      "<!-- {c} --><code>/'\"</code>",
+      "é ✓ \u0000 <",
+      "<code>a{",
+      ""
+    ]
+
+    htmls = for a <- pieces, b <- pieces, do: a <> b
+    options = for braces <- [true, false], content <- [true, false], do: [sanitize: nil, escape_content: content, escape_curly_braces_in_code: braces]
+    calls = for html <- htmls, option <- options, do: [html, option]
+
+    assert Reference.same?(:safe_html, calls, Enum.map(calls, &apply(MDExPure, :safe_html, &1)))
+
+    for html <- ["<code>{a}</code>/'", ""], option <- options do
+      assert {html, option, MDExPure.safe_html(html, option)} == {html, option, Reference.safe_html(html, option)}
+    end
+
+    for sanitize <- [:clean, :default, [rm_tags: ["a"]], {:custom, %{}}] do
+      assert_raise MDExPure.NotImplementedError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
+    end
+
+    assert_raise MDExPure.NotImplementedError, fn -> MDExPure.safe_html("<b>x</b>") end
+    assert_raise ArgumentError, fn -> MDExPure.safe_html("x", bogus: 1) end
+    assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>, sanitize: nil) end
+    assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>) end
+    assert catch_error(Reference.safe_html(<<255>>, sanitize: nil))
+    assert catch_error(Reference.safe_html(<<255>>, []))
+    assert catch_error(Reference.safe_html("x", bogus: 1))
+  end
+
   test "syntax_highlight: is refused by the HTML functions until highlighting is ported" do
     markdown = "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
     refused = {:error, %MDExPure.NotImplementedError{option: :syntax_highlight}}

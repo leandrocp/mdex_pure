@@ -1052,6 +1052,21 @@ defmodule MDExPure.Html do
     end
   end
 
+  @doc """
+  Escapes `"`, `&`, `'`, `/`, `<` and `>` in `html`, as the v_htmlescape crate does for
+  `escape_content` in mdex_native's `safe_html`, as iodata.
+  """
+  @spec escape_content(binary()) :: iolist()
+  def escape_content(html), do: escape_content(html, [])
+
+  @spec escape_content(binary(), iolist()) :: iolist()
+  for {byte, escaped} <- [{?", "&quot;"}, {?&, "&amp;"}, {?', "&#x27;"}, {?/, "&#x2f;"}, {?<, "&lt;"}, {?>, "&gt;"}] do
+    defp escape_content(<<unquote(byte), rest::binary>>, acc), do: escape_content(rest, [acc | unquote(escaped)])
+  end
+
+  defp escape_content(<<byte, rest::binary>>, acc), do: escape_content(rest, [acc, byte])
+  defp escape_content(<<>>, acc), do: acc
+
   @spec escape(rest :: binary(), text :: binary(), start :: non_neg_integer(), length :: non_neg_integer(), acc :: iolist()) :: iolist()
   for {byte, escaped} <- [{?", "&quot;"}, {?&, "&amp;"}, {?<, "&lt;"}, {?>, "&gt;"}, {0, "\u{FFFD}"}] do
     defp escape(<<unquote(byte), rest::binary>>, text, start, length, acc) do

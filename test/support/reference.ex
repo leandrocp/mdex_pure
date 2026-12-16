@@ -26,6 +26,7 @@ defmodule MDExPure.Test.Reference do
           | :document_to_commonmark
           | :anchorize
           | :dangerous_url?
+          | :safe_html
           | :invalid_input_message
           | :structs
           | :same?
@@ -74,6 +75,10 @@ defmodule MDExPure.Test.Reference do
 
   @spec dangerous_url?(String.t()) :: boolean()
   def dangerous_url?(url), do: call({:dangerous_url?, [url]})
+
+  @doc "What `MDExNative.Ammonia.safe_html/2` returns for `html` and `options`."
+  @spec safe_html(MDExPure.html(), keyword()) :: MDExPure.html()
+  def safe_html(html, options), do: call({:safe_html, [html, options]})
 
   @doc "The message of `MDExNative.InvalidInputError` for `reason`."
   @spec invalid_input_message(:invalid_utf8 | :invalid_document) :: String.t()
@@ -131,6 +136,8 @@ defmodule MDExPure.Test.Reference do
 
   @spec native(call()) :: term()
   defp native({:invalid_input_message, [reason]}), do: Exception.message(struct!(MDExNative.InvalidInputError, reason: reason))
+
+  defp native({:safe_html, args}), do: apply(MDExNative.Ammonia, :safe_html, args)
 
   defp native({:same?, [function, args_list]}), do: digest(Enum.map(args_list, &native({function, &1})))
 

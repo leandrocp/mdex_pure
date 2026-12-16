@@ -62,24 +62,15 @@ defmodule MDExPure.Options do
           )
 
   @moduledoc """
-  The options every function of `MDExPure` takes, built from `priv/options.exs`, a copy of MDEx's options contract.
+  Options for every function of `MDExPure`.
 
-  `validate/1` checks options and returns a `%MDExPure.Options{}` with every option set, comrak's default for the
-  ones left out. Every function of `MDExPure` takes that struct as it is, without checking it again, so a caller who
-  renders many documents with the same options builds the struct once:
+  Validate options once with `validate!/1` and pass the struct to every call:
 
       options = MDExPure.Options.validate!(extension: [table: true])
       MDExPure.markdown_to_html(markdown, options)
 
-  A function given a keyword list or a map validates it on each call. Options and each group in them are a keyword
-  list or a map; `nil` for a group is the same as leaving it out, and when a key is given twice the last one wins,
-  as in `MDExNative.Comrak`. An option left out takes comrak's default, so `MDExPure.markdown_to_html(markdown, [])`
-  renders what `MDExNative.Comrak.markdown_to_html(markdown, [])` does. MDEx passes its own defaults, which turn
-  `relaxed_autolinks` and `inline_code_attributes` on.
-
-  An unknown option, a value of the wrong type, or options that are not a keyword list or a map with atom keys make
-  `validate/1` and the functions of `MDExPure` return `{:error, %NimbleOptions.ValidationError{}}`. A struct built by
-  hand, such as `%MDExPure.Options{extension: %{table: 1}}`, is not checked.
+  A keyword list or a map works too, and is validated on each call. An invalid option returns
+  `{:error, %NimbleOptions.ValidationError{}}`.
 
   ## Options
 
@@ -98,25 +89,25 @@ defmodule MDExPure.Options do
 
   group_type = fn group -> {:%{}, [], for({key, spec} <- Map.fetch!(contract, group), do: {key, value_type.(spec)})} end
 
-  @typedoc "The `extension:` options, every one set."
+  @typedoc "The `extension:` options."
   @type extension :: unquote(group_type.(:extension))
 
-  @typedoc "The `parse:` options, every one set."
+  @typedoc "The `parse:` options."
   @type parse :: unquote(group_type.(:parse))
 
-  @typedoc "The `render:` options, every one set."
+  @typedoc "The `render:` options."
   @type render :: unquote(group_type.(:render))
 
-  @typedoc "The `budget:` options, every one set."
+  @typedoc "The `budget:` options."
   @type budget :: unquote(group_type.(:budget))
 
-  @typedoc "The `syntax_highlight:` option as given."
+  @typedoc "The `syntax_highlight:` option."
   @type syntax_highlight :: keyword() | map() | false | nil
 
-  @typedoc "The `sanitize:` option as given."
+  @typedoc "The `sanitize:` option."
   @type sanitize :: :default | :clean | {:custom, map()} | keyword() | false | nil
 
-  @typedoc "The validated options, as every function of `MDExPure` reads them."
+  @typedoc "The validated options."
   @type t :: %__MODULE__{
           extension: extension(),
           parse: parse(),
@@ -126,8 +117,7 @@ defmodule MDExPure.Options do
           budget: budget()
         }
 
-  @typedoc "A value that is neither a list nor a map, which `validate/1` refuses with a `NimbleOptions.ValidationError`."
-  @type not_options :: atom() | number() | bitstring() | tuple() | pid() | port() | reference() | fun()
+  @typep not_options :: atom() | number() | bitstring() | tuple() | pid() | port() | reference() | fun()
 
   @typedoc "One option, such as `extension: [table: true]`."
   @type option :: unquote(NimbleOptions.option_typespec(@schema))
@@ -142,23 +132,21 @@ defmodule MDExPure.Options do
             budget: defaults.budget
 
   @doc """
-  The contract `priv/options.exs` this module is built from, as `Code.eval_file/1` reads it.
+  The options contract shared with MDEx.
   """
   @spec contract() :: %{required(atom()) => keyword()}
   def contract, do: @contract
 
   @doc """
-  The `NimbleOptions` schema built from `contract/0`.
+  The `NimbleOptions` schema of the options.
   """
   @spec schema() :: NimbleOptions.t()
   def schema, do: @schema
 
   @doc """
-  Validates `options` and returns them as a struct with comrak's default for every option left out.
-
-  A `%MDExPure.Options{}` is returned as it is.
+  Validates `options` and returns them as a struct, with comrak's default for every option left out.
   """
-  @spec validate(MDExPure.options() | not_options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec validate(MDExPure.options()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(%__MODULE__{} = options), do: {:ok, options}
 
   def validate(options) when is_list(options) or is_map(options) do
@@ -173,7 +161,7 @@ defmodule MDExPure.Options do
   @doc """
   Same as `validate/1`, but raises `NimbleOptions.ValidationError`.
   """
-  @spec validate!(MDExPure.options() | not_options()) :: t()
+  @spec validate!(MDExPure.options()) :: t()
   def validate!(options) do
     case validate(options) do
       {:ok, validated} -> validated

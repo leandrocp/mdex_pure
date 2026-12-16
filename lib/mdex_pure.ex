@@ -33,7 +33,7 @@ defmodule MDExPure do
   @type html :: String.t()
   @type xml :: String.t()
 
-  @typedoc "What every MDExPure function takes: the `MDExPure.Options` struct, used as it is, or a keyword list or a map, checked on each call."
+  @typedoc "Options as a `MDExPure.Options` struct, a keyword list or a map."
   @type options :: MDExPure.Options.t() | [MDExPure.Options.option()] | map()
 
   @typedoc "A node of a document: the `MDExPure.Document` or one of the blocks and inlines under it."

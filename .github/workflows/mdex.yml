@@ -1,0 +1,61 @@
+name: MDEx
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  mdex:
+    name: MDEx suite on mdex_pure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      MDEX_PURE_E2E_MDEX_REF: test-mdex-pure
+      MDEX_PURE_E2E_MDEX_NATIVE_REF: native-parser
+      MIX_ENV: test
+      MDEX_PARSER: pure
+      MDEX_PURE_PATH: ${{ github.workspace }}/mdex_pure
+      MDEX_NATIVE_PATH: ${{ github.workspace }}/mdex_native
+      MDEX_NATIVE_BUILD: "1"
+
+    defaults:
+      run:
+        working-directory: mdex
+
+    steps:
+      - name: Checkout mdex_pure
+        uses: actions/checkout@v7.0.1
+        with:
+          path: mdex_pure
+
+      - name: Checkout MDEx
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: leandrocp/mdex
+          ref: ${{ env.MDEX_PURE_E2E_MDEX_REF }}
+          path: mdex
+
+      - name: Checkout mdex_native
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: leandrocp/mdex_native
+          ref: ${{ env.MDEX_PURE_E2E_MDEX_NATIVE_REF }}
+          path: mdex_native
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1.24.1
+        with:
+          elixir-version: "1.20.5"
+          otp-version: "28"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Run MDEx's tests on mdex_pure
+        run: mix test

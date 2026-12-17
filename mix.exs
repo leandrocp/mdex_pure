@@ -34,7 +34,7 @@ defmodule MDExPure.MixProject do
       maintainers: ["Leandro Pereira"],
       licenses: ["Apache-2.0"],
       links: %{GitHub: @source_url, Site: "https://mdelixir.dev"},
-      files: ~w[lib/mdex_pure.ex lib/mdex_pure priv mix.exs docs.exs README.md CONTRIBUTING.md LICENSE.md]
+      files: ~w[lib/mdex_pure.ex lib/mdex_pure priv mix.exs docs.exs README.md CONTRIBUTING.md LICENSE.md NOTICE]
     ]
   end
 

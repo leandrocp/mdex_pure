@@ -1,15 +1,18 @@
 # MDExPure
 
+> [!WARNING]
+> MDExPure is experimental. Its API may change in any release.
+
 A port of the Rust [comrak](https://crates.io/crates/comrak) Markdown parser and renderers to Elixir, without NIFs, for [MDEx](https://hex.pm/packages/mdex). It parses CommonMark with every comrak extension and renders HTML, XML and CommonMark, with the same functions and options as `MDExNative.Comrak` and the `MDEx` node structs of `mdex_core`, so MDEx can use either package.
 
 ## Installation
 
-mdex_pure is not on Hex yet. Add it from GitHub to your `mix.exs`; it needs Elixir 1.15 or later:
+Add it to your `mix.exs`; it needs Elixir 1.15 or later:
 
 ```elixir
 def deps do
   [
-    {:mdex_pure, github: "leandrocp/mdex_pure"}
+    {:mdex_pure, "~> 0.1.0"}
   ]
 end
 ```
@@ -40,7 +43,7 @@ MDExPure.markdown_to_html("| a |\n|---|\n| b |", options)
 def deps do
   [
     {:mdex, "~> 0.16"},
-    {:mdex_pure, github: "leandrocp/mdex_pure"}
+    {:mdex_pure, "~> 0.1.0"}
   ]
 end
 ```

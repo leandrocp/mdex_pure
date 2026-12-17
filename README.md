@@ -20,19 +20,18 @@ end
 ## Quick start
 
 ```elixir
-MDExPure.markdown_to_html("# Hello\n\nThis is ~~a NIF~~ **pure Elixir**.", extension: [strikethrough: true])
-#=> {:ok, "<h1>Hello</h1>\n<p>This is <del>a NIF</del> <strong>pure Elixir</strong>.</p>\n"}
+MDExPure.markdown_to_html!("# Hello")
+#=> "<h1>Hello</h1>\n"
 
-{:ok, document} = MDExPure.parse_document("- [x] parse\n-   [ ] render", extension: [tasklist: true])
-MDExPure.document_to_commonmark(document, extension: [tasklist: true])
-#=> {:ok, "- [x] parse\n- [ ] render\n"}
+MDExPure.markdown_to_html!("Hello ~~world~~", extension: [strikethrough: true])
+#=> "<p>Hello <del>world</del></p>\n"
 ```
 
-Every function checks its options and returns `{:error, %NimbleOptions.ValidationError{}}` for an unknown option or a wrong value. To render many documents with the same options, validate them once and pass the struct:
+Every function checks its options and returns `{:error, %NimbleOptions.ValidationError{}}` for an unknown option or a wrong value. Each one has a bang variant, such as `markdown_to_html!/2`, that returns the result or raises the error. To render many documents with the same options, validate them once and pass the struct:
 
 ```elixir
 options = MDExPure.Options.validate!(extension: [table: true])
-MDExPure.markdown_to_html("| a |\n|---|\n| b |", options)
+MDExPure.markdown_to_html!("| a |\n|---|\n| b |", options)
 ```
 
 ## Using it with MDEx
@@ -64,6 +63,10 @@ The tests compare mdex_pure with `mdex_native` 0.3.8, the version `reference/mix
 - `mdex_native` panics, raising `ErlangError`, on four kinds of hand-built documents, and mdex_pure returns output or raises another error for them: a `TableCell` whose parent is not a `TableRow` in a `Table`, a `TableRow` with more children than its table has `alignments`, a `GridTableCell` outside a `GridTableRow` in a `GridTable` or with a `column` past the table's `columns`, and, in `document_to_commonmark/2`, a `ListItem` outside a `List` or a `DescriptionDetails` outside a `DescriptionItem`.
 - mdex_pure reads `sanitize: false` as no sanitizing in `markdown_to_html/2`, `document_to_html/2` and `safe_html/2`. `mdex_native` raises in all three; 0.4.0 also reads it as no sanitizing in `markdown_to_html/2` and `document_to_html/2`, and still raises `FunctionClauseError` in `MDExNative.Ammonia.safe_html/2`.
 - Two cases are slow: `document_to_commonmark/2` takes 17 to 25 times as long as `mdex_native`, and `markdown_to_html/2` on a document of many short blocks 26 to 30 times.
+
+## Credits
+
+mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, and it would not exist without comrak and its contributors. [NOTICE](NOTICE) keeps comrak's copyright notices and license.
 
 ## License
 

@@ -10,15 +10,15 @@ defmodule MDExPure.CommonMark.Analysis do
   @span_closers [">", "`", "$", "%"]
 
   @emphasis [
-    MDExPure.Emph,
-    MDExPure.Strong,
-    MDExPure.Strikethrough,
-    MDExPure.Highlight,
-    MDExPure.Insert,
-    MDExPure.Superscript,
-    MDExPure.Subscript,
-    MDExPure.SpoileredText,
-    MDExPure.Underline
+    MDEx.Emph,
+    MDEx.Strong,
+    MDEx.Strikethrough,
+    MDEx.Highlight,
+    MDEx.Insert,
+    MDEx.Superscript,
+    MDEx.Subscript,
+    MDEx.SpoileredText,
+    MDEx.Underline
   ]
 
   @typedoc "The comrak options."
@@ -101,7 +101,7 @@ defmodule MDExPure.CommonMark.Analysis do
       end)
 
     case Tree.value(tree, id) do
-      %MDExPure.BlockDirective{fence_length: fence_length} ->
+      %MDEx.BlockDirective{fence_length: fence_length} ->
         fence = max(3, fence_length) |> max(inner + 1)
         {fence, Map.put(fences, id, fence)}
 
@@ -113,14 +113,14 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec literal_colon_run(MDExPure.ast_node()) :: non_neg_integer()
   defp literal_colon_run(%kind{literal: literal})
        when kind in [
-              MDExPure.CodeBlock,
-              MDExPure.HtmlBlock,
-              MDExPure.MathBlock,
-              MDExPure.MultilineComment,
-              MDExPure.HtmlInline,
-              MDExPure.Raw,
-              MDExPure.HeexBlock,
-              MDExPure.HeexInline
+              MDEx.CodeBlock,
+              MDEx.HtmlBlock,
+              MDEx.MathBlock,
+              MDEx.MultilineComment,
+              MDEx.HtmlInline,
+              MDEx.Raw,
+              MDEx.HeexBlock,
+              MDEx.HeexInline
             ],
        do: longest_byte_sequence(literal, ?:)
 
@@ -152,9 +152,9 @@ defmodule MDExPure.CommonMark.Analysis do
     closers =
       cond do
         Tree.block?(tree, id) -> :block
-        match?(%MDExPure.Text{}, node) -> Enum.map(@span_closers, &String.contains?(node.literal, &1))
-        match?(%MDExPure.FootnoteReference{}, node) -> Enum.map(@span_closers, &String.contains?(node.name, &1))
-        node.__struct__ in [MDExPure.SoftBreak, MDExPure.LineBreak, MDExPure.Emph, MDExPure.Strong, MDExPure.Strikethrough] -> :skip
+        match?(%MDEx.Text{}, node) -> Enum.map(@span_closers, &String.contains?(node.literal, &1))
+        match?(%MDEx.FootnoteReference{}, node) -> Enum.map(@span_closers, &String.contains?(node.name, &1))
+        node.__struct__ in [MDEx.SoftBreak, MDEx.LineBreak, MDEx.Emph, MDEx.Strong, MDEx.Strikethrough] -> :skip
         true -> [true, true, true, true]
       end
 
@@ -177,7 +177,7 @@ defmodule MDExPure.CommonMark.Analysis do
               acc
           end)
 
-        with %MDExPure.FootnoteReference{name: name} <- node,
+        with %MDEx.FootnoteReference{name: name} <- node,
              true <- String.contains?(name, @span_openers) do
           folded = fold(name)
 
@@ -196,13 +196,13 @@ defmodule MDExPure.CommonMark.Analysis do
 
   @spec referenced_footnote_names(Tree.t()) :: MapSet.t(binary())
   defp referenced_footnote_names(tree) do
-    for id <- Tree.descendants(tree, 0), %MDExPure.FootnoteReference{name: name} <- [Tree.value(tree, id)], into: MapSet.new(), do: fold(name)
+    for id <- Tree.descendants(tree, 0), %MDEx.FootnoteReference{name: name} <- [Tree.value(tree, id)], into: MapSet.new(), do: fold(name)
   end
 
   @spec unlabelled_footnote_definitions(Tree.t(), options(), spans(), MapSet.t(binary())) :: MapSet.t(Tree.id())
   defp unlabelled_footnote_definitions(tree, options, spanned, referenced) do
     for id <- Tree.descendants(tree, 0),
-        %MDExPure.FootnoteDefinition{name: name} <- [Tree.value(tree, id)],
+        %MDEx.FootnoteDefinition{name: name} <- [Tree.value(tree, id)],
         written_footnote_definition_label(tree, id, name, options, spanned, referenced) == nil,
         into: MapSet.new(),
         do: id
@@ -211,7 +211,7 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec written_footnote_labels(Tree.t(), options(), spans(), MapSet.t(binary())) :: MapSet.t(binary())
   defp written_footnote_labels(tree, options, spanned, referenced) do
     for id <- Tree.descendants(tree, 0),
-        %MDExPure.FootnoteDefinition{name: name} <- [Tree.value(tree, id)],
+        %MDEx.FootnoteDefinition{name: name} <- [Tree.value(tree, id)],
         label = written_footnote_definition_label(tree, id, name, options, spanned, referenced),
         label != nil,
         into: MapSet.new(),
@@ -310,8 +310,8 @@ defmodule MDExPure.CommonMark.Analysis do
     end
   end
 
-  @spec callout_header_holds?(MDExPure.Callout.t(), map()) :: boolean()
-  def callout_header_holds?(%MDExPure.Callout{callout_type: type, metadata: metadata}, extension) do
+  @spec callout_header_holds?(MDEx.Callout.t(), map()) :: boolean()
+  def callout_header_holds?(%MDEx.Callout{callout_type: type, metadata: metadata}, extension) do
     safe = fn s -> not String.contains?(s, ["]", "\r", "\n"]) end
     extension.ofm_callouts and safe.(type) and (metadata == nil or safe.(metadata))
   end
@@ -321,10 +321,10 @@ defmodule MDExPure.CommonMark.Analysis do
     tree
     |> Tree.ancestors(id)
     |> Enum.any?(fn ancestor ->
-      Tree.is?(tree, ancestor, MDExPure.CalloutTitle) and
+      Tree.is?(tree, ancestor, MDEx.CalloutTitle) and
         case Tree.parent(tree, ancestor) do
           nil -> false
-          parent -> match?(%MDExPure.Callout{}, Tree.value(tree, parent)) and callout_header_holds?(Tree.value(tree, parent), extension)
+          parent -> match?(%MDEx.Callout{}, Tree.value(tree, parent)) and callout_header_holds?(Tree.value(tree, parent), extension)
         end
     end)
   end
@@ -337,7 +337,7 @@ defmodule MDExPure.CommonMark.Analysis do
 
   @spec link_walk(Tree.t(), Tree.id(), boolean(), map(), {MapSet.t(Tree.id()), map()}) :: {boolean(), MapSet.t(Tree.id()), map()}
   defp link_walk(tree, id, inside_link, extension, {holding, encoded}) do
-    link = Tree.is?(tree, id, MDExPure.Link)
+    link = Tree.is?(tree, id, MDEx.Link)
 
     {holds, holding, encoded} =
       tree
@@ -381,7 +381,7 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec opens_heex_tag?(map(), binary()) :: boolean()
   def opens_heex_tag?(extension, s), do: extension.phoenix_heex and (String.starts_with?(s, "<%") or MDExPure.Scanners.phoenix_opening_tag(s) != nil)
 
-  @spec autolink_address(MDExPure.Link.t()) :: binary()
+  @spec autolink_address(MDEx.Link.t()) :: binary()
   def autolink_address(%{url: "mailto:" <> address}), do: address
   def autolink_address(%{url: url}), do: url
 
@@ -392,7 +392,7 @@ defmodule MDExPure.CommonMark.Analysis do
     with true <- url != "" and MDExPure.Scanners.scheme(url) != nil and not attributes?(link),
          true <- title == "",
          [child] <- Tree.children(tree, id),
-         %MDExPure.Text{literal: text} <- Tree.value(tree, child),
+         %MDEx.Text{literal: text} <- Tree.value(tree, child),
          candidate = autolink_address(link),
          true <- candidate == text,
          delimited = candidate <> ">",
@@ -420,7 +420,7 @@ defmodule MDExPure.CommonMark.Analysis do
 
     with true <- title == "" and not attributes?(link),
          [child] <- Tree.children(tree, id),
-         %MDExPure.Text{literal: text} <- Tree.value(tree, child),
+         %MDEx.Text{literal: text} <- Tree.value(tree, child),
          encoded = encode_autolink(text, []),
          delimited = encoded <> ">",
          true <- MDExPure.Scanners.autolink_uri(delimited) == byte_size(delimited),
@@ -444,7 +444,7 @@ defmodule MDExPure.CommonMark.Analysis do
   def attributes?(node), do: attribute_parts(node) != []
 
   @spec attribute_parts(MDExPure.ast_node()) :: [binary()]
-  def attribute_parts(%{attrs: %MDExPure.Attributes{id: id, classes: classes, pairs: pairs}}) do
+  def attribute_parts(%{attrs: %MDEx.Attributes{id: id, classes: classes, pairs: pairs}}) do
     ids = if id, do: ["#" <> attribute_value(id)], else: []
     classes = for class <- classes, class != "", do: "." <> attribute_value(class)
     pairs = for {key, value} <- pairs, attribute_key_holds?(key), do: key <> "=" <> attribute_value(value)
@@ -494,12 +494,12 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec rebulleted_lists(Tree.t(), byte()) :: MapSet.t(Tree.id())
   defp rebulleted_lists(tree, bullet) do
     for id <- Tree.descendants(tree, 0),
-        %MDExPure.CodeBlock{fenced: false, literal: literal} <- [Tree.value(tree, id)],
+        %MDEx.CodeBlock{fenced: false, literal: literal} <- [Tree.value(tree, id)],
         follows_marker?(tree, id),
         continues_bullets?(literal, bullet),
         item = Tree.parent(tree, id),
         list = Tree.parent(tree, item),
-        list != nil and Tree.is?(tree, list, MDExPure.List),
+        list != nil and Tree.is?(tree, list, MDEx.List),
         into: MapSet.new(),
         do: list
   end
@@ -513,7 +513,7 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec follows_marker?(Tree.t(), Tree.id()) :: boolean()
   def follows_marker?(tree, id) do
     Tree.previous_sibling(tree, id) == nil and
-      Tree.is?(tree, Tree.parent(tree, id), [MDExPure.ListItem, MDExPure.TaskItem, MDExPure.DescriptionDetails])
+      Tree.is?(tree, Tree.parent(tree, id), [MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionDetails])
   end
 
   @spec blanks(Tree.t(), boolean(), boolean(), MapSet.t(Tree.id())) :: blanks()
@@ -536,11 +536,11 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec contain(Tree.t(), Tree.id(), blanks()) :: blanks()
   defp contain(tree, id, blanks) do
     kind = Tree.kind(tree, id)
-    container = kind == MDExPure.Paragraph or emphasis?(kind) or kind == MDExPure.Escaped
+    container = kind == MDEx.Paragraph or emphasis?(kind) or kind == MDEx.Escaped
     children = Tree.children(tree, id)
 
     blanks =
-      if blanks.empty_links and kind == MDExPure.Link and Enum.all?(children, &empty?(tree, blanks, &1)),
+      if blanks.empty_links and kind == MDEx.Link and Enum.all?(children, &empty?(tree, blanks, &1)),
         do: %{blanks | containers: Map.put(blanks.containers, id, false)},
         else: blanks
 
@@ -584,21 +584,21 @@ defmodule MDExPure.CommonMark.Analysis do
   end
 
   @spec line_break?(Tree.t(), Tree.id()) :: boolean()
-  def line_break?(tree, id), do: Tree.is?(tree, id, [MDExPure.SoftBreak, MDExPure.LineBreak])
+  def line_break?(tree, id), do: Tree.is?(tree, id, [MDEx.SoftBreak, MDEx.LineBreak])
 
   @spec breaks(Tree.t(), blanks(), Tree.id()) :: boolean() | nil
   def breaks(tree, blanks, id) do
     case Tree.value(tree, id) do
-      %MDExPure.Text{literal: ""} ->
+      %MDEx.Text{literal: ""} ->
         false
 
-      %MDExPure.CommentInline{} when not blanks.comments ->
+      %MDEx.CommentInline{} when not blanks.comments ->
         false
 
-      %MDExPure.CommentInline{literal: literal} ->
+      %MDEx.CommentInline{literal: literal} ->
         if inline_comment_holds?(literal), do: Map.get(blanks.containers, id), else: false
 
-      %{__struct__: kind} when kind in [MDExPure.SoftBreak, MDExPure.LineBreak] ->
+      %{__struct__: kind} when kind in [MDEx.SoftBreak, MDEx.LineBreak] ->
         true
 
       _node ->
@@ -625,7 +625,7 @@ defmodule MDExPure.CommonMark.Analysis do
   def following_content(tree, blanks, id), do: Tree.find_sibling(tree, id, :next, &(not empty?(tree, blanks, &1)))
 
   @spec empty_paragraph?(Tree.t(), blanks(), Tree.id()) :: boolean()
-  def empty_paragraph?(tree, blanks, id), do: Tree.is?(tree, id, MDExPure.Paragraph) and breaks(tree, blanks, id) != nil
+  def empty_paragraph?(tree, blanks, id), do: Tree.is?(tree, id, MDEx.Paragraph) and breaks(tree, blanks, id) != nil
 
   @spec previous_block(Tree.t(), blanks(), Tree.id()) :: Tree.id() | nil
   def previous_block(tree, blanks, id), do: adjacent_block(tree, blanks, id, :previous)
@@ -679,7 +679,7 @@ defmodule MDExPure.CommonMark.Analysis do
         false
 
       parent != nil and emphasis?(Tree.kind(tree, parent)) and breaks(tree, blanks, parent) == nil ->
-        not Tree.is?(tree, parent, MDExPure.SpoileredText)
+        not Tree.is?(tree, parent, MDEx.SpoileredText)
 
       parent != nil and emphasis?(Tree.kind(tree, parent)) ->
         edges_emphasis_by?(tree, blanks, parent, neighbour)

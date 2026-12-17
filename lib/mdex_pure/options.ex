@@ -1,5 +1,5 @@
 defmodule MDExPure.Options do
-  @contract_path Path.expand("../../priv/options.exs", __DIR__)
+  @contract_path Application.app_dir(:mdex_core, "priv/options.exs")
   @external_resource @contract_path
   {contract, _binding} = Code.eval_file(@contract_path)
 
@@ -17,7 +17,7 @@ defmodule MDExPure.Options do
           {{:integer, range}, _default} -> {:in, range}
         end
 
-      {key, [type: type, default: spec[:default], doc: String.replace(spec[:doc], "`MDEx.", "`MDExPure.")]}
+      {key, [type: type, default: spec[:default], doc: spec[:doc]]}
     end
   end
 
@@ -53,14 +53,14 @@ defmodule MDExPure.Options do
               type: {:or, [nil, {:in, [false, :default, :clean]}, {:tuple, [{:in, [:custom]}, :map]}, :keyword_list]},
               default: nil,
               doc:
-                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `markdown_to_html/2` and `document_to_html/2` return `MDExPure.NotImplementedError` for any other value."
+                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `markdown_to_html/2` and `document_to_html/2` return `MDEx.UnsupportedOptionError` for any other value."
             ],
             budget: [
               type: :keyword_list,
               keys: group_schema.(:budget),
               default: [],
               doc:
-                "Limits on the parse, as a keyword list, a map or `nil`. Not ported yet: `parse_document/2`, `markdown_to_html/2` and `markdown_to_xml/2` return `MDExPure.NotImplementedError` when a limit is set to anything but `0` or `nil`."
+                "Limits on the parse, as a keyword list, a map or `nil`. Not ported yet: `parse_document/2`, `markdown_to_html/2` and `markdown_to_xml/2` return `MDEx.UnsupportedOptionError` when a limit is set to anything but `0` or `nil`."
             ]
           )
 

@@ -5,37 +5,38 @@ defmodule MDExPure.CommonMark.Tree do
 
   @blocks [
     MDExPure.Document,
-    MDExPure.FrontMatter,
-    MDExPure.BlockQuote,
-    MDExPure.FootnoteDefinition,
-    MDExPure.List,
-    MDExPure.DescriptionList,
-    MDExPure.DescriptionItem,
-    MDExPure.DescriptionTerm,
-    MDExPure.DescriptionDetails,
-    MDExPure.ListItem,
-    MDExPure.CodeBlock,
-    MDExPure.HtmlBlock,
-    MDExPure.MathBlock,
-    MDExPure.Paragraph,
-    MDExPure.Heading,
-    MDExPure.ThematicBreak,
-    MDExPure.LinkReferenceDefinition,
-    MDExPure.Table,
-    MDExPure.TableRow,
-    MDExPure.TableCell,
-    MDExPure.TaskItem,
-    MDExPure.MultilineBlockQuote,
-    MDExPure.MultilineComment,
-    MDExPure.Alert,
-    MDExPure.Callout,
-    MDExPure.CalloutTitle,
-    MDExPure.Subtext,
-    MDExPure.BlockDirective,
-    MDExPure.GridTable,
-    MDExPure.GridTableRow,
-    MDExPure.GridTableCell,
-    MDExPure.HeexBlock
+    MDEx.Document,
+    MDEx.FrontMatter,
+    MDEx.BlockQuote,
+    MDEx.FootnoteDefinition,
+    MDEx.List,
+    MDEx.DescriptionList,
+    MDEx.DescriptionItem,
+    MDEx.DescriptionTerm,
+    MDEx.DescriptionDetails,
+    MDEx.ListItem,
+    MDEx.CodeBlock,
+    MDEx.HtmlBlock,
+    MDEx.MathBlock,
+    MDEx.Paragraph,
+    MDEx.Heading,
+    MDEx.ThematicBreak,
+    MDEx.LinkReferenceDefinition,
+    MDEx.Table,
+    MDEx.TableRow,
+    MDEx.TableCell,
+    MDEx.TaskItem,
+    MDEx.MultilineBlockQuote,
+    MDEx.MultilineComment,
+    MDEx.Alert,
+    MDEx.Callout,
+    MDEx.CalloutTitle,
+    MDEx.Subtext,
+    MDEx.BlockDirective,
+    MDEx.GridTable,
+    MDEx.GridTableRow,
+    MDEx.GridTableCell,
+    MDEx.HeexBlock
   ]
 
   @typedoc "A node of the tree, by its position in document order, the root being 0."
@@ -79,16 +80,16 @@ defmodule MDExPure.CommonMark.Tree do
   end
 
   @spec normalize(MDExPure.ast_node()) :: MDExPure.ast_node()
-  defp normalize(%MDExPure.EscapedTag{literal: literal}) when literal not in @escaped_tags, do: %MDExPure.Text{literal: literal}
+  defp normalize(%MDEx.EscapedTag{literal: literal}) when literal not in @escaped_tags, do: %MDEx.Text{literal: literal}
 
-  defp normalize(%MDExPure.LinkReferenceDefinition{label: label} = node),
+  defp normalize(%MDEx.LinkReferenceDefinition{label: label} = node),
     do: %{node | label: MDExPure.Strings.normalize_label(label, :preserve)}
 
-  defp normalize(%MDExPure.HtmlBlock{block_type: type} = node) when type > 255, do: normalize(%{node | block_type: Bitwise.band(type, 255)})
-  defp normalize(%MDExPure.Link{title: nil} = node), do: normalize(%{node | title: ""})
-  defp normalize(%MDExPure.Image{title: nil} = node), do: normalize(%{node | title: ""})
+  defp normalize(%MDEx.HtmlBlock{block_type: type} = node) when type > 255, do: normalize(%{node | block_type: Bitwise.band(type, 255)})
+  defp normalize(%MDEx.Link{title: nil} = node), do: normalize(%{node | title: ""})
+  defp normalize(%MDEx.Image{title: nil} = node), do: normalize(%{node | title: ""})
 
-  defp normalize(%{attrs: %MDExPure.Attributes{pairs: pairs} = attrs} = node),
+  defp normalize(%{attrs: %MDEx.Attributes{pairs: pairs} = attrs} = node),
     do: Map.put(%{node | attrs: %{attrs | pairs: Enum.filter(pairs, fn {key, _value} -> attribute_name?(key) end)}}, :nodes, [])
 
   defp normalize(%{nodes: _} = node), do: %{node | nodes: []}
@@ -223,22 +224,22 @@ defmodule MDExPure.CommonMark.Tree do
   @spec collect(t(), id(), iodata()) :: iodata()
   defp collect(tree, id, acc) do
     case value(tree, id) do
-      %MDExPure.Text{literal: literal} ->
+      %MDEx.Text{literal: literal} ->
         [literal | acc]
 
-      %MDExPure.Code{literal: literal} ->
+      %MDEx.Code{literal: literal} ->
         [literal | acc]
 
-      %{__struct__: kind} when kind in [MDExPure.LineBreak, MDExPure.SoftBreak] ->
+      %{__struct__: kind} when kind in [MDEx.LineBreak, MDEx.SoftBreak] ->
         [" " | acc]
 
-      %MDExPure.Math{literal: literal} ->
+      %MDEx.Math{literal: literal} ->
         [literal | acc]
 
-      %MDExPure.MathBlock{literal: literal} ->
+      %MDEx.MathBlock{literal: literal} ->
         [literal | acc]
 
-      %MDExPure.EscapedTag{literal: literal} ->
+      %MDEx.EscapedTag{literal: literal} ->
         acc = Enum.reduce(children(tree, id), [literal | acc], &collect(tree, &1, &2))
         [literal | acc]
 

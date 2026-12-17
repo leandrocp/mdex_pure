@@ -3,7 +3,8 @@ defmodule MDExPure.Parser.Autolink do
 
   import MDExPure.Strings, only: [isalnum: 1, isalpha: 1, ispunct: 1, isspace: 1, is_whitespace: 1]
 
-  alias MDExPure.{Link, Sourcepos, Text, Unicode}
+  alias MDEx.{Link, Sourcepos, Text}
+  alias MDExPure.Unicode
   alias MDExPure.Parser.Spx
 
   @max_domain_dots 10

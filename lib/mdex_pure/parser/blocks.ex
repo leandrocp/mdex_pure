@@ -131,7 +131,7 @@ defmodule MDExPure.Parser.Blocks do
            tight: boolean(),
            is_task_list: boolean(),
            nodes: [block_node()],
-           sourcepos: MDExPure.Sourcepos.t()
+           sourcepos: MDEx.Sourcepos.t()
          }
 
   @typep fragment :: %{text: binary(), eol: binary(), line: pos_integer(), byte: offset(), column: column()}
@@ -380,7 +380,7 @@ defmodule MDExPure.Parser.Blocks do
            required(:start) => position(),
            required(:end) => position(),
            required(:last_line_blank) => boolean(),
-           optional(:attrs) => MDExPure.Attributes.t(),
+           optional(:attrs) => MDEx.Attributes.t(),
            optional(:link_ref_defs) => link_ref_defs(),
            optional(:link_ref_defs_after) => link_ref_defs(),
            optional(:table_visited) => true,
@@ -413,7 +413,7 @@ defmodule MDExPure.Parser.Blocks do
            required(:start) => position(),
            required(:end) => position(),
            required(:last_line_blank) => boolean(),
-           optional(:attrs) => MDExPure.Attributes.t() | nil,
+           optional(:attrs) => MDEx.Attributes.t() | nil,
            optional(:link_ref_defs_after) => link_ref_defs()
          }
 
@@ -697,36 +697,36 @@ defmodule MDExPure.Parser.Blocks do
 
   @typep block_node ::
            MDExPure.Document.t()
-           | MDExPure.FrontMatter.t()
-           | MDExPure.BlockQuote.t()
-           | MDExPure.MultilineBlockQuote.t()
-           | MDExPure.BlockDirective.t()
-           | MDExPure.Alert.t()
-           | MDExPure.Callout.t()
-           | MDExPure.CalloutTitle.t()
-           | MDExPure.FootnoteDefinition.t()
-           | MDExPure.DescriptionList.t()
-           | MDExPure.DescriptionItem.t()
-           | MDExPure.DescriptionTerm.t()
-           | MDExPure.DescriptionDetails.t()
-           | MDExPure.List.t()
-           | MDExPure.ListItem.t()
-           | MDExPure.TaskItem.t()
-           | MDExPure.Paragraph.t()
-           | MDExPure.Heading.t()
-           | MDExPure.Subtext.t()
-           | MDExPure.CodeBlock.t()
-           | MDExPure.MathBlock.t()
-           | MDExPure.HeexBlock.t()
-           | MDExPure.HtmlBlock.t()
-           | MDExPure.ThematicBreak.t()
-           | MDExPure.Table.t()
-           | MDExPure.TableRow.t()
-           | MDExPure.TableCell.t()
-           | MDExPure.GridTable.t()
-           | MDExPure.GridTableRow.t()
-           | MDExPure.GridTableCell.t()
-           | MDExPure.LinkReferenceDefinition.t()
+           | MDEx.FrontMatter.t()
+           | MDEx.BlockQuote.t()
+           | MDEx.MultilineBlockQuote.t()
+           | MDEx.BlockDirective.t()
+           | MDEx.Alert.t()
+           | MDEx.Callout.t()
+           | MDEx.CalloutTitle.t()
+           | MDEx.FootnoteDefinition.t()
+           | MDEx.DescriptionList.t()
+           | MDEx.DescriptionItem.t()
+           | MDEx.DescriptionTerm.t()
+           | MDEx.DescriptionDetails.t()
+           | MDEx.List.t()
+           | MDEx.ListItem.t()
+           | MDEx.TaskItem.t()
+           | MDEx.Paragraph.t()
+           | MDEx.Heading.t()
+           | MDEx.Subtext.t()
+           | MDEx.CodeBlock.t()
+           | MDEx.MathBlock.t()
+           | MDEx.HeexBlock.t()
+           | MDEx.HtmlBlock.t()
+           | MDEx.ThematicBreak.t()
+           | MDEx.Table.t()
+           | MDEx.TableRow.t()
+           | MDEx.TableCell.t()
+           | MDEx.GridTable.t()
+           | MDEx.GridTableRow.t()
+           | MDEx.GridTableCell.t()
+           | MDEx.LinkReferenceDefinition.t()
 
   @typep context :: %{
            inline_options: Inlines.options(),
@@ -1985,10 +1985,10 @@ defmodule MDExPure.Parser.Blocks do
   # the column it moved to: a node that starts with it starts there too.
   @spec place_cell_line_end(node, cell_lines_by_line()) :: {node, moved() | nil} when node: MDExPure.ast_node()
   defp place_cell_line_end(%module{sourcepos: %{start: {line, column} = start} = sourcepos} = node, by_line)
-       when module in [MDExPure.SoftBreak, MDExPure.LineBreak] do
+       when module in [MDEx.SoftBreak, MDEx.LineBreak] do
     with %{^line => {ends, parents}} <- by_line,
          eol when eol != nil <- cell_line_eol(ends, parents, last_start_at_or_before(ends, column, 0, tuple_size(ends)) - 1, column) do
-      if module == MDExPure.SoftBreak,
+      if module == MDEx.SoftBreak,
         do: {%{node | sourcepos: %{sourcepos | start: {line, eol}, end: {line, eol - 1}}}, {start, eol}},
         else: {%{node | sourcepos: %{sourcepos | end: {line, eol - 1}}}, nil}
     else
@@ -2904,13 +2904,13 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :block_quote} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.BlockQuote{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.BlockQuote{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :multiline_block_quote} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
-    node = %MDExPure.MultilineBlockQuote{
+    node = %MDEx.MultilineBlockQuote{
       nodes: nodes,
       fence_length: block.fence_length,
       fence_offset: block.fence_offset,
@@ -2923,7 +2923,7 @@ defmodule MDExPure.Parser.Blocks do
   defp to_node(%{type: :block_directive} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
-    node = %MDExPure.BlockDirective{
+    node = %MDEx.BlockDirective{
       nodes: nodes,
       info: block.info,
       fence_length: block.fence_length,
@@ -2937,7 +2937,7 @@ defmodule MDExPure.Parser.Blocks do
   defp to_node(%{type: :alert} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
-    node = %MDExPure.Alert{
+    node = %MDEx.Alert{
       nodes: nodes,
       alert_type: block.alert_type,
       title: block.title,
@@ -2953,7 +2953,7 @@ defmodule MDExPure.Parser.Blocks do
   defp to_node(%{type: :callout} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
-    node = %MDExPure.Callout{
+    node = %MDEx.Callout{
       nodes: nodes,
       callout_type: block.callout_type,
       metadata: block.metadata,
@@ -2966,23 +2966,23 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :callout_title} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.CalloutTitle{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.CalloutTitle{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :footnote_definition} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.FootnoteDefinition{nodes: nodes, name: block.name, total_references: 0, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.FootnoteDefinition{nodes: nodes, name: block.name, total_references: 0, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :description_list} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.DescriptionList{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.DescriptionList{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :description_item} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
-    node = %MDExPure.DescriptionItem{
+    node = %MDEx.DescriptionItem{
       nodes: nodes,
       marker_offset: block.marker_offset,
       padding: block.padding,
@@ -2995,18 +2995,18 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :description_term} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.DescriptionTerm{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.DescriptionTerm{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :description_details} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.DescriptionDetails{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.DescriptionDetails{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :list} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    list = %{block.list | is_task_list: Enum.any?(nodes, &is_struct(&1, MDExPure.TaskItem))}
-    {struct!(MDExPure.List, list_fields(list, nodes, block)), refmap}
+    list = %{block.list | is_task_list: Enum.any?(nodes, &is_struct(&1, MDEx.TaskItem))}
+    {struct!(MDEx.List, list_fields(list, nodes, block)), refmap}
   end
 
   # comrak looks for the task marker once the footnote definitions have left
@@ -3021,39 +3021,39 @@ defmodule MDExPure.Parser.Blocks do
          {[{:task, marker, adjust} | inlines], refmap} <- parse_inlines(paragraph, refmap, context, :item) do
       {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
       {line, _column} = paragraph.start
-      paragraph = %MDExPure.Paragraph{nodes: restore(inlines, paragraph), sourcepos: %MDExPure.Sourcepos{start: {line, adjust}, end: paragraph.end}}
+      paragraph = %MDEx.Paragraph{nodes: restore(inlines, paragraph), sourcepos: %MDEx.Sourcepos{start: {line, adjust}, end: paragraph.end}}
       nodes = if adjust, do: [paragraph | nodes], else: nodes
-      {%MDExPure.TaskItem{nodes: footnotes ++ nodes, checked: marker != "", marker: marker, sourcepos: sourcepos(block)}, refmap}
+      {%MDEx.TaskItem{nodes: footnotes ++ nodes, checked: marker != "", marker: marker, sourcepos: sourcepos(block)}, refmap}
     else
       [] ->
-        {struct!(MDExPure.ListItem, list_fields(block.list, footnotes, block)), refmap}
+        {struct!(MDEx.ListItem, list_fields(block.list, footnotes, block)), refmap}
 
       [_block | _] = children ->
         {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
-        {struct!(MDExPure.ListItem, list_fields(block.list, footnotes ++ nodes, block)), refmap}
+        {struct!(MDEx.ListItem, list_fields(block.list, footnotes ++ nodes, block)), refmap}
 
       {inlines, refmap} ->
         [paragraph | children] = children
         {nodes, refmap} = Enum.map_reduce(children, refmap, &to_node(&1, &2, context))
-        paragraph = %MDExPure.Paragraph{nodes: restore(inlines, paragraph), sourcepos: sourcepos(paragraph)}
-        {struct!(MDExPure.ListItem, list_fields(block.list, footnotes ++ [paragraph | nodes], block)), refmap}
+        paragraph = %MDEx.Paragraph{nodes: restore(inlines, paragraph), sourcepos: sourcepos(paragraph)}
+        {struct!(MDEx.ListItem, list_fields(block.list, footnotes ++ [paragraph | nodes], block)), refmap}
     end
   end
 
   defp to_node(%{type: :item} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {struct!(MDExPure.ListItem, list_fields(block.list, nodes, block)), refmap}
+    {struct!(MDEx.ListItem, list_fields(block.list, nodes, block)), refmap}
   end
 
   defp to_node(%{type: :paragraph} = block, refmap, context) do
     {nodes, refmap} = parse_inlines(block, refmap, context, nil)
-    {%MDExPure.Paragraph{nodes: restore(nodes, block), sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.Paragraph{nodes: restore(nodes, block), sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :table} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
 
-    node = %MDExPure.Table{
+    node = %MDEx.Table{
       nodes: nodes,
       alignments: block.alignments,
       num_columns: block.num_columns,
@@ -3067,27 +3067,27 @@ defmodule MDExPure.Parser.Blocks do
 
   defp to_node(%{type: :table_row} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.TableRow{nodes: nodes, header: block.header, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.TableRow{nodes: nodes, header: block.header, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :table_cell} = block, refmap, context) do
     {nodes, refmap} = parse_inlines(block, refmap, context, context.cell_task)
-    {%MDExPure.TableCell{nodes: restore(nodes, block), sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.TableCell{nodes: restore(nodes, block), sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :heading} = block, refmap, context) do
     {nodes, refmap} = parse_inlines(block, refmap, context, nil)
-    node = %MDExPure.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}
+    node = %MDEx.Heading{nodes: nodes, level: block.level, setext: block.setext, closed: block.closed, sourcepos: sourcepos(block)}
     {%{node | attrs: Map.get(block, :attrs)}, refmap}
   end
 
   defp to_node(%{type: :subtext} = block, refmap, context) do
     {nodes, refmap} = parse_inlines(block, refmap, context, nil)
-    {%MDExPure.Subtext{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.Subtext{nodes: nodes, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :code_block} = block, refmap, _context) do
-    node = %MDExPure.CodeBlock{
+    node = %MDEx.CodeBlock{
       fenced: block.fenced,
       fence_char: if(block.fenced, do: <<block.fence_char>>, else: ""),
       fence_length: block.fence_length,
@@ -3103,47 +3103,47 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp to_node(%{type: :front_matter} = block, refmap, _context) do
-    {%MDExPure.FrontMatter{literal: block.literal, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.FrontMatter{literal: block.literal, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :heex_block} = block, refmap, _context) do
-    {%MDExPure.HeexBlock{node: block.node, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.HeexBlock{node: block.node, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :html_block} = block, refmap, _context) do
-    {%MDExPure.HtmlBlock{block_type: block.block_type, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.HtmlBlock{block_type: block.block_type, literal: block.literal, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :link_reference_definition} = block, refmap, _context) do
-    {%MDExPure.LinkReferenceDefinition{label: block.label, url: block.url, title: block.title, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.LinkReferenceDefinition{label: block.label, url: block.url, title: block.title, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :math_block} = block, refmap, _context) do
-    {%MDExPure.MathBlock{fence_offset: block.fence_offset, literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.MathBlock{fence_offset: block.fence_offset, literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :multiline_comment} = block, refmap, _context) do
-    {%MDExPure.MultilineComment{literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.MultilineComment{literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :grid_table} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    columns = for column <- block.columns, do: struct!(MDExPure.GridTableColumn, column)
-    {%MDExPure.GridTable{nodes: nodes, columns: columns, sourcepos: sourcepos(block)}, refmap}
+    columns = for column <- block.columns, do: struct!(MDEx.GridTableColumn, column)
+    {%MDEx.GridTable{nodes: nodes, columns: columns, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :grid_table_row} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.GridTableRow{nodes: nodes, section: block.section, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.GridTableRow{nodes: nodes, section: block.section, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :grid_table_cell} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
-    {%MDExPure.GridTableCell{nodes: nodes, column: block.column, colspan: block.colspan, rowspan: block.rowspan, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.GridTableCell{nodes: nodes, column: block.column, colspan: block.colspan, rowspan: block.rowspan, sourcepos: sourcepos(block)}, refmap}
   end
 
   defp to_node(%{type: :thematic_break} = block, refmap, _context) do
-    {%MDExPure.ThematicBreak{sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.ThematicBreak{sourcepos: sourcepos(block)}, refmap}
   end
 
   @spec to_nodes([block()], Inlines.refmap(), context()) :: {[block_node()], Inlines.refmap()}
@@ -3179,8 +3179,8 @@ defmodule MDExPure.Parser.Blocks do
     list |> Map.merge(%{nodes: nodes, bullet_char: bullet_char, sourcepos: sourcepos(block)})
   end
 
-  @spec sourcepos(block()) :: MDExPure.Sourcepos.t()
-  defp sourcepos(block), do: %MDExPure.Sourcepos{start: block.start, end: block.end}
+  @spec sourcepos(block()) :: MDEx.Sourcepos.t()
+  defp sourcepos(block), do: %MDEx.Sourcepos{start: block.start, end: block.end}
 
   ## Bytes
 

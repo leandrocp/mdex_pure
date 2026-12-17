@@ -4,7 +4,7 @@ defmodule MDExPure.Parser.Attributes do
   import Bitwise, only: [band: 2]
   import MDExPure.Strings, only: [is_whitespace: 1]
 
-  alias MDExPure.Attributes
+  alias MDEx.Attributes
   alias MDExPure.Entity
 
   defguardp is_blank(char) when char === ?\s or char === ?\t or char === ?\r or char === ?\n

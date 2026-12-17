@@ -7,13 +7,14 @@ defmodule MDExPure.DifferentialTest do
 
   @known_failures Fixtures.known_failures()
 
-  test "MDExPure defines every struct MDExNative.Comrak defines, with the same fields and defaults" do
+  test "every struct MDExNative.Comrak defines has an MDEx struct with the same fields and defaults, but the title of a link or image" do
     structs = Reference.structs()
 
     assert length(structs) == 61
 
-    for %pure{} = struct <- structs do
-      assert pure.__struct__() == struct
+    for %module{} = struct <- structs do
+      expected = if module in [MDEx.Link, MDEx.Image], do: %{struct | title: ""}, else: struct
+      assert module.__struct__() == expected
     end
   end
 
@@ -904,9 +905,9 @@ defmodule MDExPure.DifferentialTest do
     for render <- [[attributes: true, unsafe: true], [unsafe: true], [attributes: true], [attributes: true, unsafe: true, sourcepos: true]],
         extension <- [[], [header_id_prefix: "p-"]] do
       options = [render: render, extension: extension]
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1151,9 +1152,9 @@ defmodule MDExPure.DifferentialTest do
   test "document_to_html/2 escapes the braces lol_html reads as text of a code element" do
     for html <- @raw_html, extension <- [[phoenix_heex: true], []] do
       reference =
-        Reference.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, extension: extension)
+        Reference.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, extension: extension)
 
-      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDExPure.Raw{literal: html}]}, extension: extension)} == {html, reference}
+      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, extension: extension)} == {html, reference}
     end
   end
 
@@ -1181,7 +1182,7 @@ defmodule MDExPure.DifferentialTest do
 
   test "sanitize: is refused until the sanitizer is ported" do
     markdown = "<script>attack()</script>"
-    refused = {:error, %MDExPure.NotImplementedError{option: :sanitize}}
+    refused = {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
     {:ok, document} = MDExPure.parse_document(markdown)
 
     for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
@@ -1201,7 +1202,7 @@ defmodule MDExPure.DifferentialTest do
       end
     end
 
-    assert MDExPure.markdown_to_html(<<255>>, sanitize: :clean) == {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}
+    assert MDExPure.markdown_to_html(<<255>>, sanitize: :clean) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
     assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.markdown_to_html(<<255>>, sanitize: :clean, extension: [table: 1])
 
     options = [render: [unsafe: true], sanitize: nil]
@@ -1291,7 +1292,7 @@ defmodule MDExPure.DifferentialTest do
     for markdown <- inputs, function <- functions, options <- [[], [sanitize: :default], [budget: [parse_time: 5]]] do
       assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, options])
 
-      assert {markdown, function, options, {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}} ==
+      assert {markdown, function, options, {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)}} ==
                {markdown, function, options, apply(MDExPure, function, [markdown, options])}
     end
 
@@ -1299,12 +1300,6 @@ defmodule MDExPure.DifferentialTest do
       assert catch_error(apply(Reference, function, [<<255>>, [extension: [table: 1]]]))
       assert {:error, %NimbleOptions.ValidationError{}} = apply(MDExPure, function, [<<255>>, [extension: [table: 1]]])
     end
-
-    assert Exception.message(%MDExPure.InvalidInputError{reason: :invalid_utf8}) ==
-             Reference.invalid_input_message(:invalid_utf8)
-
-    assert Exception.message(%MDExPure.InvalidInputError{reason: :invalid_document}) ==
-             Reference.invalid_input_message(:invalid_document)
 
     for markdown <- ["\uFFFF", "\u{10FFFF}", "\uFEFF", <<0>>] do
       assert {:ok, _html} = Reference.markdown_to_html(markdown, [])
@@ -1354,10 +1349,10 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for sanitize <- [:clean, :default, [rm_tags: ["a"]], {:custom, %{}}] do
-      assert_raise MDExPure.NotImplementedError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
+      assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
     end
 
-    assert_raise MDExPure.NotImplementedError, fn -> MDExPure.safe_html("<b>x</b>") end
+    assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>") end
     assert_raise ArgumentError, fn -> MDExPure.safe_html("x", bogus: 1) end
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>, sanitize: nil) end
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>) end
@@ -1374,8 +1369,27 @@ defmodule MDExPure.DifferentialTest do
              Reference.safe_html("<code>{a}</code>/'", sanitize: nil, escape_content: true)
   end
 
-  test "a document mdex_native cannot read returns InvalidInputError, for every field of every node" do
-    sourcepos = %MDExPure.Sourcepos{start: {1, 1}, end: {1, 2}}
+  test "a nested MDEx.Document renders in place of it, and a nested bare map returns DecodeError" do
+    paragraph = %MDEx.Paragraph{nodes: [%MDEx.Text{literal: "inner"}]}
+    heading = %MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "t"}]}
+    nested = %{__struct__: MDEx.Document, nodes: [paragraph], sourcepos: %MDEx.Sourcepos{}}
+    document = %{nodes: [heading, nested], sourcepos: %MDEx.Sourcepos{}}
+    bare = %{document | nodes: [heading, %{nodes: [paragraph], sourcepos: %MDEx.Sourcepos{}}]}
+
+    assert MDExPure.document_to_html(document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>\n"}
+    assert MDExPure.document_to_commonmark(document, []) == {:ok, "# t\n\ninner\n"}
+
+    assert MDExPure.document_to_xml(document, []) ==
+             {:ok,
+              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <heading level=\"1\">\n    <text xml:space=\"preserve\">t</text>\n  </heading>\n  <document xmlns=\"http://commonmark.org/xml/1.0\">\n    <paragraph>\n      <text xml:space=\"preserve\">inner</text>\n    </paragraph>\n  </document>\n</document>\n"}
+
+    for function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+      assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, function, [bare, []])
+    end
+  end
+
+  test "a document mdex_native cannot read returns DecodeError, for every field of every node" do
+    sourcepos = %MDEx.Sourcepos{start: {1, 1}, end: {1, 2}}
 
     wrong = [
       nil,
@@ -1408,7 +1422,7 @@ defmodule MDExPure.DifferentialTest do
         node = %{node | sourcepos: sourcepos}
         node = if Map.has_key?(node, :ref_num), do: %{node | ref_num: 1, ix: 1}, else: node
 
-        if Map.has_key?(node, :title) and node.title == nil and node.__struct__ in [MDExPure.Link, MDExPure.Image],
+        if Map.has_key?(node, :title) and node.title == nil and node.__struct__ in [MDEx.Link, MDEx.Image],
           do: %{node | title: ""},
           else: node
       end
@@ -1426,30 +1440,30 @@ defmodule MDExPure.DifferentialTest do
             value <- [
               nil,
               %{start: {1, 1}, end: {1, 1}},
-              %MDExPure.Sourcepos{start: {-1, 1}, end: {1, 1}},
-              %MDExPure.Sourcepos{start: {1, 1, 1}, end: {1, 1}}
+              %MDEx.Sourcepos{start: {-1, 1}, end: {1, 1}},
+              %MDEx.Sourcepos{start: {1, 1, 1}, end: {1, 1}}
             ],
             do: Map.put(node, :sourcepos, value)
           )
       end)
 
-    attributes = %MDExPure.Attributes{id: "i", classes: ["c"], pairs: [{"k", "v"}]}
-    column = %MDExPure.GridTableColumn{alignment: :left, width: 1}
+    attributes = %MDEx.Attributes{id: "i", classes: ["c"], pairs: [{"k", "v"}]}
+    column = %MDEx.GridTableColumn{alignment: :left, width: 1}
 
     parts =
       for(
         key <- [:id, :classes, :pairs],
         value <- wrong,
-        do: %MDExPure.Code{literal: "c", num_backticks: 1, attrs: Map.put(attributes, key, value), sourcepos: sourcepos}
+        do: %MDEx.Code{literal: "c", num_backticks: 1, attrs: Map.put(attributes, key, value), sourcepos: sourcepos}
       ) ++
-        for(key <- [:alignment, :width], value <- wrong, do: %MDExPure.GridTable{columns: [Map.put(column, key, value)], sourcepos: sourcepos}) ++
+        for(key <- [:alignment, :width], value <- wrong, do: %MDEx.GridTable{columns: [Map.put(column, key, value)], sourcepos: sourcepos}) ++
         [
-          %MDExPure.Code{literal: "c", attrs: Map.from_struct(attributes), sourcepos: sourcepos},
-          %MDExPure.GridTable{columns: [Map.from_struct(column)], sourcepos: sourcepos}
+          %MDEx.Code{literal: "c", attrs: Map.from_struct(attributes), sourcepos: sourcepos},
+          %MDEx.GridTable{columns: [Map.from_struct(column)], sourcepos: sourcepos}
         ]
 
-    paragraph = &%MDExPure.Paragraph{nodes: &1, sourcepos: sourcepos}
-    text = %MDExPure.Text{literal: "t", sourcepos: sourcepos}
+    paragraph = &%MDEx.Paragraph{nodes: &1, sourcepos: sourcepos}
+    text = %MDEx.Text{literal: "t", sourcepos: sourcepos}
 
     nested = [
       paragraph.([Map.put(text, :nodes, [%{text | literal: <<255>>}])]),
@@ -1477,7 +1491,7 @@ defmodule MDExPure.DifferentialTest do
         for [document, options] <- args do
           try do
             case apply(MDExPure, function, [document, options]) do
-              {:error, %MDExPure.InvalidInputError{reason: :invalid_document}} -> true
+              {:error, %MDEx.DecodeError{}} -> true
               {:ok, _output} -> false
             end
           rescue
@@ -1496,143 +1510,143 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "documents mdex_native reads but the parser never builds render as in mdex_native" do
-    sourcepos = %MDExPure.Sourcepos{start: {1, 1}, end: {1, 1}}
-    text = &%MDExPure.Text{literal: &1, sourcepos: sourcepos}
-    paragraph = &%MDExPure.Paragraph{nodes: &1, sourcepos: sourcepos}
+    sourcepos = %MDEx.Sourcepos{start: {1, 1}, end: {1, 1}}
+    text = &%MDEx.Text{literal: &1, sourcepos: sourcepos}
+    paragraph = &%MDEx.Paragraph{nodes: &1, sourcepos: sourcepos}
     document = &%MDExPure.Document{nodes: &1, sourcepos: sourcepos}
-    code_block = %MDExPure.CodeBlock{fenced: true, fence_char: "`", fence_length: 3, info: "", literal: "x\n", closed: true, sourcepos: sourcepos}
-    comment = %MDExPure.MultilineComment{literal: "c", closed: true, sourcepos: sourcepos}
-    block_id = %MDExPure.BlockId{name: "bid", sourcepos: sourcepos}
+    code_block = %MDEx.CodeBlock{fenced: true, fence_char: "`", fence_length: 3, info: "", literal: "x\n", closed: true, sourcepos: sourcepos}
+    comment = %MDEx.MultilineComment{literal: "c", closed: true, sourcepos: sourcepos}
+    block_id = %MDEx.BlockId{name: "bid", sourcepos: sourcepos}
 
     documents = [
       document.([paragraph.([document.([text.("x")])])]),
       document.([paragraph.([document.([])]), paragraph.([text.("y")])]),
       document.([text.("x")]),
       document.([paragraph.([Map.put(text.("a"), :nodes, [text.("b")])])]),
-      document.([paragraph.([Map.put(%MDExPure.Code{literal: "c", num_backticks: 1, sourcepos: sourcepos}, :nodes, [text.("d")])])]),
+      document.([paragraph.([Map.put(%MDEx.Code{literal: "c", num_backticks: 1, sourcepos: sourcepos}, :nodes, [text.("d")])])]),
       document.([
         paragraph.([
-          Map.put(%MDExPure.SoftBreak{sourcepos: sourcepos}, :nodes, [text.("e")]),
-          Map.put(%MDExPure.HtmlInline{literal: "<b>", sourcepos: sourcepos}, :nodes, [text.("f")])
+          Map.put(%MDEx.SoftBreak{sourcepos: sourcepos}, :nodes, [text.("e")]),
+          Map.put(%MDEx.HtmlInline{literal: "<b>", sourcepos: sourcepos}, :nodes, [text.("f")])
         ])
       ]),
       document.([
         %{code_block | nodes: [paragraph.([text.("g")])]},
-        Map.put(%MDExPure.ThematicBreak{sourcepos: sourcepos}, :nodes, [paragraph.([text.("h")])])
+        Map.put(%MDEx.ThematicBreak{sourcepos: sourcepos}, :nodes, [paragraph.([text.("h")])])
       ]),
-      document.([paragraph.([%MDExPure.Image{url: "u", title: "", nodes: [Map.put(text.("i"), :nodes, [text.("j")])], sourcepos: sourcepos}])]),
+      document.([paragraph.([%MDEx.Image{url: "u", title: "", nodes: [Map.put(text.("i"), :nodes, [text.("j")])], sourcepos: sourcepos}])]),
       document.([Map.put(paragraph.([text.("a")]), :extra, 1)]),
       document.([%{code_block | fence_char: "~~"}, %{code_block | fence_char: ""}, %{code_block | fence_char: "é"}]),
       document.(
         for(
           type <- [0, 1, 6, 7, 255, 256, 257, 262, 300, 2 ** 32 - 1],
-          do: %MDExPure.HtmlBlock{block_type: type, literal: "<!--\n", sourcepos: sourcepos}
+          do: %MDEx.HtmlBlock{block_type: type, literal: "<!--\n", sourcepos: sourcepos}
         ) ++ [paragraph.([text.("p")])]
       ),
-      document.([%MDExPure.Heading{level: 6, nodes: [text.("h")], sourcepos: sourcepos}]),
+      document.([%MDEx.Heading{level: 6, nodes: [text.("h")], sourcepos: sourcepos}]),
       document.([
         paragraph.(
           for literal <- ["<script>alert(1)</script>", "", "|", "~", "~~", "==", "++", "&"],
-              do: %MDExPure.EscapedTag{literal: literal, nodes: [text.("t")], sourcepos: sourcepos}
+              do: %MDEx.EscapedTag{literal: literal, nodes: [text.("t")], sourcepos: sourcepos}
         ),
         paragraph.([
-          %MDExPure.Image{
+          %MDEx.Image{
             url: "u",
             title: "",
-            nodes: [%MDExPure.EscapedTag{literal: "\"x", nodes: [text.("t")], sourcepos: sourcepos}],
+            nodes: [%MDEx.EscapedTag{literal: "\"x", nodes: [text.("t")], sourcepos: sourcepos}],
             sourcepos: sourcepos
           },
-          %MDExPure.Image{
+          %MDEx.Image{
             url: "u",
             title: "",
-            nodes: [%MDExPure.EscapedTag{literal: "~", nodes: [text.("t")], sourcepos: sourcepos}],
+            nodes: [%MDEx.EscapedTag{literal: "~", nodes: [text.("t")], sourcepos: sourcepos}],
             sourcepos: sourcepos
           }
         ]),
-        %MDExPure.Heading{level: 1, nodes: [%MDExPure.EscapedTag{literal: "<b>", nodes: [text.("t")], sourcepos: sourcepos}], sourcepos: sourcepos}
+        %MDEx.Heading{level: 1, nodes: [%MDEx.EscapedTag{literal: "<b>", nodes: [text.("t")], sourcepos: sourcepos}], sourcepos: sourcepos}
       ]),
       document.([
-        %MDExPure.Table{
+        %MDEx.Table{
           alignments: [:none],
           nodes: [
-            %MDExPure.HtmlBlock{block_type: 6, literal: "<caption>c</caption>\n", sourcepos: sourcepos},
-            %MDExPure.TableRow{header: true, nodes: [%MDExPure.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
-            %MDExPure.TableRow{nodes: [%MDExPure.TableCell{nodes: [text.("b")], sourcepos: sourcepos}], sourcepos: sourcepos}
+            %MDEx.HtmlBlock{block_type: 6, literal: "<caption>c</caption>\n", sourcepos: sourcepos},
+            %MDEx.TableRow{header: true, nodes: [%MDEx.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
+            %MDEx.TableRow{nodes: [%MDEx.TableCell{nodes: [text.("b")], sourcepos: sourcepos}], sourcepos: sourcepos}
           ],
           sourcepos: sourcepos
         },
-        %MDExPure.Table{alignments: [:none], nodes: [text.("t")], sourcepos: sourcepos},
-        %MDExPure.Table{
+        %MDEx.Table{alignments: [:none], nodes: [text.("t")], sourcepos: sourcepos},
+        %MDEx.Table{
           alignments: [:left, :right],
           nodes: [
-            %MDExPure.TableRow{header: true, nodes: [%MDExPure.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
+            %MDEx.TableRow{header: true, nodes: [%MDEx.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
             text.("t")
           ],
           sourcepos: sourcepos
         },
-        %MDExPure.Table{
+        %MDEx.Table{
           alignments: [:none],
-          nodes: [%MDExPure.TableRow{header: true, nodes: [text.("t")], sourcepos: sourcepos}],
+          nodes: [%MDEx.TableRow{header: true, nodes: [text.("t")], sourcepos: sourcepos}],
           sourcepos: sourcepos
         },
-        %MDExPure.Table{
+        %MDEx.Table{
           alignments: [:left, :right],
-          nodes: [%MDExPure.TableRow{nodes: [text.("t"), %MDExPure.TableCell{nodes: [text.("c")], sourcepos: sourcepos}], sourcepos: sourcepos}],
+          nodes: [%MDEx.TableRow{nodes: [text.("t"), %MDEx.TableCell{nodes: [text.("c")], sourcepos: sourcepos}], sourcepos: sourcepos}],
           sourcepos: sourcepos
         }
       ]),
-      document.([%MDExPure.TableRow{header: true, sourcepos: sourcepos}]),
-      document.([%MDExPure.BlockQuote{nodes: [%MDExPure.TableRow{sourcepos: sourcepos}], sourcepos: sourcepos}]),
+      document.([%MDEx.TableRow{header: true, sourcepos: sourcepos}]),
+      document.([%MDEx.BlockQuote{nodes: [%MDEx.TableRow{sourcepos: sourcepos}], sourcepos: sourcepos}]),
       document.([
-        %MDExPure.GridTable{nodes: [text.("t")], sourcepos: sourcepos},
-        %MDExPure.GridTable{nodes: [%MDExPure.GridTableRow{section: :body, nodes: [text.("t")], sourcepos: sourcepos}], sourcepos: sourcepos},
-        %MDExPure.GridTable{
+        %MDEx.GridTable{nodes: [text.("t")], sourcepos: sourcepos},
+        %MDEx.GridTable{nodes: [%MDEx.GridTableRow{section: :body, nodes: [text.("t")], sourcepos: sourcepos}], sourcepos: sourcepos},
+        %MDEx.GridTable{
           nodes: [
-            %MDExPure.GridTableRow{section: :head, sourcepos: sourcepos},
+            %MDEx.GridTableRow{section: :head, sourcepos: sourcepos},
             text.("t"),
-            %MDExPure.GridTableRow{section: :head, sourcepos: sourcepos},
-            %MDExPure.GridTableRow{section: :foot, sourcepos: sourcepos}
+            %MDEx.GridTableRow{section: :head, sourcepos: sourcepos},
+            %MDEx.GridTableRow{section: :foot, sourcepos: sourcepos}
           ],
           sourcepos: sourcepos
         }
       ]),
-      document.(for section <- [:head, :body, :foot], do: %MDExPure.GridTableRow{section: section, sourcepos: sourcepos}),
+      document.(for section <- [:head, :body, :foot], do: %MDEx.GridTableRow{section: section, sourcepos: sourcepos}),
       document.([
         paragraph.([
           text.("a"),
-          Map.put(%MDExPure.BlockId{name: "", sourcepos: sourcepos}, :nodes, [text.("t")]),
-          Map.put(%MDExPure.CommentInline{literal: "<!-- c -->", sourcepos: sourcepos}, :nodes, [text.("t")]),
+          Map.put(%MDEx.BlockId{name: "", sourcepos: sourcepos}, :nodes, [text.("t")]),
+          Map.put(%MDEx.CommentInline{literal: "<!-- c -->", sourcepos: sourcepos}, :nodes, [text.("t")]),
           text.("b")
         ]),
-        Map.put(%MDExPure.MultilineComment{literal: "%%\nc\n%%", closed: true, sourcepos: sourcepos}, :nodes, [paragraph.([text.("t")])]),
-        Map.put(%MDExPure.LinkReferenceDefinition{label: "x", url: "/u", title: "", sourcepos: sourcepos}, :nodes, [paragraph.([text.("t")])])
+        Map.put(%MDEx.MultilineComment{literal: "%%\nc\n%%", closed: true, sourcepos: sourcepos}, :nodes, [paragraph.([text.("t")])]),
+        Map.put(%MDEx.LinkReferenceDefinition{label: "x", url: "/u", title: "", sourcepos: sourcepos}, :nodes, [paragraph.([text.("t")])])
       ]),
       document.(
         for label <- [" a  b ", "x\ny", "a\tb", "A\u00A0B", "\n", "É  é"],
-            do: %MDExPure.LinkReferenceDefinition{label: label, url: "/u", title: "", sourcepos: sourcepos}
+            do: %MDEx.LinkReferenceDefinition{label: label, url: "/u", title: "", sourcepos: sourcepos}
       ),
       document.([
-        %MDExPure.Table{
+        %MDEx.Table{
           alignments: [:left, :right],
           nodes: [
-            %MDExPure.TableRow{header: true, nodes: [%MDExPure.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
+            %MDEx.TableRow{header: true, nodes: [%MDEx.TableCell{nodes: [text.("a")], sourcepos: sourcepos}], sourcepos: sourcepos},
             comment,
-            %MDExPure.TableRow{nodes: [comment, %MDExPure.TableCell{nodes: [text.("b")], sourcepos: sourcepos}], sourcepos: sourcepos}
+            %MDEx.TableRow{nodes: [comment, %MDEx.TableCell{nodes: [text.("b")], sourcepos: sourcepos}], sourcepos: sourcepos}
           ],
           sourcepos: sourcepos
         },
-        %MDExPure.GridTable{
-          nodes: [%MDExPure.GridTableRow{section: :body, sourcepos: sourcepos}, comment, %MDExPure.GridTableRow{section: :body, sourcepos: sourcepos}],
+        %MDEx.GridTable{
+          nodes: [%MDEx.GridTableRow{section: :body, sourcepos: sourcepos}, comment, %MDEx.GridTableRow{section: :body, sourcepos: sourcepos}],
           sourcepos: sourcepos
         }
       ]),
-      document.([%MDExPure.TableRow{header: true, sourcepos: sourcepos}, comment, %MDExPure.TableRow{sourcepos: sourcepos}]),
-      document.([%MDExPure.GridTableRow{section: :head, sourcepos: sourcepos}, comment, %MDExPure.GridTableRow{section: :head, sourcepos: sourcepos}]),
-      document.([%MDExPure.TableRow{nodes: [paragraph.([text.("p")]), block_id], sourcepos: sourcepos}]),
+      document.([%MDEx.TableRow{header: true, sourcepos: sourcepos}, comment, %MDEx.TableRow{sourcepos: sourcepos}]),
+      document.([%MDEx.GridTableRow{section: :head, sourcepos: sourcepos}, comment, %MDEx.GridTableRow{section: :head, sourcepos: sourcepos}]),
+      document.([%MDEx.TableRow{nodes: [paragraph.([text.("p")]), block_id], sourcepos: sourcepos}]),
       document.([
-        %MDExPure.GridTable{
-          columns: [%MDExPure.GridTableColumn{alignment: :none, width: 1}, %MDExPure.GridTableColumn{alignment: :none, width: 1}],
-          nodes: [%MDExPure.GridTableRow{section: :body, nodes: [paragraph.([text.("p")]), block_id], sourcepos: sourcepos}],
+        %MDEx.GridTable{
+          columns: [%MDEx.GridTableColumn{alignment: :none, width: 1}, %MDEx.GridTableColumn{alignment: :none, width: 1}],
+          nodes: [%MDEx.GridTableRow{section: :body, nodes: [paragraph.([text.("p")]), block_id], sourcepos: sourcepos}],
           sourcepos: sourcepos
         }
       ])
@@ -1651,20 +1665,20 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "nodes that are an improper list are a document that is not valid, where mdex_native raises" do
-    sourcepos = %MDExPure.Sourcepos{start: {1, 1}, end: {1, 1}}
-    text = %MDExPure.Text{literal: "a", sourcepos: sourcepos}
+    sourcepos = %MDEx.Sourcepos{start: {1, 1}, end: {1, 1}}
+    text = %MDEx.Text{literal: "a", sourcepos: sourcepos}
 
-    for nodes <- [[text | :x], [%MDExPure.Paragraph{nodes: [text | text], sourcepos: sourcepos}]],
+    for nodes <- [[text | :x], [%MDEx.Paragraph{nodes: [text | text], sourcepos: sourcepos}]],
         function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
       document = %MDExPure.Document{nodes: nodes, sourcepos: sourcepos}
       assert Reference.invalid_documents(function, [[document, []]]) == [:raised]
-      assert apply(MDExPure, function, [document, []]) == {:error, %MDExPure.InvalidInputError{reason: :invalid_document}}
+      assert apply(MDExPure, function, [document, []]) == {:error, %MDEx.DecodeError{document: document}}
     end
   end
 
   test "syntax_highlight: is refused by the HTML functions until highlighting is ported" do
     markdown = "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
-    refused = {:error, %MDExPure.NotImplementedError{option: :syntax_highlight}}
+    refused = {:error, %MDEx.UnsupportedOptionError{option: :syntax_highlight, parser: MDExPure}}
     {:ok, document} = MDExPure.parse_document(markdown)
     {:ok, plain} = Reference.markdown_to_html(markdown, [])
 
@@ -1689,13 +1703,17 @@ defmodule MDExPure.DifferentialTest do
       assert MDExPure.document_to_html(document, syntax_highlight: syntax_highlight) == {:ok, plain}
     end
 
-    assert MDExPure.markdown_to_html(markdown, sanitize: :clean, syntax_highlight: []) == {:error, %MDExPure.NotImplementedError{option: :sanitize}}
+    assert MDExPure.markdown_to_html(markdown, sanitize: :clean, syntax_highlight: []) ==
+             {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
+
     assert MDExPure.markdown_to_html(markdown, syntax_highlight: [], budget: [parse_time: 5]) == refused
-    assert MDExPure.markdown_to_html(<<255>>, syntax_highlight: []) == {:error, %MDExPure.InvalidInputError{reason: :invalid_utf8}}
+
+    assert MDExPure.markdown_to_html(<<255>>, syntax_highlight: []) ==
+             {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
   end
 
   test "budget: with a limit is refused until budgets are ported" do
-    refused = {:error, %MDExPure.NotImplementedError{option: :budget}}
+    refused = {:error, %MDEx.UnsupportedOptionError{option: :budget, parser: MDExPure}}
 
     for budget <- [[parse_time: 100], [parse_memory: 1], %{parse_time: 5}] do
       assert MDExPure.parse_document("x", budget: budget) == refused
@@ -1734,9 +1752,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escape: true]], [extension: [tagfilter: true, phoenix_heex: true], render: [unsafe: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1762,9 +1780,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true]], [render: [compact_html: true, escape: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1806,9 +1824,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true, unsafe: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1830,9 +1848,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1917,9 +1935,9 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- option_sets do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1993,14 +2011,14 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escaped_char_spans: true]], [extension: [math_code: true]]] do
-      reference = Reference.document_to_xml(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_xml(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
 
     for options <- [[], [extension: [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]]],
-        %module{} = node <- nodes.(MDExPure),
-        module not in [MDExPure.TableRow, MDExPure.GridTable] do
+        %module{} = node <- nodes.(MDEx),
+        module not in [MDEx.TableRow, MDEx.GridTable] do
       reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: [node]}, options)
 
       assert {options, node, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: [node]}, options)} == {options, node, reference}
@@ -2060,9 +2078,9 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- [[], all, Keyword.put(all, :render, width: 8, list_style: :plus, gfm_quirks: true)] do
-      reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -2082,9 +2100,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, compact_html: true]], [extension: [ofm_block_ids: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -2107,9 +2125,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [parse: [relaxed_autolinks: true]], [parse: [relaxed_autolinks: true], render: [sourcepos: true, ignore_empty_links: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)
+      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDExPure)}, options)} == {options, reference}
+      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 

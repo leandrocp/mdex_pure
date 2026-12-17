@@ -13,7 +13,7 @@ defmodule MDExPure.Parser.Table do
   # that content and `restore/2` moves the positions back once the inlines exist.
 
   alias MDExPure.Scanners
-  alias MDExPure.Sourcepos
+  alias MDEx.Sourcepos
 
   # comrak keeps the cell count of a row in a u16.
   @max_cells 65_535

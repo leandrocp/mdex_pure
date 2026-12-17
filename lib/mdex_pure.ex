@@ -221,7 +221,8 @@ defmodule MDExPure do
 
   @spec check_input({:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t()}) ::
           :ok | {:error, MDEx.InvalidInputError.t() | MDEx.DecodeError.t()}
-  defp check_input({:markdown, markdown}), do: if(String.valid?(markdown), do: :ok, else: {:error, %MDEx.InvalidInputError{found: markdown}})
+  defp check_input({:markdown, markdown}),
+    do: if(String.valid?(markdown), do: :ok, else: {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)})
 
   defp check_input({:document, root, document}) do
     with :invalid <- MDExPure.DocumentCheck.check(document), do: {:error, %MDEx.DecodeError{document: root}}

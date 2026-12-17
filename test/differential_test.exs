@@ -1202,7 +1202,7 @@ defmodule MDExPure.DifferentialTest do
       end
     end
 
-    assert MDExPure.markdown_to_html(<<255>>, sanitize: :clean) == {:error, %MDEx.InvalidInputError{found: <<255>>}}
+    assert MDExPure.markdown_to_html(<<255>>, sanitize: :clean) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
     assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.markdown_to_html(<<255>>, sanitize: :clean, extension: [table: 1])
 
     options = [render: [unsafe: true], sanitize: nil]
@@ -1292,7 +1292,7 @@ defmodule MDExPure.DifferentialTest do
     for markdown <- inputs, function <- functions, options <- [[], [sanitize: :default], [budget: [parse_time: 5]]] do
       assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, options])
 
-      assert {markdown, function, options, {:error, %MDEx.InvalidInputError{found: markdown}}} ==
+      assert {markdown, function, options, {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)}} ==
                {markdown, function, options, apply(MDExPure, function, [markdown, options])}
     end
 
@@ -1707,7 +1707,9 @@ defmodule MDExPure.DifferentialTest do
              {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
 
     assert MDExPure.markdown_to_html(markdown, syntax_highlight: [], budget: [parse_time: 5]) == refused
-    assert MDExPure.markdown_to_html(<<255>>, syntax_highlight: []) == {:error, %MDEx.InvalidInputError{found: <<255>>}}
+
+    assert MDExPure.markdown_to_html(<<255>>, syntax_highlight: []) ==
+             {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
   end
 
   test "budget: with a limit is refused until budgets are ported" do

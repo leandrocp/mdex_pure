@@ -1177,7 +1177,9 @@ defmodule MDExPure.PropertyTest do
       else
         for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
           assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, []])
-          assert {markdown, {:error, %MDEx.InvalidInputError{found: markdown}}} == {markdown, apply(MDExPure, function, [markdown, []])}
+
+          assert {markdown, {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)}} ==
+                   {markdown, apply(MDExPure, function, [markdown, []])}
         end
       end
     end

@@ -103,6 +103,10 @@ defmodule MDExPure do
   @spec comrak_version() :: String.t()
   def comrak_version, do: @comrak_version
 
+  @doc """
+  Validates the options and returns the `%MDExPure.Options{}` struct, or a `NimbleOptions.ValidationError`
+  for an unknown option or a wrong value. See `MDExPure.Options`.
+  """
   @impl true
   @spec validate_options(MDEx.Parser.options_input()) :: {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t()}
   defdelegate validate_options(options), to: MDExPure.Options, as: :validate
@@ -114,6 +118,14 @@ defmodule MDExPure do
   @spec validate_options!(MDEx.Parser.options_input()) :: MDExPure.Options.t()
   def validate_options!(options), do: options |> validate_options() |> unwrap!()
 
+  @doc """
+  Parses Markdown into a document of `MDEx` node structs, with `:nodes` and `:sourcepos`.
+
+  ## Examples
+
+      iex> {:ok, document} = MDExPure.parse_document("# Hello")
+      iex> [%MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "Hello"}]}] = document.nodes
+  """
   @impl true
   @spec parse_document(markdown(), MDExPure.options()) ::
           {:ok, MDEx.Parser.document()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
@@ -128,6 +140,18 @@ defmodule MDExPure do
   @spec parse_document!(markdown(), MDExPure.options()) :: MDEx.Parser.document()
   def parse_document!(markdown, options \\ []) when is_binary(markdown), do: markdown |> parse_document(options) |> unwrap!()
 
+  @doc ~S"""
+  Converts Markdown or a document, such as one `parse_document/2` returns, to HTML.
+
+  ## Examples
+
+      iex> MDExPure.to_html("**bold**")
+      {:ok, "<p><strong>bold</strong></p>\n"}
+
+      iex> {:ok, document} = MDExPure.parse_document("# Hello")
+      iex> MDExPure.to_html(document)
+      {:ok, "<h1>Hello</h1>\n"}
+  """
   @impl true
   @spec to_html(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
           {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
@@ -151,6 +175,9 @@ defmodule MDExPure do
   @spec to_html!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: html()
   def to_html!(source, options \\ []) when is_binary(source) or is_map(source), do: source |> to_html(options) |> unwrap!()
 
+  @doc ~S"""
+  Converts Markdown or a document, such as one `parse_document/2` returns, to CommonMark XML.
+  """
   @impl true
   @spec to_xml(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
           {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
@@ -172,6 +199,15 @@ defmodule MDExPure do
   @spec to_xml!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: xml()
   def to_xml!(source, options \\ []) when is_binary(source) or is_map(source), do: source |> to_xml(options) |> unwrap!()
 
+  @doc ~S"""
+  Converts a document, such as one `parse_document/2` returns, to CommonMark.
+
+  ## Examples
+
+      iex> {:ok, document} = MDExPure.parse_document("# Hello")
+      iex> MDExPure.to_markdown(document)
+      {:ok, "# Hello\n"}
+  """
   @impl true
   @spec to_markdown(MDEx.Parser.document(), MDExPure.options()) ::
           {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
@@ -186,10 +222,29 @@ defmodule MDExPure do
   @spec to_markdown!(MDEx.Parser.document(), MDExPure.options()) :: markdown()
   def to_markdown!(root, options \\ []) when is_map(root), do: root |> to_markdown(options) |> unwrap!()
 
+  @doc ~S"""
+  Converts text to a heading anchor.
+
+  ## Examples
+
+      iex> MDExPure.anchorize("Hello World")
+      "hello-world"
+  """
   @impl true
   @spec anchorize(String.t()) :: String.t()
   def anchorize(text) when is_binary(text), do: MDExPure.Anchorizer.new() |> MDExPure.Anchorizer.anchorize(text) |> elem(0)
 
+  @doc ~S"""
+  Returns whether a URL is considered dangerous, as comrak's `dangerous_url` does.
+
+  ## Examples
+
+      iex> MDExPure.dangerous_url?("javascript:alert(1)")
+      true
+
+      iex> MDExPure.dangerous_url?("https://elixir-lang.org")
+      false
+  """
   @impl true
   @spec dangerous_url?(String.t()) :: boolean()
   def dangerous_url?(url) when is_binary(url), do: Html.dangerous_url(url)

@@ -1360,7 +1360,17 @@ defmodule MDExPure.DifferentialTest do
     end
 
     assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>") end
-    assert_raise ArgumentError, fn -> MDExPure.safe_html("x", bogus: 1) end
+
+    for {options, key, message} <- [
+          {[bogus: 1], :bogus, "unknown option :bogus"},
+          {[sanitize: false, escape: [nope: 1]], :nope, "unknown option :nope"},
+          {[escape: [:content]], nil, "expected options to be a keyword list, got: [:content]"},
+          {:x, nil, "expected options to be a keyword list, got: :x"}
+        ] do
+      error = assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", options) end
+      assert {error.key, Exception.message(error)} == {key, message}
+    end
+
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>, sanitize: nil) end
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>) end
     assert catch_error(Reference.safe_html(<<255>>, sanitize: nil))
@@ -1373,7 +1383,7 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[escape_content: false], [escape: [bogus: true]], [escape: [:curly_braces_in_code]]] do
-      assert_raise ArgumentError, fn -> MDExPure.safe_html("x", [{:sanitize, nil} | options]) end
+      assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", [{:sanitize, nil} | options]) end
     end
 
     assert MDExPure.safe_html("<code>{a}</code>/'", sanitize: false) ==

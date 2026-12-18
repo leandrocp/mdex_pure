@@ -280,8 +280,9 @@ defmodule MDExPure do
   unless `escape: [curly_braces_in_code: false]`, and unless `escape: [content: false]` the whole string is then
   escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default, raises
   `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option, at the top level or
-  inside `:escape`, and HTML that is not valid UTF-8 raise `ArgumentError`, as in mdex_native, and so does an
-  `escape:` value that is not a boolean.
+  inside `:escape`, and options that are not a keyword list raise `NimbleOptions.ValidationError`, as in
+  `MDEx.safe_html/2`. HTML that is not valid UTF-8 and an `escape:` value that is not a boolean raise
+  `ArgumentError`, as in mdex_native.
 
   ## Examples
 
@@ -296,9 +297,9 @@ defmodule MDExPure do
           escape: [content: boolean(), curly_braces_in_code: boolean()]
         ) ::
           html()
-  def safe_html(html, options \\ []) when is_binary(html) and is_list(options) do
-    options = Keyword.validate!(options, sanitize: :clean, escape: [])
-    escape = Keyword.validate!(Keyword.fetch!(options, :escape), content: true, curly_braces_in_code: true)
+  def safe_html(html, options \\ []) when is_binary(html) do
+    options = validate_safe_html_keys!(options, sanitize: :clean, escape: [])
+    escape = validate_safe_html_keys!(Keyword.fetch!(options, :escape), content: true, curly_braces_in_code: true)
 
     cond do
       not String.valid?(html) -> raise ArgumentError, "argument error"
@@ -306,6 +307,18 @@ defmodule MDExPure do
       not is_boolean(Keyword.fetch!(escape, :curly_braces_in_code)) -> raise ArgumentError, "argument error"
       Keyword.fetch!(options, :sanitize) not in [nil, false] -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
       true -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
+    end
+  end
+
+  @spec validate_safe_html_keys!(MDEx.InvalidInputError.input(), keyword()) :: keyword()
+  defp validate_safe_html_keys!(options, defaults) do
+    unless Keyword.keyword?(options) do
+      raise NimbleOptions.ValidationError, value: options, message: "expected options to be a keyword list, got: #{inspect(options)}"
+    end
+
+    case Keyword.validate(options, defaults) do
+      {:ok, options} -> options
+      {:error, [key | _keys]} -> raise NimbleOptions.ValidationError, key: key, message: "unknown option #{inspect(key)}"
     end
   end
 

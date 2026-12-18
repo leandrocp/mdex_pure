@@ -52,4 +52,29 @@ defmodule MDExPureTest do
       assert_raise exception, fn -> apply(fun, args) end
     end
   end
+
+  test "returns invalid options and a source of the wrong type as errors, which the bang functions raise" do
+    calls = [
+      {:parse_document, [@document, []], {:invalid_type, @document}},
+      {:to_html, [123, []], {:invalid_type, 123}},
+      {:to_xml, [nil, []], {:invalid_type, nil}},
+      {:to_markdown, [@markdown, []], {:invalid_type, @markdown}},
+      {:parse_document, [@markdown, [extension: [nope: true]]], :options},
+      {:to_html, [@markdown, :x], :options},
+      {:to_xml, [123, [render: [unsafe: 1]]], :options},
+      {:to_markdown, [@document, [nope: true]], :options}
+    ]
+
+    for {fun, args, expected} <- calls do
+      result = apply(MDExPure, fun, args)
+
+      case expected do
+        {:invalid_type, found} -> assert {:error, %MDEx.InvalidInputError{reason: :invalid_type, found: ^found}} = result
+        :options -> assert {:error, %NimbleOptions.ValidationError{}} = result
+      end
+
+      {:error, exception} = result
+      assert_raise exception.__struct__, Exception.message(exception), fn -> apply(MDExPure, :"#{fun}!", args) end
+    end
+  end
 end

@@ -121,16 +121,20 @@ defmodule MDExPure do
   @impl true
   @spec parse_document(markdown(), MDExPure.options()) ::
           {:ok, MDEx.Parser.document()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
-  def parse_document(markdown, options \\ []) when is_binary(markdown) do
+  def parse_document(markdown, options \\ [])
+
+  def parse_document(markdown, options) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
          do: {:ok, markdown |> Blocks.parse(options) |> MDExPure.Document.to_root()}
   end
+
+  def parse_document(source, options), do: invalid_type(source, options)
 
   @doc """
   Same as `parse_document/2` but returns the document or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError` or `MDEx.UnsupportedOptionError`.
   """
   @spec parse_document!(markdown(), MDExPure.options()) :: MDEx.Parser.document()
-  def parse_document!(markdown, options \\ []) when is_binary(markdown), do: markdown |> parse_document(options) |> unwrap!()
+  def parse_document!(markdown, options \\ []), do: markdown |> parse_document(options) |> unwrap!()
 
   @doc ~S"""
   Converts Markdown or a document, such as one `parse_document/2` returns, to HTML.
@@ -161,11 +165,13 @@ defmodule MDExPure do
          do: {:ok, document |> Html.format_document(options) |> trim_line_ending()}
   end
 
+  def to_html(source, options), do: invalid_type(source, options)
+
   @doc """
   Same as `to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
   @spec to_html!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: html()
-  def to_html!(source, options \\ []) when is_binary(source) or is_map(source), do: source |> to_html(options) |> unwrap!()
+  def to_html!(source, options \\ []), do: source |> to_html(options) |> unwrap!()
 
   @doc ~S"""
   Converts Markdown or a document, such as one `parse_document/2` returns, to CommonMark XML.
@@ -187,11 +193,13 @@ defmodule MDExPure do
          do: {:ok, document |> Xml.format_document(options) |> trim_line_ending()}
   end
 
+  def to_xml(source, options), do: invalid_type(source, options)
+
   @doc """
   Same as `to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
   @spec to_xml!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: xml()
-  def to_xml!(source, options \\ []) when is_binary(source) or is_map(source), do: source |> to_xml(options) |> unwrap!()
+  def to_xml!(source, options \\ []), do: source |> to_xml(options) |> unwrap!()
 
   @doc ~S"""
   Converts a document, such as one `parse_document/2` returns, to CommonMark.
@@ -205,18 +213,22 @@ defmodule MDExPure do
   @impl true
   @spec to_markdown(MDEx.Parser.document(), MDExPure.options()) ::
           {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
-  def to_markdown(root, options \\ []) when is_map(root) do
+  def to_markdown(root, options \\ [])
+
+  def to_markdown(root, options) when is_map(root) do
     document = MDExPure.Document.from_root(root)
 
     with {:ok, options} <- options(options, [], {:document, root, document}),
          do: {:ok, document |> MDExPure.CommonMark.format_document(options) |> trim_line_ending()}
   end
 
+  def to_markdown(source, options), do: invalid_type(source, options)
+
   @doc """
   Same as `to_markdown/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
   """
   @spec to_markdown!(MDEx.Parser.document(), MDExPure.options()) :: markdown()
-  def to_markdown!(root, options \\ []) when is_map(root), do: root |> to_markdown(options) |> unwrap!()
+  def to_markdown!(root, options \\ []), do: root |> to_markdown(options) |> unwrap!()
 
   @doc ~S"""
   Converts text to a heading anchor.
@@ -285,6 +297,13 @@ defmodule MDExPure do
   @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDExPure.Options.t() | MDEx.Parser.document() | String.t()
   defp unwrap!({:ok, value}), do: value
   defp unwrap!({:error, error}), do: raise(error)
+
+  @spec invalid_type(MDEx.InvalidInputError.input(), MDExPure.options()) ::
+          {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t()}
+  defp invalid_type(source, options) do
+    with {:ok, _options} <- MDExPure.Options.validate(options),
+         do: {:error, MDEx.InvalidInputError.exception(reason: :invalid_type, found: source)}
+  end
 
   @spec trim_line_ending(String.t()) :: String.t()
   defp trim_line_ending(result) do

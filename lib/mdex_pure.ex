@@ -251,30 +251,38 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Escapes the HTML a caller already has, as `MDExNative.Ammonia.safe_html/2` does without a sanitizer.
+  Escapes HTML with the options and defaults of `MDEx.safe_html/2`, as `MDExNative.safe_html/2` does without a sanitizer.
 
   With `sanitize: nil` or `sanitize: false`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
-  unless `escape_curly_braces_in_code: false`, and with `escape_content: true` the whole string is then
+  unless `escape: [curly_braces_in_code: false]`, and unless `escape: [content: false]` the whole string is then
   escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default, raises
-  `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option and HTML that
-  is not valid UTF-8 raise `ArgumentError`, as in mdex_native, and so does an `escape_content:` or
-  `escape_curly_braces_in_code:` that is not a boolean.
+  `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option, at the top level or
+  inside `:escape`, and HTML that is not valid UTF-8 raise `ArgumentError`, as in mdex_native, and so does an
+  `escape:` value that is not a boolean.
+
+  ## Examples
+
+      iex> MDExPure.safe_html("<code>{a}</code>", sanitize: false)
+      "&lt;code&gt;&lbrace;a&rbrace;&lt;&#x2f;code&gt;"
+
+      iex> MDExPure.safe_html("<code>{a}</code>", sanitize: false, escape: [content: false])
+      "<code>&lbrace;a&rbrace;</code>"
   """
   @spec safe_html(html(),
           sanitize: nil | false | atom() | keyword() | {:custom, map()},
-          escape_content: boolean(),
-          escape_curly_braces_in_code: boolean()
+          escape: [content: boolean(), curly_braces_in_code: boolean()]
         ) ::
           html()
   def safe_html(html, options \\ []) when is_binary(html) and is_list(options) do
-    options = Keyword.validate!(options, sanitize: :clean, escape_content: false, escape_curly_braces_in_code: true)
+    options = Keyword.validate!(options, sanitize: :clean, escape: [])
+    escape = Keyword.validate!(Keyword.fetch!(options, :escape), content: true, curly_braces_in_code: true)
 
     cond do
       not String.valid?(html) -> raise ArgumentError, "argument error"
-      not is_boolean(Keyword.fetch!(options, :escape_content)) -> raise ArgumentError, "argument error"
-      not is_boolean(Keyword.fetch!(options, :escape_curly_braces_in_code)) -> raise ArgumentError, "argument error"
+      not is_boolean(Keyword.fetch!(escape, :content)) -> raise ArgumentError, "argument error"
+      not is_boolean(Keyword.fetch!(escape, :curly_braces_in_code)) -> raise ArgumentError, "argument error"
       Keyword.fetch!(options, :sanitize) not in [nil, false] -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
-      true -> escape_html(html, Keyword.fetch!(options, :escape_curly_braces_in_code), Keyword.fetch!(options, :escape_content))
+      true -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
     end
   end
 

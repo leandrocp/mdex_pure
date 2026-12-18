@@ -7,8 +7,8 @@ defmodule MDExPureTest do
   @invalid_document %{nodes: [%MDEx.Text{literal: nil}]}
 
   test "the README examples return what the README shows" do
-    assert MDExPure.to_html!("# Hello") == "<h1>Hello</h1>\n"
-    assert MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true]) == "<p>Hello <del>world</del></p>\n"
+    assert MDExPure.to_html!("# Hello") == "<h1>Hello</h1>"
+    assert MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true]) == "<p>Hello <del>world</del></p>"
 
     options = MDExPure.Options.validate!(extension: [table: true])
     assert MDExPure.to_html!("| a |\n|---|\n| b |", options) =~ "<table>"
@@ -21,10 +21,10 @@ defmodule MDExPureTest do
     assert %{nodes: [%MDEx.List{nodes: [%MDEx.TaskItem{checked: true}, %MDEx.TaskItem{checked: false}]}]} = @document
 
     assert MDExPure.to_html!(@markdown, @options) ==
-             "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> Write</li>\n<li><input type=\"checkbox\" disabled=\"\" /> Review</li>\n</ul>\n"
+             "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> Write</li>\n<li><input type=\"checkbox\" disabled=\"\" /> Review</li>\n</ul>"
 
     assert MDExPure.to_html!(@document, @options) == MDExPure.to_html!(@markdown, @options)
-    assert MDExPure.to_markdown!(@document, @options) == "- [x] Write\n- [ ] Review\n"
+    assert MDExPure.to_markdown!(@document, @options) == "- [x] Write\n- [ ] Review"
     assert MDExPure.to_xml!(@markdown, @options) == elem(MDExPure.to_xml(@markdown, @options), 1)
     assert MDExPure.to_xml!(@document, @options) == MDExPure.to_xml!(@markdown, @options)
     assert MDExPure.to_xml!(@markdown, @options) =~ ~s(<taskitem completed="true">)

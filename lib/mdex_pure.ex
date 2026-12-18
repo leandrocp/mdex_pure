@@ -138,11 +138,11 @@ defmodule MDExPure do
   ## Examples
 
       iex> MDExPure.to_html("**bold**")
-      {:ok, "<p><strong>bold</strong></p>\n"}
+      {:ok, "<p><strong>bold</strong></p>"}
 
       iex> {:ok, document} = MDExPure.parse_document("# Hello")
       iex> MDExPure.to_html(document)
-      {:ok, "<h1>Hello</h1>\n"}
+      {:ok, "<h1>Hello</h1>"}
   """
   @impl true
   @spec to_html(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
@@ -151,14 +151,14 @@ defmodule MDExPure do
 
   def to_html(markdown, options) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
+         do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options) |> trim_line_ending()}
   end
 
   def to_html(root, options) when is_map(root) do
     document = MDExPure.Document.from_root(root)
 
     with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document}),
-         do: {:ok, Html.format_document(document, options)}
+         do: {:ok, document |> Html.format_document(options) |> trim_line_ending()}
   end
 
   @doc """
@@ -177,12 +177,14 @@ defmodule MDExPure do
 
   def to_xml(markdown, options) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
+         do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options) |> trim_line_ending()}
   end
 
   def to_xml(root, options) when is_map(root) do
     document = MDExPure.Document.from_root(root)
-    with {:ok, options} <- options(options, [], {:document, root, document}), do: {:ok, Xml.format_document(document, options)}
+
+    with {:ok, options} <- options(options, [], {:document, root, document}),
+         do: {:ok, document |> Xml.format_document(options) |> trim_line_ending()}
   end
 
   @doc """
@@ -198,14 +200,16 @@ defmodule MDExPure do
 
       iex> {:ok, document} = MDExPure.parse_document("# Hello")
       iex> MDExPure.to_markdown(document)
-      {:ok, "# Hello\n"}
+      {:ok, "# Hello"}
   """
   @impl true
   @spec to_markdown(MDEx.Parser.document(), MDExPure.options()) ::
           {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
   def to_markdown(root, options \\ []) when is_map(root) do
     document = MDExPure.Document.from_root(root)
-    with {:ok, options} <- options(options, [], {:document, root, document}), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
+
+    with {:ok, options} <- options(options, [], {:document, root, document}),
+         do: {:ok, document |> MDExPure.CommonMark.format_document(options) |> trim_line_ending()}
   end
 
   @doc """
@@ -281,6 +285,16 @@ defmodule MDExPure do
   @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDExPure.Options.t() | MDEx.Parser.document() | String.t()
   defp unwrap!({:ok, value}), do: value
   defp unwrap!({:error, error}), do: raise(error)
+
+  @spec trim_line_ending(String.t()) :: String.t()
+  defp trim_line_ending(result) do
+    size = byte_size(result) - 2
+
+    case result do
+      <<_::binary-size(^size), ">\n">> -> binary_part(result, 0, size + 1)
+      _ -> :string.trim(result, :trailing, [~c"\r\n" | ~c"\n\r"])
+    end
+  end
 
   @spec escape_html(html(), escape_curly_braces_in_code :: boolean(), escape_content :: boolean()) :: html()
   defp escape_html(html, escape_curly_braces_in_code, escape_content) do

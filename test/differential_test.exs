@@ -1188,8 +1188,8 @@ defmodule MDExPure.DifferentialTest do
     for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
       assert MDExPure.to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
-      assert Reference.to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
-      assert Reference.to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
+      assert Reference.to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
+      assert Reference.to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
 
       for function <- [:parse_document, :to_xml] do
         options = [render: [unsafe: true], sanitize: sanitize]
@@ -1206,12 +1206,12 @@ defmodule MDExPure.DifferentialTest do
     assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.to_html(<<255>>, sanitize: :clean, extension: [table: 1])
 
     options = [render: [unsafe: true], sanitize: nil]
-    assert Reference.to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
+    assert Reference.to_html(markdown, options) == {:ok, "<script>attack()</script>"}
 
     for sanitize <- [nil, false] do
       options = [render: [unsafe: true], sanitize: sanitize]
-      assert MDExPure.to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
-      assert MDExPure.to_html(document, options) == {:ok, "<script>attack()</script>\n"}
+      assert MDExPure.to_html(markdown, options) == {:ok, "<script>attack()</script>"}
+      assert MDExPure.to_html(document, options) == {:ok, "<script>attack()</script>"}
     end
   end
 
@@ -1387,12 +1387,12 @@ defmodule MDExPure.DifferentialTest do
     document = %{nodes: [heading, nested], sourcepos: %MDEx.Sourcepos{}}
     bare = %{document | nodes: [heading, %{nodes: [paragraph], sourcepos: %MDEx.Sourcepos{}}]}
 
-    assert MDExPure.to_html(document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>\n"}
-    assert MDExPure.to_markdown(document, []) == {:ok, "# t\n\ninner\n"}
+    assert MDExPure.to_html(document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>"}
+    assert MDExPure.to_markdown(document, []) == {:ok, "# t\n\ninner"}
 
     assert MDExPure.to_xml(document, []) ==
              {:ok,
-              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <heading level=\"1\">\n    <text xml:space=\"preserve\">t</text>\n  </heading>\n  <document xmlns=\"http://commonmark.org/xml/1.0\">\n    <paragraph>\n      <text xml:space=\"preserve\">inner</text>\n    </paragraph>\n  </document>\n</document>\n"}
+              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <heading level=\"1\">\n    <text xml:space=\"preserve\">t</text>\n  </heading>\n  <document xmlns=\"http://commonmark.org/xml/1.0\">\n    <paragraph>\n      <text xml:space=\"preserve\">inner</text>\n    </paragraph>\n  </document>\n</document>"}
 
     for function <- [:to_html, :to_xml, :to_markdown] do
       assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, function, [bare, []])

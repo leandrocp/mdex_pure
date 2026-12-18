@@ -208,8 +208,8 @@ defmodule MDExPure.Test.Fixtures do
   mdex_pure's HTML for an example and the HTML it must be, for `check/4`.
   """
   def html_result(example, options) do
-    actual = with {:ok, html} <- MDExPure.to_html(example.markdown, options), do: html(example, html)
-    {actual, expected_html(example, options)}
+    actual = with {:ok, html} <- MDExPure.to_html(example.markdown, options), do: html
+    {actual, MDExPure.Test.Reference.trim_line_ending(expected_html(example, options))}
   end
 
   @doc """

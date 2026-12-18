@@ -23,10 +23,10 @@ mdex_pure needs MDEx 0.16.0 or later in the same application.
 
 ```elixir
 MDExPure.to_html!("# Hello")
-#=> "<h1>Hello</h1>\n"
+#=> "<h1>Hello</h1>"
 
 MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true])
-#=> "<p>Hello <del>world</del></p>\n"
+#=> "<p>Hello <del>world</del></p>"
 ```
 
 Every function checks its options and returns `{:error, %NimbleOptions.ValidationError{}}` for an unknown option or a wrong value. Each one has a bang variant, such as `to_html!/2`, that returns the result or raises the error. To render many documents with the same options, validate them once and pass the struct:

@@ -5,6 +5,7 @@ defmodule MDExPure.ReferenceTest do
   use ExUnit.Case, async: true
 
   alias MDExPure.Test.Fixtures
+  alias MDExPure.Test.Reference
 
   @no_known_failures %{html: %{}}
 
@@ -19,11 +20,12 @@ defmodule MDExPure.ReferenceTest do
     @fixture file
     test "mdex_native renders #{file}" do
       Fixtures.check(@fixture, :html, @no_known_failures, fn example, options ->
-        html = Fixtures.html(example, Fixtures.reference_html(example, options))
+        html = Reference.trim_line_ending(Fixtures.html(example, Fixtures.reference_html(example, options)))
+        expected = Reference.trim_line_ending(example.html)
 
         case example.expect do
-          :file -> {html, example.html}
-          :reference -> {html != example.html, true}
+          :file -> {html, expected}
+          :reference -> {html != expected, true}
         end
       end)
     end

@@ -9,6 +9,9 @@ defmodule MDExPure.Test.Reference do
 
   `same?/3` records only a digest of the results, for the tests that compare more output than the file can hold.
 
+  `to_html/2`, `to_xml/2` and `to_markdown/2` drop the trailing line ending, as `MDExPure` does, with
+  `trim_line_ending/1`. `same?/3` compares the digest with `MDExPure` results that get a `\\n` back.
+
   Documents go in and come out as `MDExPure` structs.
   """
 
@@ -53,18 +56,18 @@ defmodule MDExPure.Test.Reference do
   end
 
   @spec to_html(MDExPure.markdown() | MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
-  def to_html(markdown, options) when is_binary(markdown), do: call({:markdown_to_html, [markdown, options]})
-  def to_html(document, options), do: call({:document_to_html, [document, options]})
+  def to_html(markdown, options) when is_binary(markdown), do: trimmed(call({:markdown_to_html, [markdown, options]}))
+  def to_html(document, options), do: trimmed(call({:document_to_html, [document, options]}))
 
   @spec to_xml(MDExPure.markdown() | MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
-  def to_xml(markdown, options) when is_binary(markdown), do: call({:markdown_to_xml, [markdown, options]})
-  def to_xml(document, options), do: call({:document_to_xml, [document, options]})
+  def to_xml(markdown, options) when is_binary(markdown), do: trimmed(call({:markdown_to_xml, [markdown, options]}))
+  def to_xml(document, options), do: trimmed(call({:document_to_xml, [document, options]}))
 
   @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDEx.Parser.document()} | {:error, map()}
   def parse_document(markdown, options), do: call({:parse_document, [markdown, options]})
 
   @spec to_markdown(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
-  def to_markdown(document, options), do: call({:document_to_commonmark, [document, options]})
+  def to_markdown(document, options), do: trimmed(call({:document_to_commonmark, [document, options]}))
 
   @spec anchorize(String.t()) :: String.t()
   def anchorize(text), do: call({:anchorize, [text]})
@@ -96,7 +99,33 @@ defmodule MDExPure.Test.Reference do
   Whether `results` are what `MDExNative.Comrak` returns for `function` with each of `args_list`, in order.
   """
   @spec same?(function_name(), [[term()]], [term()]) :: boolean()
+  def same?(function, args_list, results)
+      when function in [:markdown_to_html, :markdown_to_xml, :document_to_html, :document_to_xml, :document_to_commonmark],
+      do: call({:same?, [function, args_list]}) == digest(Enum.map(results, &with_line_ending/1))
+
   def same?(function, args_list, results), do: call({:same?, [function, args_list]}) == digest(results)
+
+  @doc """
+  Drops the trailing line ending as `MDExPure` does: a result that ends in `>\\n` loses that `\\n`, and any other
+  loses every trailing `\\r\\n`, `\\n` and `\\r`.
+  """
+  @spec trim_line_ending(String.t()) :: String.t()
+  def trim_line_ending(result) do
+    size = byte_size(result) - 2
+
+    case result do
+      <<_::binary-size(^size), ">\n">> -> binary_part(result, 0, size + 1)
+      _ -> :string.trim(result, :trailing, [~c"\r\n" | ~c"\n\r"])
+    end
+  end
+
+  @spec trimmed({:ok, String.t()} | {:error, map()}) :: {:ok, String.t()} | {:error, map()}
+  defp trimmed({:ok, result}), do: {:ok, trim_line_ending(result)}
+  defp trimmed(error), do: error
+
+  @spec with_line_ending({:ok, String.t()} | {:error, map()}) :: {:ok, String.t()} | {:error, map()}
+  defp with_line_ending({:ok, result}) when result != "", do: {:ok, result <> "\n"}
+  defp with_line_ending(result), do: result
 
   @spec digest(term()) :: key()
   defp digest(term), do: :erlang.md5(:erlang.term_to_binary(term, [:deterministic]))

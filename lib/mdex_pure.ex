@@ -137,7 +137,8 @@ defmodule MDExPure do
   def parse_document!(markdown, options \\ []), do: markdown |> parse_document(options) |> unwrap!()
 
   @doc ~S"""
-  Converts Markdown or a document, such as one `parse_document/2` returns, to HTML.
+  Converts Markdown, a document, such as one `parse_document/2` returns, a node or a non-empty list of nodes to HTML.
+  A node or a list of nodes renders as a document that holds them.
 
   ## Examples
 
@@ -149,7 +150,7 @@ defmodule MDExPure do
       {:ok, "<h1>Hello</h1>"}
   """
   @impl true
-  @spec to_html(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
+  @spec to_html(markdown() | MDEx.Parser.document() | MDEx.Parser.fragment(), MDExPure.options()) ::
           {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
   def to_html(source, options \\ [])
 
@@ -158,26 +159,31 @@ defmodule MDExPure do
          do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options) |> trim_line_ending()}
   end
 
-  def to_html(root, options) when is_map(root) do
-    document = MDExPure.Document.from_root(root)
+  def to_html(source, options) do
+    case document_source(source) do
+      {:ok, root} ->
+        document = MDExPure.Document.from_root(root)
 
-    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document}),
-         do: {:ok, document |> Html.format_document(options) |> trim_line_ending()}
+        with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document}),
+             do: {:ok, document |> Html.format_document(options) |> trim_line_ending()}
+
+      :error ->
+        invalid_type(source, options)
+    end
   end
-
-  def to_html(source, options), do: invalid_type(source, options)
 
   @doc """
   Same as `to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec to_html!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: html()
+  @spec to_html!(markdown() | MDEx.Parser.document() | MDEx.Parser.fragment(), MDExPure.options()) :: html()
   def to_html!(source, options \\ []), do: source |> to_html(options) |> unwrap!()
 
   @doc ~S"""
-  Converts Markdown or a document, such as one `parse_document/2` returns, to CommonMark XML.
+  Converts Markdown, a document, such as one `parse_document/2` returns, a node or a non-empty list of nodes to
+  CommonMark XML. A node or a list of nodes renders as a document that holds them.
   """
   @impl true
-  @spec to_xml(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
+  @spec to_xml(markdown() | MDEx.Parser.document() | MDEx.Parser.fragment(), MDExPure.options()) ::
           {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
   def to_xml(source, options \\ [])
 
@@ -186,23 +192,28 @@ defmodule MDExPure do
          do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options) |> trim_line_ending()}
   end
 
-  def to_xml(root, options) when is_map(root) do
-    document = MDExPure.Document.from_root(root)
+  def to_xml(source, options) do
+    case document_source(source) do
+      {:ok, root} ->
+        document = MDExPure.Document.from_root(root)
 
-    with {:ok, options} <- options(options, [], {:document, root, document}),
-         do: {:ok, document |> Xml.format_document(options) |> trim_line_ending()}
+        with {:ok, options} <- options(options, [], {:document, root, document}),
+             do: {:ok, document |> Xml.format_document(options) |> trim_line_ending()}
+
+      :error ->
+        invalid_type(source, options)
+    end
   end
-
-  def to_xml(source, options), do: invalid_type(source, options)
 
   @doc """
   Same as `to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec to_xml!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: xml()
+  @spec to_xml!(markdown() | MDEx.Parser.document() | MDEx.Parser.fragment(), MDExPure.options()) :: xml()
   def to_xml!(source, options \\ []), do: source |> to_xml(options) |> unwrap!()
 
   @doc ~S"""
-  Converts a document, such as one `parse_document/2` returns, to CommonMark.
+  Converts a document, such as one `parse_document/2` returns, a node or a non-empty list of nodes to CommonMark.
+  A node or a list of nodes renders as a document that holds them.
 
   ## Examples
 
@@ -211,23 +222,27 @@ defmodule MDExPure do
       {:ok, "# Hello"}
   """
   @impl true
-  @spec to_markdown(MDEx.Parser.document(), MDExPure.options()) ::
+  @spec to_markdown(MDEx.Parser.document() | MDEx.Parser.fragment(), MDExPure.options()) ::
           {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
   def to_markdown(root, options \\ [])
 
-  def to_markdown(root, options) when is_map(root) do
-    document = MDExPure.Document.from_root(root)
+  def to_markdown(source, options) do
+    case document_source(source) do
+      {:ok, root} ->
+        document = MDExPure.Document.from_root(root)
 
-    with {:ok, options} <- options(options, [], {:document, root, document}),
-         do: {:ok, document |> MDExPure.CommonMark.format_document(options) |> trim_line_ending()}
+        with {:ok, options} <- options(options, [], {:document, root, document}),
+             do: {:ok, document |> MDExPure.CommonMark.format_document(options) |> trim_line_ending()}
+
+      :error ->
+        invalid_type(source, options)
+    end
   end
-
-  def to_markdown(source, options), do: invalid_type(source, options)
 
   @doc """
   Same as `to_markdown/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
   """
-  @spec to_markdown!(MDEx.Parser.document(), MDExPure.options()) :: markdown()
+  @spec to_markdown!(MDEx.Parser.document() | MDEx.Parser.fragment(), MDExPure.options()) :: markdown()
   def to_markdown!(root, options \\ []), do: root |> to_markdown(options) |> unwrap!()
 
   @doc ~S"""
@@ -297,6 +312,18 @@ defmodule MDExPure do
   @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDExPure.Options.t() | MDEx.Parser.document() | String.t()
   defp unwrap!({:ok, value}), do: value
   defp unwrap!({:error, error}), do: raise(error)
+
+  @spec document_source(MDEx.Parser.document() | MDEx.Parser.fragment() | MDEx.InvalidInputError.input()) ::
+          {:ok, MDEx.Parser.document()} | :error
+  defp document_source(source) do
+    cond do
+      MDEx.Parser.fragment?(source) -> {:ok, %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}}
+      is_struct(source, MDEx.Document) or is_struct(source, MDExPure.Document) -> {:ok, source}
+      is_struct(source) -> :error
+      is_map(source) -> {:ok, source}
+      true -> :error
+    end
+  end
 
   @spec invalid_type(MDEx.InvalidInputError.input(), MDExPure.options()) ::
           {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t()}

@@ -1344,7 +1344,7 @@ defmodule MDExPure.DifferentialTest do
       for braces <- [true, false],
           content <- [true, false],
           do:
-            {[sanitize: nil, escape: [content: content, curly_braces_in_code: braces]],
+            {[sanitize: false, escape: [content: content, curly_braces_in_code: braces]],
              [sanitize: nil, escape_content: content, escape_curly_braces_in_code: braces]}
 
     calls = for html <- htmls, {option, ammonia} <- options, do: {[html, option], [html, ammonia]}
@@ -1355,7 +1355,7 @@ defmodule MDExPure.DifferentialTest do
       assert {html, option, MDExPure.safe_html(html, option)} == {html, option, Reference.safe_html(html, ammonia)}
     end
 
-    for sanitize <- [:clean, :default, [rm_tags: ["a"]], {:custom, %{}}] do
+    for sanitize <- [nil, :clean, :default, [rm_tags: ["a"]], {:custom, %{}}] do
       assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
     end
 
@@ -1371,19 +1371,19 @@ defmodule MDExPure.DifferentialTest do
       assert {error.key, Exception.message(error)} == {key, message}
     end
 
-    assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>, sanitize: nil) end
+    assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>, sanitize: false) end
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>) end
     assert catch_error(Reference.safe_html(<<255>>, sanitize: nil))
     assert catch_error(Reference.safe_html(<<255>>, []))
     assert catch_error(Reference.safe_html("x", bogus: 1))
 
     for {flag, ammonia} <- [content: :escape_content, curly_braces_in_code: :escape_curly_braces_in_code], value <- [nil, 1, "true"] do
-      assert_raise ArgumentError, fn -> MDExPure.safe_html("<code>{a}</code>", sanitize: nil, escape: [{flag, value}]) end
+      assert_raise ArgumentError, fn -> MDExPure.safe_html("<code>{a}</code>", sanitize: false, escape: [{flag, value}]) end
       assert catch_error(Reference.safe_html("<code>{a}</code>", [{:sanitize, nil}, {ammonia, value}]))
     end
 
     for options <- [[escape_content: false], [escape: [bogus: true]], [escape: [:curly_braces_in_code]]] do
-      assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", [{:sanitize, nil} | options]) end
+      assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", [{:sanitize, false} | options]) end
     end
 
     assert MDExPure.safe_html("<code>{a}</code>/'", sanitize: false) ==

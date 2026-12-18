@@ -19,7 +19,7 @@ defmodule MDExPure do
   `anchorize/1` and `dangerous_url?/1` work. `to_html/2`
   returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
   `syntax_highlight:` is set, because neither is ported yet. `safe_html/2` escapes without a sanitizer
-  and raises it for any `sanitize:` but `nil` or `false`.
+  and raises it for any `sanitize:` but `false`.
   """
 
   @behaviour MDEx.Parser
@@ -281,9 +281,9 @@ defmodule MDExPure do
   @doc """
   Escapes HTML with the options and defaults of `MDEx.safe_html/2`, as `MDExNative.safe_html/2` does without a sanitizer.
 
-  With `sanitize: nil` or `sanitize: false`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
+  With `sanitize: false`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
   unless `escape: [curly_braces_in_code: false]`, and unless `escape: [content: false]` the whole string is then
-  escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default, raises
+  escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default or with `nil`, raises
   `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option, at the top level or
   inside `:escape`, and options that are not a keyword list raise `NimbleOptions.ValidationError`, as in
   `MDEx.safe_html/2`. HTML that is not valid UTF-8 and an `escape:` value that is not a boolean raise
@@ -310,7 +310,7 @@ defmodule MDExPure do
       not String.valid?(html) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :content)) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :curly_braces_in_code)) -> raise ArgumentError, "argument error"
-      Keyword.fetch!(options, :sanitize) not in [nil, false] -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
+      Keyword.fetch!(options, :sanitize) != false -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
       true -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
     end
   end

@@ -103,6 +103,7 @@ defmodule MDExPure do
   @spec validate_options(MDEx.Parser.options_input()) :: {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t()}
   defdelegate validate_options(options), to: MDExPure.Options, as: :validate
 
+  @impl true
   @doc """
   Same as `validate_options/1` but returns the `%MDExPure.Options{}` struct or raises the
   `NimbleOptions.ValidationError`.
@@ -130,6 +131,7 @@ defmodule MDExPure do
 
   def parse_document(source, options), do: invalid_type(source, options)
 
+  @impl true
   @doc """
   Same as `parse_document/2` but returns the document or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError` or `MDEx.UnsupportedOptionError`.
   """
@@ -172,6 +174,7 @@ defmodule MDExPure do
     end
   end
 
+  @impl true
   @doc """
   Same as `to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
@@ -205,6 +208,7 @@ defmodule MDExPure do
     end
   end
 
+  @impl true
   @doc """
   Same as `to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
@@ -239,6 +243,7 @@ defmodule MDExPure do
     end
   end
 
+  @impl true
   @doc """
   Same as `to_markdown/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
   """

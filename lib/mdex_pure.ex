@@ -28,8 +28,6 @@ defmodule MDExPure do
   alias MDExPure.Parser.Blocks
   alias MDExPure.Xml
 
-  @comrak_version "1.4.0"
-
   @type markdown :: String.t()
   @type html :: String.t()
   @type xml :: String.t()
@@ -96,12 +94,6 @@ defmodule MDExPure do
           | MDEx.BlockDirective.t()
           | MDEx.HeexBlock.t()
           | MDEx.HeexInline.t()
-
-  @doc """
-  The comrak release this version of mdex_pure matches.
-  """
-  @spec comrak_version() :: String.t()
-  def comrak_version, do: @comrak_version
 
   @doc """
   Validates the options and returns the `%MDExPure.Options{}` struct, or a `NimbleOptions.ValidationError`

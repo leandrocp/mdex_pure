@@ -8,10 +8,6 @@ defmodule MDExPure.ReferenceTest do
 
   @no_known_failures %{html: %{}}
 
-  test "the fixtures come from the comrak release mdex_pure matches" do
-    assert Fixtures.comrak_version() == MDExPure.comrak_version()
-  end
-
   test "comrak runs 2,281 examples" do
     examples = Fixtures.examples()
 

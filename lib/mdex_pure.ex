@@ -286,7 +286,8 @@ defmodule MDExPure do
   escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default or with `nil`, raises
   `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option, at the top level or
   inside `:escape`, and options that are not a keyword list raise `NimbleOptions.ValidationError`, as in
-  `MDEx.safe_html/2`. HTML that is not valid UTF-8 and an `escape:` value that is not a boolean raise
+  `MDEx.safe_html/2`. As there, `escape: nil` gives the defaults and an `escape:` value of `nil` means `true`.
+  HTML that is not valid UTF-8 and any other `escape:` value that is not a boolean raise
   `ArgumentError`, as in mdex_native.
 
   ## Examples
@@ -304,7 +305,11 @@ defmodule MDExPure do
           html()
   def safe_html(html, options \\ []) when is_binary(html) do
     options = validate_safe_html_keys!(options, sanitize: :clean, escape: [])
-    escape = validate_safe_html_keys!(Keyword.fetch!(options, :escape), content: true, curly_braces_in_code: true)
+
+    escape =
+      (options[:escape] || [])
+      |> validate_safe_html_keys!(content: true, curly_braces_in_code: true)
+      |> Enum.map(fn {key, value} -> {key, if(value == nil, do: true, else: value)} end)
 
     cond do
       not String.valid?(html) -> raise ArgumentError, "argument error"

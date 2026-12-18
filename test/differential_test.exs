@@ -1377,7 +1377,7 @@ defmodule MDExPure.DifferentialTest do
     assert catch_error(Reference.safe_html(<<255>>, []))
     assert catch_error(Reference.safe_html("x", bogus: 1))
 
-    for {flag, ammonia} <- [content: :escape_content, curly_braces_in_code: :escape_curly_braces_in_code], value <- [nil, 1, "true"] do
+    for {flag, ammonia} <- [content: :escape_content, curly_braces_in_code: :escape_curly_braces_in_code], value <- [1, "true"] do
       assert_raise ArgumentError, fn -> MDExPure.safe_html("<code>{a}</code>", sanitize: false, escape: [{flag, value}]) end
       assert catch_error(Reference.safe_html("<code>{a}</code>", [{:sanitize, nil}, {ammonia, value}]))
     end
@@ -1388,6 +1388,16 @@ defmodule MDExPure.DifferentialTest do
 
     assert MDExPure.safe_html("<code>{a}</code>/'", sanitize: false) ==
              Reference.safe_html("<code>{a}</code>/'", sanitize: nil, escape_content: true)
+
+    for {escape, same_as} <- [
+          {nil, []},
+          {[content: nil], [content: true]},
+          {[curly_braces_in_code: nil], [curly_braces_in_code: true]},
+          {[content: false, curly_braces_in_code: nil], [content: false]}
+        ] do
+      assert {escape, MDExPure.safe_html("<code>{a}</code>/'", sanitize: false, escape: escape)} ==
+               {escape, MDExPure.safe_html("<code>{a}</code>/'", sanitize: false, escape: same_as)}
+    end
   end
 
   test "a nested MDEx.Document renders in place of it, and a nested bare map returns DecodeError" do

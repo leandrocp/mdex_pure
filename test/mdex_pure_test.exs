@@ -14,6 +14,26 @@ defmodule MDExPureTest do
     assert MDExPure.to_html!("| a |\n|---|\n| b |", options) =~ "<table>"
   end
 
+  test "render functions drop only the trailing line endings" do
+    greentext = [extension: [greentext: true]]
+    assert MDExPure.to_markdown!(MDExPure.parse_document!("> \n", greentext), greentext) == "> "
+
+    assert MDExPure.to_html!("") == ""
+    assert MDExPure.to_markdown!(MDExPure.parse_document!("")) == ""
+
+    document = MDExPure.parse_document!("a\r\n\r\n")
+
+    for result <- [
+          MDExPure.to_html!("a\r\n\r\n"),
+          MDExPure.to_xml!("a\r\n\r\n"),
+          MDExPure.to_html!(document),
+          MDExPure.to_xml!(document),
+          MDExPure.to_markdown!(document)
+        ] do
+      refute String.ends_with?(result, ["\r", "\n"])
+    end
+  end
+
   test "each bang function returns the value of its non-bang function" do
     assert %MDExPure.Options{extension: %{tasklist: true}} = MDExPure.validate_options!(@options)
     assert MDExPure.validate_options!(@options) == elem(MDExPure.validate_options(@options), 1)

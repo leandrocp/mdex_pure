@@ -1365,6 +1365,8 @@ defmodule MDExPure.DifferentialTest do
           {[bogus: 1], :bogus, "unknown option :bogus"},
           {[sanitize: false, escape: [nope: 1]], :nope, "unknown option :nope"},
           {[escape: [:content]], nil, "expected options to be a keyword list, got: [:content]"},
+          {[sanitize: false, escape: false], nil, "expected options to be a keyword list, got: false"},
+          {[sanitize: false, escape: true], nil, "expected options to be a keyword list, got: true"},
           {:x, nil, "expected options to be a keyword list, got: :x"}
         ] do
       error = assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", options) end

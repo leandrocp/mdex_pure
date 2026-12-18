@@ -31,11 +31,11 @@ defmodule MDExPure.OptionsTest do
       struct = Options.validate!(options)
       {:ok, document} = MDExPure.parse_document(markdown, options)
 
-      for fun <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
+      for fun <- [:parse_document, :to_html, :to_xml] do
         assert {fun, options, apply(MDExPure, fun, [markdown, struct])} == {fun, options, apply(MDExPure, fun, [markdown, options])}
       end
 
-      for fun <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+      for fun <- [:to_html, :to_xml, :to_markdown] do
         assert {fun, options, apply(MDExPure, fun, [document, struct])} == {fun, options, apply(MDExPure, fun, [document, options])}
       end
     end
@@ -54,7 +54,7 @@ defmodule MDExPure.OptionsTest do
     try do
       for given <- [[], %{}, options, every_option, struct] do
         assert {:ok, _validated} = Options.validate(given)
-        assert {:ok, _html} = MDExPure.markdown_to_html("*a*", given)
+        assert {:ok, _html} = MDExPure.to_html("*a*", given)
       end
 
       assert calls(tracer) == []

@@ -245,7 +245,7 @@ defmodule MDExPure.ScalingTest do
   @heex_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "heex_"))
   @delimiter_inputs Enum.filter(@inputs, &String.starts_with?(Atom.to_string(&1), "delimiter_"))
 
-  for input <- @inputs, render <- [:markdown_to_html, :markdown_to_xml, :document_to_commonmark] do
+  for input <- @inputs, render <- [:to_html, :to_xml, :to_markdown] do
     test "#{input} takes linear work in #{render}" do
       work = work(input(unquote(input), @size), options(unquote(input)), unquote(render))
       doubled = work(input(unquote(input), 2 * @size), options(unquote(input)), unquote(render))
@@ -255,7 +255,7 @@ defmodule MDExPure.ScalingTest do
   end
 
   defp work(markdown, options, render) do
-    input = if render == :document_to_commonmark, do: elem(MDExPure.parse_document(markdown, options), 1), else: markdown
+    input = if render == :to_markdown, do: elem(MDExPure.parse_document(markdown, options), 1), else: markdown
 
     task =
       Task.async(fn ->

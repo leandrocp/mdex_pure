@@ -797,11 +797,11 @@ defmodule MDExPure.DifferentialTest do
       {:ok, reference_document} = Reference.parse_document(markdown, options)
 
       assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, reference_document}}
-      assert {markdown, MDExPure.markdown_to_html(markdown, options)} == {markdown, Reference.markdown_to_html(markdown, options)}
-      assert {markdown, MDExPure.markdown_to_xml(markdown, options)} == {markdown, Reference.markdown_to_xml(markdown, options)}
+      assert {markdown, MDExPure.to_html(markdown, options)} == {markdown, Reference.to_html(markdown, options)}
+      assert {markdown, MDExPure.to_xml(markdown, options)} == {markdown, Reference.to_xml(markdown, options)}
 
-      assert {markdown, MDExPure.document_to_commonmark(reference_document, options)} ==
-               {markdown, Reference.document_to_commonmark(reference_document, options)}
+      assert {markdown, MDExPure.to_markdown(reference_document, options)} ==
+               {markdown, Reference.to_markdown(reference_document, options)}
     end
   end
 
@@ -832,7 +832,7 @@ defmodule MDExPure.DifferentialTest do
 
     for markdown <- documents do
       options = [extension: [table: true, grid_table: true, front_matter_delimiter: "---"], render: [sourcepos: true]]
-      assert Reference.same?(:markdown_to_html, [[markdown, options]], [MDExPure.markdown_to_html(markdown, options)])
+      assert Reference.same?(:markdown_to_html, [[markdown, options]], [MDExPure.to_html(markdown, options)])
     end
   end
 
@@ -848,7 +848,7 @@ defmodule MDExPure.DifferentialTest do
     for chunk <- Enum.chunk_every(chars, 64) do
       rows = for char <- chunk, do: ["|", <<char::utf8>>, String.duplicate(" ", 4 - MDExPure.Unicode.width(char)), "|\n"]
       markdown = IO.iodata_to_binary(["+----+\n", rows, "+----+\n"])
-      {:ok, html} = MDExPure.markdown_to_html(markdown, options)
+      {:ok, html} = MDExPure.to_html(markdown, options)
 
       assert String.starts_with?(html, "<table")
 
@@ -863,7 +863,7 @@ defmodule MDExPure.DifferentialTest do
     markdown = separator <> String.duplicate("|" <> String.duplicate("a|", 200) <> "\n" <> separator, 200)
     options = [extension: [grid_table: true]]
 
-    assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, options)
+    assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, options)
   end
 
   test "reference expansion limit counts the bytes after the front matter" do
@@ -871,14 +871,14 @@ defmodule MDExPure.DifferentialTest do
       "---\n" <> String.duplicate("a", 200_000) <> "\n---\n[a]: /" <> String.duplicate("u", 1_000) <> "\n\n" <> String.duplicate("[a] ", 150) <> "\n"
 
     options = [extension: [front_matter_delimiter: "---"]]
-    {:ok, reference_html} = Reference.markdown_to_html(markdown, options)
-    {:ok, html} = MDExPure.markdown_to_html(markdown, options)
+    {:ok, reference_html} = Reference.to_html(markdown, options)
+    {:ok, html} = MDExPure.to_html(markdown, options)
 
     assert html == reference_html
     assert length(String.split(html, "<a ")) == 100
   end
 
-  test "document_to_html/2 drops the attributes that are not attribute names" do
+  test "to_html/2 drops the attributes that are not attribute names" do
     attrs = %{
       id: "a\"b",
       classes: ["c", "d\"e"],
@@ -905,9 +905,9 @@ defmodule MDExPure.DifferentialTest do
     for render <- [[attributes: true, unsafe: true], [unsafe: true], [attributes: true], [attributes: true, unsafe: true, sourcepos: true]],
         extension <- [[], [header_id_prefix: "p-"]] do
       options = [render: render, extension: extension]
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
@@ -1149,12 +1149,12 @@ defmodule MDExPure.DifferentialTest do
     "<code>{a}&amp;lbrace;&amp;rbrace;&lbrace;</code>{b}&amp;lbrace;"
   ]
 
-  test "document_to_html/2 escapes the braces lol_html reads as text of a code element" do
+  test "to_html/2 escapes the braces lol_html reads as text of a code element" do
     for html <- @raw_html, extension <- [[phoenix_heex: true], []] do
       reference =
-        Reference.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, extension: extension)
+        Reference.to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, extension: extension)
 
-      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, extension: extension)} == {html, reference}
+      assert {html, MDExPure.to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, extension: extension)} == {html, reference}
     end
   end
 
@@ -1165,7 +1165,7 @@ defmodule MDExPure.DifferentialTest do
     {:ok, reference_document} = Reference.parse_document(markdown, options)
 
     assert length(shortcodes) > 1_900
-    assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, options)
+    assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, options)
     assert MDExPure.parse_document(markdown, options) == {:ok, reference_document}
   end
 
@@ -1186,32 +1186,32 @@ defmodule MDExPure.DifferentialTest do
     {:ok, document} = MDExPure.parse_document(markdown)
 
     for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
-      assert MDExPure.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
-      assert MDExPure.document_to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
-      assert Reference.markdown_to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
-      assert Reference.document_to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
+      assert MDExPure.to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
+      assert MDExPure.to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
+      assert Reference.to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
+      assert Reference.to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>\n"}
 
-      for function <- [:parse_document, :markdown_to_xml] do
+      for function <- [:parse_document, :to_xml] do
         options = [render: [unsafe: true], sanitize: sanitize]
         assert {function, apply(MDExPure, function, [markdown, options])} == {function, apply(Reference, function, [markdown, options])}
       end
 
-      for function <- [:document_to_xml, :document_to_commonmark] do
+      for function <- [:to_xml, :to_markdown] do
         options = [render: [unsafe: true], sanitize: sanitize]
         assert {function, apply(MDExPure, function, [document, options])} == {function, apply(Reference, function, [document, options])}
       end
     end
 
-    assert MDExPure.markdown_to_html(<<255>>, sanitize: :clean) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
-    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.markdown_to_html(<<255>>, sanitize: :clean, extension: [table: 1])
+    assert MDExPure.to_html(<<255>>, sanitize: :clean) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
+    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.to_html(<<255>>, sanitize: :clean, extension: [table: 1])
 
     options = [render: [unsafe: true], sanitize: nil]
-    assert Reference.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
+    assert Reference.to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
 
     for sanitize <- [nil, false] do
       options = [render: [unsafe: true], sanitize: sanitize]
-      assert MDExPure.markdown_to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
-      assert MDExPure.document_to_html(document, options) == {:ok, "<script>attack()</script>\n"}
+      assert MDExPure.to_html(markdown, options) == {:ok, "<script>attack()</script>\n"}
+      assert MDExPure.to_html(document, options) == {:ok, "<script>attack()</script>\n"}
     end
   end
 
@@ -1237,15 +1237,15 @@ defmodule MDExPure.DifferentialTest do
           [render: [ol_width: -1]],
           %{extension: %{tagfilter: "yes"}, render: %{unsafe: true}}
         ] do
-      assert catch_error(Reference.markdown_to_html("no link here", options))
+      assert catch_error(Reference.to_html("no link here", options))
 
       for result <- [
             MDExPure.parse_document("no link here", options),
-            MDExPure.markdown_to_html("no link here", options),
-            MDExPure.markdown_to_xml("no link here", options),
-            MDExPure.document_to_html(document, options),
-            MDExPure.document_to_xml(document, options),
-            MDExPure.document_to_commonmark(document, options)
+            MDExPure.to_html("no link here", options),
+            MDExPure.to_xml("no link here", options),
+            MDExPure.to_html(document, options),
+            MDExPure.to_xml(document, options),
+            MDExPure.to_markdown(document, options)
           ] do
         assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, result}
       end
@@ -1257,8 +1257,8 @@ defmodule MDExPure.DifferentialTest do
           [budget: [parse_time: 2 ** 64]],
           [syntax_highlight: [engine: :bogus]]
         ] do
-      assert catch_error(Reference.markdown_to_html("x", options))
-      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.markdown_to_html("x", options)}
+      assert catch_error(Reference.to_html("x", options))
+      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.to_html("x", options)}
     end
 
     for options <- [
@@ -1272,12 +1272,12 @@ defmodule MDExPure.DifferentialTest do
           %{"extension" => %{}},
           [budget: [parse_time: -1]]
         ] do
-      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.markdown_to_html("x", options)}
+      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.to_html("x", options)}
     end
   end
 
   test "Markdown that is not valid UTF-8 returns InvalidInputError, as in mdex_native" do
-    functions = [:parse_document, :markdown_to_html, :markdown_to_xml]
+    functions = [:parse_document, :to_html, :to_xml]
 
     inputs = [
       <<97, 255, 98>>,
@@ -1302,8 +1302,8 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for markdown <- ["\uFFFF", "\u{10FFFF}", "\uFEFF", <<0>>] do
-      assert {:ok, _html} = Reference.markdown_to_html(markdown, [])
-      assert {:ok, _html} = MDExPure.markdown_to_html(markdown, [])
+      assert {:ok, _html} = Reference.to_html(markdown, [])
+      assert {:ok, _html} = MDExPure.to_html(markdown, [])
     end
   end
 
@@ -1318,7 +1318,7 @@ defmodule MDExPure.DifferentialTest do
           [extension: nil, parse: nil, render: nil],
           %{extension: nil, parse: %{smart: true}, render: nil}
         ] do
-      assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, Reference.markdown_to_html(markdown, options)}
+      assert {options, MDExPure.to_html(markdown, options)} == {options, Reference.to_html(markdown, options)}
     end
   end
 
@@ -1376,14 +1376,14 @@ defmodule MDExPure.DifferentialTest do
     document = %{nodes: [heading, nested], sourcepos: %MDEx.Sourcepos{}}
     bare = %{document | nodes: [heading, %{nodes: [paragraph], sourcepos: %MDEx.Sourcepos{}}]}
 
-    assert MDExPure.document_to_html(document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>\n"}
-    assert MDExPure.document_to_commonmark(document, []) == {:ok, "# t\n\ninner\n"}
+    assert MDExPure.to_html(document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>\n"}
+    assert MDExPure.to_markdown(document, []) == {:ok, "# t\n\ninner\n"}
 
-    assert MDExPure.document_to_xml(document, []) ==
+    assert MDExPure.to_xml(document, []) ==
              {:ok,
               "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <heading level=\"1\">\n    <text xml:space=\"preserve\">t</text>\n  </heading>\n  <document xmlns=\"http://commonmark.org/xml/1.0\">\n    <paragraph>\n      <text xml:space=\"preserve\">inner</text>\n    </paragraph>\n  </document>\n</document>\n"}
 
-    for function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+    for function <- [:to_html, :to_xml, :to_markdown] do
       assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, function, [bare, []])
     end
   end
@@ -1483,7 +1483,7 @@ defmodule MDExPure.DifferentialTest do
           Map.delete(%MDExPure.Document{}, :nodes)
         ]
 
-    for function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+    for function <- [:to_html, :to_xml, :to_markdown] do
       args = for document <- documents, do: [document, []]
       expected = Reference.invalid_documents(function, args)
 
@@ -1654,7 +1654,7 @@ defmodule MDExPure.DifferentialTest do
 
     differ =
       for document <- documents,
-          function <- [:document_to_html, :document_to_xml, :document_to_commonmark],
+          function <- [:to_html, :to_xml, :to_markdown],
           options <- [[], [render: [unsafe: true]], [extension: [ofm_block_ids: true]]],
           expected = apply(Reference, function, [document, options]),
           actual = apply(MDExPure, function, [document, options]),
@@ -1669,7 +1669,7 @@ defmodule MDExPure.DifferentialTest do
     text = %MDEx.Text{literal: "a", sourcepos: sourcepos}
 
     for nodes <- [[text | :x], [%MDEx.Paragraph{nodes: [text | text], sourcepos: sourcepos}]],
-        function <- [:document_to_html, :document_to_xml, :document_to_commonmark] do
+        function <- [:to_html, :to_xml, :to_markdown] do
       document = %MDExPure.Document{nodes: nodes, sourcepos: sourcepos}
       assert Reference.invalid_documents(function, [[document, []]]) == [:raised]
       assert apply(MDExPure, function, [document, []]) == {:error, %MDEx.DecodeError{document: document}}
@@ -1680,35 +1680,35 @@ defmodule MDExPure.DifferentialTest do
     markdown = "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
     refused = {:error, %MDEx.UnsupportedOptionError{option: :syntax_highlight, parser: MDExPure}}
     {:ok, document} = MDExPure.parse_document(markdown)
-    {:ok, plain} = Reference.markdown_to_html(markdown, [])
+    {:ok, plain} = Reference.to_html(markdown, [])
 
     for syntax_highlight <- [[], [engine: :lumis], %{engine: :lumis}, [formatter: {:html_inline, theme: "github_light"}]] do
       options = [syntax_highlight: syntax_highlight]
-      assert {options, MDExPure.markdown_to_html(markdown, options)} == {options, refused}
-      assert {options, MDExPure.document_to_html(document, options)} == {options, refused}
-      assert {:error, %{__struct__: MDExNative.SyntaxHighlightError}} = Reference.markdown_to_html(markdown, options)
+      assert {options, MDExPure.to_html(markdown, options)} == {options, refused}
+      assert {options, MDExPure.to_html(document, options)} == {options, refused}
+      assert {:error, %{__struct__: MDExNative.SyntaxHighlightError}} = Reference.to_html(markdown, options)
       assert {options, MDExPure.parse_document(markdown, options)} == {options, Reference.parse_document(markdown, options)}
 
-      for function <- [:markdown_to_xml] do
+      for function <- [:to_xml] do
         assert {function, options, apply(MDExPure, function, [markdown, options])} == {function, options, apply(Reference, function, [markdown, []])}
       end
 
-      for function <- [:document_to_xml, :document_to_commonmark] do
+      for function <- [:to_xml, :to_markdown] do
         assert {function, options, apply(MDExPure, function, [document, options])} == {function, options, apply(Reference, function, [document, []])}
       end
     end
 
     for syntax_highlight <- [nil, false] do
-      assert MDExPure.markdown_to_html(markdown, syntax_highlight: syntax_highlight) == {:ok, plain}
-      assert MDExPure.document_to_html(document, syntax_highlight: syntax_highlight) == {:ok, plain}
+      assert MDExPure.to_html(markdown, syntax_highlight: syntax_highlight) == {:ok, plain}
+      assert MDExPure.to_html(document, syntax_highlight: syntax_highlight) == {:ok, plain}
     end
 
-    assert MDExPure.markdown_to_html(markdown, sanitize: :clean, syntax_highlight: []) ==
+    assert MDExPure.to_html(markdown, sanitize: :clean, syntax_highlight: []) ==
              {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
 
-    assert MDExPure.markdown_to_html(markdown, syntax_highlight: [], budget: [parse_time: 5]) == refused
+    assert MDExPure.to_html(markdown, syntax_highlight: [], budget: [parse_time: 5]) == refused
 
-    assert MDExPure.markdown_to_html(<<255>>, syntax_highlight: []) ==
+    assert MDExPure.to_html(<<255>>, syntax_highlight: []) ==
              {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
   end
 
@@ -1717,12 +1717,12 @@ defmodule MDExPure.DifferentialTest do
 
     for budget <- [[parse_time: 100], [parse_memory: 1], %{parse_time: 5}] do
       assert MDExPure.parse_document("x", budget: budget) == refused
-      assert MDExPure.markdown_to_html("x", budget: budget) == refused
-      assert MDExPure.markdown_to_xml("x", budget: budget) == refused
+      assert MDExPure.to_html("x", budget: budget) == refused
+      assert MDExPure.to_xml("x", budget: budget) == refused
     end
 
     for budget <- [nil, [], [parse_time: 0, parse_memory: nil], %{parse_time: 0}] do
-      assert {:ok, _html} = MDExPure.markdown_to_html("x", budget: budget)
+      assert {:ok, _html} = MDExPure.to_html("x", budget: budget)
     end
   end
 
@@ -1730,14 +1730,14 @@ defmodule MDExPure.DifferentialTest do
     markdown = "a www.b.c `d`{.e}\n\n1. f\n"
 
     for options <- [[], %{}, [extension: [], parse: [], render: []], %{extension: %{}, parse: %{}, render: %{}}] do
-      assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, [])
+      assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, [])
     end
 
     options = %{extension: %{table: true, autolink: true}, render: %{sourcepos: true}}
-    assert MDExPure.markdown_to_html(markdown, options) == Reference.markdown_to_html(markdown, options)
+    assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, options)
   end
 
-  test "document_to_html/2 writes a Raw node as it is" do
+  test "to_html/2 writes a Raw node as it is" do
     nodes = fn namespace ->
       raw = &struct!(Module.concat(namespace, Raw), literal: &1)
       text = struct!(Module.concat(namespace, Text), literal: "t")
@@ -1752,13 +1752,13 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escape: true]], [extension: [tagfilter: true, phoenix_heex: true], render: [unsafe: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_html/2 writes a Callout with any children" do
+  test "to_html/2 writes a Callout with any children" do
     nodes = fn namespace ->
       text = &struct!(Module.concat(namespace, Text), literal: &1)
       paragraph = &struct!(Module.concat(namespace, Paragraph), nodes: &1)
@@ -1780,13 +1780,13 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true]], [render: [compact_html: true, escape: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_html/2 writes no comment and looks past a block comment for a paragraph without tags" do
+  test "to_html/2 writes no comment and looks past a block comment for a paragraph without tags" do
     nodes = fn namespace ->
       text = &struct!(Module.concat(namespace, Text), literal: &1)
       paragraph = &struct!(Module.concat(namespace, Paragraph), nodes: [text.(&1)])
@@ -1824,13 +1824,13 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true, unsafe: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_html/2 writes the reference and the definition of an inline footnote" do
+  test "to_html/2 writes the reference and the definition of an inline footnote" do
     nodes = fn namespace ->
       text = &struct!(Module.concat(namespace, Text), literal: &1)
       reference = &struct!(Module.concat(namespace, FootnoteReference), name: &1, ref_num: &2, ix: &3)
@@ -1848,13 +1848,13 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, unsafe: true]], [extension: [header_id_prefix: "h-"], render: [compact_html: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_html/2 labels a block by the BlockId that ends it, wherever the node is" do
+  test "to_html/2 labels a block by the BlockId that ends it, wherever the node is" do
     nodes = fn namespace ->
       node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
       text = &node.(:Text, literal: &1)
@@ -1935,13 +1935,13 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- option_sets do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_xml/2 and document_to_commonmark/2 write every node, also in trees the parser does not build" do
+  test "to_xml/2 and to_markdown/2 write every node, also in trees the parser does not build" do
     nodes = fn namespace ->
       node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
       text = &node.(:Text, literal: &1)
@@ -2011,21 +2011,21 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, escaped_char_spans: true]], [extension: [math_code: true]]] do
-      reference = Reference.document_to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
 
     for options <- [[], [extension: [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]]],
         %module{} = node <- nodes.(MDEx),
         module not in [MDEx.TableRow, MDEx.GridTable] do
-      reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: [node]}, options)
+      reference = Reference.to_markdown(%MDExPure.Document{nodes: [node]}, options)
 
-      assert {options, node, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: [node]}, options)} == {options, node, reference}
+      assert {options, node, MDExPure.to_markdown(%MDExPure.Document{nodes: [node]}, options)} == {options, node, reference}
     end
   end
 
-  test "document_to_commonmark/2 writes trees the parser does not build" do
+  test "to_markdown/2 writes trees the parser does not build" do
     nodes = fn namespace ->
       node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
       text = &node.(:Text, literal: &1)
@@ -2078,13 +2078,13 @@ defmodule MDExPure.DifferentialTest do
     ]
 
     for options <- [[], all, Keyword.put(all, :render, width: 8, list_style: :plus, gfm_quirks: true)] do
-      reference = Reference.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_markdown(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_commonmark(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_markdown(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_html/2 writes a BlockDirective as a div of its info" do
+  test "to_html/2 writes a BlockDirective as a div of its info" do
     nodes = fn namespace ->
       node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
       paragraph = &node.(:Paragraph, nodes: [node.(:Text, literal: &1)])
@@ -2100,13 +2100,13 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [render: [sourcepos: true, compact_html: true]], [extension: [ofm_block_ids: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 
-  test "document_to_html/2 writes a WikiLink around and inside any inline" do
+  test "to_html/2 writes a WikiLink around and inside any inline" do
     nodes = fn namespace ->
       text = &struct!(Module.concat(namespace, Text), literal: &1)
       link = &struct!(Module.concat(namespace, Link), url: "/l", title: "", nodes: &1)
@@ -2125,9 +2125,9 @@ defmodule MDExPure.DifferentialTest do
     end
 
     for options <- [[], [parse: [relaxed_autolinks: true]], [parse: [relaxed_autolinks: true], render: [sourcepos: true, ignore_empty_links: true]]] do
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
-      assert {options, MDExPure.document_to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
     end
   end
 

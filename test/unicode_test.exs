@@ -103,12 +103,12 @@ defmodule MDExPure.UnicodeTest do
     |> Enum.flat_map(fn chunk ->
       markdown = Enum.map_join(chunk, "\n", &"> [!#{<<&1::utf8>>}a]\n\n> [!x#{<<&1::utf8>>}]\n")
 
-      if Reference.same?(:markdown_to_html, [[markdown, options]], [MDExPure.markdown_to_html(markdown, options)]) do
+      if Reference.same?(:markdown_to_html, [[markdown, options]], [MDExPure.to_html(markdown, options)]) do
         []
       else
         Enum.filter(chunk, fn codepoint ->
           markdown = "> [!#{<<codepoint::utf8>>}a]\n\n> [!x#{<<codepoint::utf8>>}]\n"
-          MDExPure.markdown_to_html(markdown, options) != Reference.markdown_to_html(markdown, options)
+          MDExPure.to_html(markdown, options) != Reference.to_html(markdown, options)
         end)
       end
     end)
@@ -190,8 +190,8 @@ defmodule MDExPure.UnicodeTest do
   defp differing(items, markdown, options \\ []) do
     document = Enum.map_join(items, markdown)
 
-    if Reference.same?(:markdown_to_html, [[document, options]], [MDExPure.markdown_to_html(document, options)]),
+    if Reference.same?(:markdown_to_html, [[document, options]], [MDExPure.to_html(document, options)]),
       do: [],
-      else: Enum.filter(items, &(MDExPure.markdown_to_html(markdown.(&1), options) != Reference.markdown_to_html(markdown.(&1), options)))
+      else: Enum.filter(items, &(MDExPure.to_html(markdown.(&1), options) != Reference.to_html(markdown.(&1), options)))
   end
 end

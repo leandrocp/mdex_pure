@@ -137,7 +137,7 @@ defmodule MDExPure.Test.Fixtures do
   def expected_html(%{expect: :reference} = example, options), do: html(example, reference_html(example, options))
 
   def reference_html(example, options) do
-    {:ok, html} = MDExPure.Test.Reference.markdown_to_html(example.markdown, options)
+    {:ok, html} = MDExPure.Test.Reference.to_html(example.markdown, options)
     html
   end
 
@@ -208,7 +208,7 @@ defmodule MDExPure.Test.Fixtures do
   mdex_pure's HTML for an example and the HTML it must be, for `check/4`.
   """
   def html_result(example, options) do
-    actual = with {:ok, html} <- MDExPure.markdown_to_html(example.markdown, options), do: html(example, html)
+    actual = with {:ok, html} <- MDExPure.to_html(example.markdown, options), do: html(example, html)
     {actual, expected_html(example, options)}
   end
 

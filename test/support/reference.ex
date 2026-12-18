@@ -52,23 +52,19 @@ defmodule MDExPure.Test.Reference do
     :ok
   end
 
-  @spec markdown_to_html(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
-  def markdown_to_html(markdown, options), do: call({:markdown_to_html, [markdown, options]})
+  @spec to_html(MDExPure.markdown() | MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
+  def to_html(markdown, options) when is_binary(markdown), do: call({:markdown_to_html, [markdown, options]})
+  def to_html(document, options), do: call({:document_to_html, [document, options]})
 
-  @spec markdown_to_xml(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
-  def markdown_to_xml(markdown, options), do: call({:markdown_to_xml, [markdown, options]})
+  @spec to_xml(MDExPure.markdown() | MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
+  def to_xml(markdown, options) when is_binary(markdown), do: call({:markdown_to_xml, [markdown, options]})
+  def to_xml(document, options), do: call({:document_to_xml, [document, options]})
 
   @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDEx.Parser.document()} | {:error, map()}
   def parse_document(markdown, options), do: call({:parse_document, [markdown, options]})
 
-  @spec document_to_html(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
-  def document_to_html(document, options), do: call({:document_to_html, [document, options]})
-
-  @spec document_to_xml(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
-  def document_to_xml(document, options), do: call({:document_to_xml, [document, options]})
-
-  @spec document_to_commonmark(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
-  def document_to_commonmark(document, options), do: call({:document_to_commonmark, [document, options]})
+  @spec to_markdown(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
+  def to_markdown(document, options), do: call({:document_to_commonmark, [document, options]})
 
   @spec anchorize(String.t()) :: String.t()
   def anchorize(text), do: call({:anchorize, [text]})
@@ -84,8 +80,13 @@ defmodule MDExPure.Test.Reference do
   For each of `args_list`, whether `MDExNative.Comrak`'s `function` returns `InvalidInputError` with
   `reason: :invalid_document`, or `:raised` when it raises.
   """
-  @spec invalid_documents(function_name(), [[term()]]) :: [boolean() | :raised]
-  def invalid_documents(function, args_list), do: call({:invalid_documents, [function, args_list]})
+  @spec invalid_documents(:to_html | :to_xml | :to_markdown, [[term()]]) :: [boolean() | :raised]
+  def invalid_documents(function, args_list), do: call({:invalid_documents, [document_function(function), args_list]})
+
+  @spec document_function(:to_html | :to_xml | :to_markdown) :: :document_to_html | :document_to_xml | :document_to_commonmark
+  defp document_function(:to_html), do: :document_to_html
+  defp document_function(:to_xml), do: :document_to_xml
+  defp document_function(:to_markdown), do: :document_to_commonmark
 
   @doc "The default of every `MDExNative.Comrak` struct, as the `MDEx` struct of the same name, or `MDExPure.Document` for the root."
   @spec structs() :: [struct()]

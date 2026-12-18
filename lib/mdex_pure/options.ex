@@ -53,14 +53,14 @@ defmodule MDExPure.Options do
               type: {:or, [nil, {:in, [false, :default, :clean]}, {:tuple, [{:in, [:custom]}, :map]}, :keyword_list]},
               default: nil,
               doc:
-                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `markdown_to_html/2` and `document_to_html/2` return `MDEx.UnsupportedOptionError` for any other value."
+                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `to_html/2` and `to_html/2` return `MDEx.UnsupportedOptionError` for any other value."
             ],
             budget: [
               type: :keyword_list,
               keys: group_schema.(:budget),
               default: [],
               doc:
-                "Limits on the parse, as a keyword list, a map or `nil`. Not ported yet: `parse_document/2`, `markdown_to_html/2` and `markdown_to_xml/2` return `MDEx.UnsupportedOptionError` when a limit is set to anything but `0` or `nil`."
+                "Limits on the parse, as a keyword list, a map or `nil`. Not ported yet: `parse_document/2`, `to_html/2` and `to_xml/2` return `MDEx.UnsupportedOptionError` when a limit is set to anything but `0` or `nil`."
             ]
           )
 
@@ -70,7 +70,7 @@ defmodule MDExPure.Options do
   Validate options once with `validate!/1` and pass the struct to every call:
 
       options = MDExPure.Options.validate!(extension: [table: true])
-      MDExPure.markdown_to_html(markdown, options)
+      MDExPure.to_html(markdown, options)
 
   A keyword list or a map works too, and is validated on each call. An invalid option returns
   `{:error, %NimbleOptions.ValidationError{}}`.

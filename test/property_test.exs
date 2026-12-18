@@ -471,9 +471,9 @@ defmodule MDExPure.PropertyTest do
           ) do
       html = Enum.join(pieces)
       options = [extension: [phoenix_heex: phoenix_heex]]
-      reference = Reference.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, options)
+      reference = Reference.to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, options)
 
-      assert {html, MDExPure.document_to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, options)} == {html, reference}
+      assert {html, MDExPure.to_html(%MDExPure.Document{nodes: [%MDEx.Raw{literal: html}]}, options)} == {html, reference}
     end
   end
 
@@ -1175,7 +1175,7 @@ defmodule MDExPure.PropertyTest do
       if String.valid?(markdown) do
         assert_same_as_reference(markdown, [])
       else
-        for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
+        for function <- [:parse_document, :to_html, :to_xml] do
           assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, []])
 
           assert {markdown, {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)}} ==
@@ -1200,14 +1200,14 @@ defmodule MDExPure.PropertyTest do
   end
 
   defp assert_same_as_reference(markdown, options) do
-    {:ok, reference_html} = Reference.markdown_to_html(markdown, options)
+    {:ok, reference_html} = Reference.to_html(markdown, options)
     {:ok, reference_document} = Reference.parse_document(markdown, options)
 
-    assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
+    assert MDExPure.to_html(markdown, options) == {:ok, reference_html}
     assert {:ok, document} = MDExPure.parse_document(markdown, options)
     assert document == reference_document
-    assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
-    assert MDExPure.document_to_xml(document, options) == Reference.markdown_to_xml(markdown, options)
-    assert MDExPure.document_to_commonmark(document, options) == Reference.document_to_commonmark(reference_document, options)
+    assert MDExPure.to_html(document, options) == {:ok, reference_html}
+    assert MDExPure.to_xml(document, options) == Reference.to_xml(markdown, options)
+    assert MDExPure.to_markdown(document, options) == Reference.to_markdown(reference_document, options)
   end
 end

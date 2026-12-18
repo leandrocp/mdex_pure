@@ -22,8 +22,8 @@ defmodule MDExPure.SpecTest do
           options = example.flags |> Fixtures.options() |> Keyword.update(:extension, [], &Keyword.delete(&1, :disabled)),
           options = Keyword.merge(options, extra, fn _group, ours, theirs -> Keyword.merge(ours, theirs) end),
           {:ok, document} = Reference.parse_document(example.markdown, options) do
-        assert {example.number, MDExPure.document_to_commonmark(document, options)} ==
-                 {example.number, Reference.document_to_commonmark(document, options)}
+        assert {example.number, MDExPure.to_markdown(document, options)} ==
+                 {example.number, Reference.to_markdown(document, options)}
       end
     end
   end

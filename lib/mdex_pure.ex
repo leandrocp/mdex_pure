@@ -11,13 +11,13 @@ defmodule MDExPure do
   the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
   the extensions `alerts`, `shortcodes`, `phoenix_heex`, `subscript`, `superscript`, `highlight`, `insert`, `spoiler`,
   `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table`, `ofm_callouts`, `ofm_comments`, `inline_footnotes`, `ofm_block_ids`, `block_directive`, the two URL rewriters, the three wikilink options and the four math options,
-  and the four attribute options, as `parse_document/2`, `markdown_to_html/2`, `document_to_html/2`, `markdown_to_xml/2`, `document_to_xml/2` and `document_to_commonmark/2`.
+  and the four attribute options, as `parse_document/2`, `to_html/2`, `to_xml/2` and `to_markdown/2`.
   `MDExPure.Options` documents and validates every option; an unknown option or a value of the
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDExPure.Options{}` that `MDExPure.Options.validate/1` returns without checking it again.
   Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
-  `anchorize/1` and `dangerous_url?/1` work. `markdown_to_html/2` and `document_to_html/2`
-  return `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
+  `anchorize/1` and `dangerous_url?/1` work. `to_html/2`
+  returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
   `syntax_highlight:` is set, because neither is ported yet. `safe_html/2` escapes without a sanitizer
   and raises it for any `sanitize:` but `nil` or `false`.
   """
@@ -129,23 +129,16 @@ defmodule MDExPure do
   def parse_document!(markdown, options \\ []) when is_binary(markdown), do: markdown |> parse_document(options) |> unwrap!()
 
   @impl true
-  @spec markdown_to_html(markdown(), MDExPure.options()) ::
-          {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
-  def markdown_to_html(markdown, options \\ []) when is_binary(markdown) do
+  @spec to_html(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
+          {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
+  def to_html(source, options \\ [])
+
+  def to_html(markdown, options) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
          do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options)}
   end
 
-  @doc """
-  Same as `markdown_to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError` or `MDEx.UnsupportedOptionError`.
-  """
-  @spec markdown_to_html!(markdown(), MDExPure.options()) :: html()
-  def markdown_to_html!(markdown, options \\ []) when is_binary(markdown), do: markdown |> markdown_to_html(options) |> unwrap!()
-
-  @impl true
-  @spec document_to_html(MDEx.Parser.document(), MDExPure.options()) ::
-          {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
-  def document_to_html(root, options \\ []) when is_map(root) do
+  def to_html(root, options) when is_map(root) do
     document = MDExPure.Document.from_root(root)
 
     with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document}),
@@ -153,52 +146,45 @@ defmodule MDExPure do
   end
 
   @doc """
-  Same as `document_to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
+  Same as `to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec document_to_html!(MDEx.Parser.document(), MDExPure.options()) :: html()
-  def document_to_html!(root, options \\ []) when is_map(root), do: root |> document_to_html(options) |> unwrap!()
+  @spec to_html!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: html()
+  def to_html!(source, options \\ []) when is_binary(source) or is_map(source), do: source |> to_html(options) |> unwrap!()
 
   @impl true
-  @spec markdown_to_xml(markdown(), MDExPure.options()) ::
-          {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
-  def markdown_to_xml(markdown, options \\ []) when is_binary(markdown) do
+  @spec to_xml(markdown() | MDEx.Parser.document(), MDExPure.options()) ::
+          {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
+  def to_xml(source, options \\ [])
+
+  def to_xml(markdown, options) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
          do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options)}
   end
 
-  @doc """
-  Same as `markdown_to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError` or `MDEx.UnsupportedOptionError`.
-  """
-  @spec markdown_to_xml!(markdown(), MDExPure.options()) :: xml()
-  def markdown_to_xml!(markdown, options \\ []) when is_binary(markdown), do: markdown |> markdown_to_xml(options) |> unwrap!()
-
-  @impl true
-  @spec document_to_xml(MDEx.Parser.document(), MDExPure.options()) ::
-          {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
-  def document_to_xml(root, options \\ []) when is_map(root) do
+  def to_xml(root, options) when is_map(root) do
     document = MDExPure.Document.from_root(root)
     with {:ok, options} <- options(options, [], {:document, root, document}), do: {:ok, Xml.format_document(document, options)}
   end
 
   @doc """
-  Same as `document_to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
+  Same as `to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec document_to_xml!(MDEx.Parser.document(), MDExPure.options()) :: xml()
-  def document_to_xml!(root, options \\ []) when is_map(root), do: root |> document_to_xml(options) |> unwrap!()
+  @spec to_xml!(markdown() | MDEx.Parser.document(), MDExPure.options()) :: xml()
+  def to_xml!(source, options \\ []) when is_binary(source) or is_map(source), do: source |> to_xml(options) |> unwrap!()
 
   @impl true
-  @spec document_to_commonmark(MDEx.Parser.document(), MDExPure.options()) ::
+  @spec to_markdown(MDEx.Parser.document(), MDExPure.options()) ::
           {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
-  def document_to_commonmark(root, options \\ []) when is_map(root) do
+  def to_markdown(root, options \\ []) when is_map(root) do
     document = MDExPure.Document.from_root(root)
     with {:ok, options} <- options(options, [], {:document, root, document}), do: {:ok, MDExPure.CommonMark.format_document(document, options)}
   end
 
   @doc """
-  Same as `document_to_commonmark/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
+  Same as `to_markdown/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
   """
-  @spec document_to_commonmark!(MDEx.Parser.document(), MDExPure.options()) :: markdown()
-  def document_to_commonmark!(root, options \\ []) when is_map(root), do: root |> document_to_commonmark(options) |> unwrap!()
+  @spec to_markdown!(MDEx.Parser.document(), MDExPure.options()) :: markdown()
+  def to_markdown!(root, options \\ []) when is_map(root), do: root |> to_markdown(options) |> unwrap!()
 
   @impl true
   @spec anchorize(String.t()) :: String.t()

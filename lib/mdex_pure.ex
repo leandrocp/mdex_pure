@@ -166,7 +166,7 @@ defmodule MDExPure do
       {:ok, root} ->
         document = MDExPure.Document.from_root(root)
 
-        with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document}),
+        with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document, :html}),
              do: {:ok, document |> Html.format_document(options) |> trim_line_ending()}
 
       :error ->
@@ -200,7 +200,7 @@ defmodule MDExPure do
       {:ok, root} ->
         document = MDExPure.Document.from_root(root)
 
-        with {:ok, options} <- options(options, [], {:document, root, document}),
+        with {:ok, options} <- options(options, [], {:document, root, document, :xml}),
              do: {:ok, document |> Xml.format_document(options) |> trim_line_ending()}
 
       :error ->
@@ -235,7 +235,7 @@ defmodule MDExPure do
       {:ok, root} ->
         document = MDExPure.Document.from_root(root)
 
-        with {:ok, options} <- options(options, [], {:document, root, document}),
+        with {:ok, options} <- options(options, [], {:document, root, document, :commonmark}),
              do: {:ok, document |> MDExPure.CommonMark.format_document(options) |> trim_line_ending()}
 
       :error ->
@@ -378,13 +378,13 @@ defmodule MDExPure do
   @spec options(
           MDExPure.options(),
           [:sanitize | :syntax_highlight | :budget],
-          {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t()}
+          {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
         ) ::
           {:ok, MDExPure.Options.t()}
           | {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t() | MDEx.DecodeError.t() | MDEx.UnsupportedOptionError.t()}
   defp options(options, unported, input) do
     with {:ok, validated} <- MDExPure.Options.validate(options),
-         :ok <- check_input(input),
+         :ok <- check_input(input, validated),
          nil <- Enum.find(unported, &set?(&1, validated)) do
       {:ok, validated}
     else
@@ -393,13 +393,21 @@ defmodule MDExPure do
     end
   end
 
-  @spec check_input({:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t()}) ::
+  @spec check_input(
+          {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()},
+          MDExPure.Options.t()
+        ) ::
           :ok | {:error, MDEx.InvalidInputError.t() | MDEx.DecodeError.t()}
-  defp check_input({:markdown, markdown}),
+  defp check_input({:markdown, markdown}, _options),
     do: if(String.valid?(markdown), do: :ok, else: {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)})
 
-  defp check_input({:document, root, document}) do
-    with :invalid <- MDExPure.DocumentCheck.check(document), do: {:error, %MDEx.DecodeError{document: root}}
+  defp check_input({:document, root, document, format}, options) do
+    with :ok <- MDExPure.DocumentCheck.check(document),
+         :ok <- MDExPure.ShapeCheck.check(document, format, options) do
+      :ok
+    else
+      :invalid -> {:error, %MDEx.DecodeError{document: root}}
+    end
   end
 
   @spec set?(:sanitize | :syntax_highlight | :budget, MDExPure.Options.t()) :: boolean()

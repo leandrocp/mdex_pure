@@ -53,7 +53,7 @@ defmodule MDExPure.Options do
               type: {:or, [nil, {:in, [false, :default, :clean]}, {:tuple, [{:in, [:custom]}, :map]}, :keyword_list]},
               default: nil,
               doc:
-                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `to_html/2` and `to_html/2` return `MDEx.UnsupportedOptionError` for any other value."
+                "Sanitizes the HTML: `:default` or `:clean` with the default allowlists, a keyword list of allowlist changes, or `{:custom, map}` as MDEx builds it. `nil` and `false` turn it off. Not ported yet: `to_html/2` returns `MDEx.UnsupportedOptionError` for any other value."
             ],
             budget: [
               type: :keyword_list,

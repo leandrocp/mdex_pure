@@ -94,7 +94,7 @@ defmodule MDExPure.Parser.Blocks do
            max_autocompleted_cells: pos_integer(),
            table_row: Table.row() | nil,
            crlf_lines: crlf_lines(),
-           options: MDExPure.Options.t()
+           options: MDEx.Options.t()
          }
 
   @typep matched :: {parser(), all_matched :: boolean()} | {:done, parser()}
@@ -730,7 +730,7 @@ defmodule MDExPure.Parser.Blocks do
   @doc """
   Parses Markdown into an `MDExPure.Document`.
   """
-  @spec parse(MDExPure.markdown(), MDExPure.Options.t()) :: MDExPure.Document.t()
+  @spec parse(MDExPure.markdown(), MDEx.Options.t()) :: MDExPure.Document.t()
   def parse(md, options) do
     {front_matter, start} = split_off_front_matter(md, options.extension[:front_matter_delimiter]) || {nil, 0}
     size = byte_size(md) - start
@@ -743,7 +743,7 @@ defmodule MDExPure.Parser.Blocks do
     if option(parser, :parse, :sourcepos_chars), do: convert_sourcepos_columns_to_chars(document, md), else: document
   end
 
-  @spec new_parser(MDExPure.Options.t(), root_block(), Inlines.refmap(), pos_integer()) :: parser()
+  @spec new_parser(MDEx.Options.t(), root_block(), Inlines.refmap(), pos_integer()) :: parser()
   defp new_parser(options, root, refmap, max_autocompleted_cells) do
     %{
       stack: [root],

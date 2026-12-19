@@ -8,13 +8,14 @@ defmodule MDExPure do
   the extensions `alerts`, `shortcodes`, `phoenix_heex`, `subscript`, `superscript`, `highlight`, `insert`, `spoiler`,
   `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table`, `ofm_callouts`, `ofm_comments`, `inline_footnotes`, `ofm_block_ids`, `block_directive`, the two URL rewriters, the three wikilink options and the four math options,
   and the four attribute options, as `parse_document/2`, `to_html/2`, `to_xml/2` and `to_markdown/2`.
-  `MDExPure.Options` documents and validates every option; an unknown option or a value of the
+  `MDEx.Options` documents and validates every option; an unknown option or a value of the
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
-  `%MDExPure.Options{}` that `MDExPure.Options.validate/1` returns without checking it again.
+  `%MDEx.Options{}` that `MDEx.Options.validate/1` returns without checking it again.
   Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
   `anchorize/1` and `dangerous_url?/1` work. `to_html/2`
   returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
-  `syntax_highlight:` is set, because neither is ported yet. `safe_html/2` escapes without a sanitizer
+  `syntax_highlight:` is set, because neither is ported yet. `parse_document/2`, `to_html/2` and
+  `to_xml/2` return it for `budget:` when a limit is set to anything but `0` or `nil`. `safe_html/2` escapes without a sanitizer
   and raises it for any `sanitize:` but `false`.
   """
 
@@ -28,8 +29,8 @@ defmodule MDExPure do
   @type html :: String.t()
   @type xml :: String.t()
 
-  @typedoc "Options as a `MDExPure.Options` struct, a keyword list or a map."
-  @type options :: MDExPure.Options.t() | [MDExPure.Options.option()] | map()
+  @typedoc "Options as a `MDEx.Options` struct, a keyword list or a map."
+  @type options :: MDEx.Options.input()
 
   @typedoc "A node of a document: one of the `MDEx` node structs."
   @type ast_node ::
@@ -92,19 +93,19 @@ defmodule MDExPure do
           | MDEx.HeexInline.t()
 
   @doc """
-  Validates the options and returns the `%MDExPure.Options{}` struct, or a `NimbleOptions.ValidationError`
-  for an unknown option or a wrong value. See `MDExPure.Options`.
+  Validates the options and returns the `%MDEx.Options{}` struct, or a `NimbleOptions.ValidationError`
+  for an unknown option or a wrong value. See `MDEx.Options`.
   """
   @impl true
-  @spec validate_options(MDEx.Parser.options_input()) :: {:ok, MDExPure.Options.t()} | {:error, NimbleOptions.ValidationError.t()}
-  defdelegate validate_options(options), to: MDExPure.Options, as: :validate
+  @spec validate_options(MDEx.Parser.options_input()) :: {:ok, MDEx.Options.t()} | {:error, NimbleOptions.ValidationError.t()}
+  defdelegate validate_options(options), to: MDEx.Options, as: :validate
 
   @impl true
   @doc """
-  Same as `validate_options/1` but returns the `%MDExPure.Options{}` struct or raises the
+  Same as `validate_options/1` but returns the `%MDEx.Options{}` struct or raises the
   `NimbleOptions.ValidationError`.
   """
-  @spec validate_options!(MDEx.Parser.options_input()) :: MDExPure.Options.t()
+  @spec validate_options!(MDEx.Parser.options_input()) :: MDEx.Options.t()
   def validate_options!(options), do: options |> validate_options() |> unwrap!()
 
   @doc """
@@ -331,7 +332,7 @@ defmodule MDExPure do
     end
   end
 
-  @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDExPure.Options.t() | MDEx.Parser.document() | String.t()
+  @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDEx.Options.t() | MDEx.Parser.document() | String.t()
   defp unwrap!({:ok, value}), do: value
   defp unwrap!({:error, error}), do: raise(error)
 
@@ -350,7 +351,7 @@ defmodule MDExPure do
   @spec invalid_type(MDEx.InvalidInputError.input(), MDExPure.options()) ::
           {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t()}
   defp invalid_type(source, options) do
-    with {:ok, _options} <- MDExPure.Options.validate(options),
+    with {:ok, _options} <- MDEx.Options.validate(options),
          do: {:error, MDEx.InvalidInputError.exception(reason: :invalid_type, found: source)}
   end
 
@@ -376,10 +377,10 @@ defmodule MDExPure do
           [:sanitize | :syntax_highlight | :budget],
           {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
         ) ::
-          {:ok, MDExPure.Options.t()}
+          {:ok, MDEx.Options.t()}
           | {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t() | MDEx.DecodeError.t() | MDEx.UnsupportedOptionError.t()}
   defp options(options, unported, input) do
-    with {:ok, validated} <- MDExPure.Options.validate(options),
+    with {:ok, validated} <- MDEx.Options.validate(options),
          :ok <- check_input(input, validated),
          nil <- Enum.find(unported, &set?(&1, validated)) do
       {:ok, validated}
@@ -391,7 +392,7 @@ defmodule MDExPure do
 
   @spec check_input(
           {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()},
-          MDExPure.Options.t()
+          MDEx.Options.t()
         ) ::
           :ok | {:error, MDEx.InvalidInputError.t() | MDEx.DecodeError.t()}
   defp check_input({:markdown, markdown}, _options),
@@ -406,8 +407,8 @@ defmodule MDExPure do
     end
   end
 
-  @spec set?(:sanitize | :syntax_highlight | :budget, MDExPure.Options.t()) :: boolean()
-  defp set?(:sanitize, %MDExPure.Options{sanitize: sanitize}), do: sanitize not in [nil, false]
-  defp set?(:syntax_highlight, %MDExPure.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight not in [nil, false]
-  defp set?(:budget, %MDExPure.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
+  @spec set?(:sanitize | :syntax_highlight | :budget, MDEx.Options.t()) :: boolean()
+  defp set?(:sanitize, %MDEx.Options{sanitize: sanitize}), do: sanitize not in [nil, false]
+  defp set?(:syntax_highlight, %MDEx.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight not in [nil, false]
+  defp set?(:budget, %MDEx.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
 end

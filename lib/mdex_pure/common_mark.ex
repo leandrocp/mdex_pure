@@ -39,7 +39,7 @@ defmodule MDExPure.CommonMark do
   @type state :: %{
           tree: Tree.t(),
           analysis: Analysis.t(),
-          options: MDExPure.Options.t(),
+          options: MDEx.Options.t(),
           node: Tree.id(),
           out: iodata(),
           wrap_buffer: binary(),
@@ -84,13 +84,13 @@ defmodule MDExPure.CommonMark do
   @doc """
   comrak's `format_document_with_plugins`: `document` written as CommonMark.
   """
-  @spec format_document(MDExPure.Document.t(), MDExPure.Options.t()) :: binary()
+  @spec format_document(MDExPure.Document.t(), MDEx.Options.t()) :: binary()
   def format_document(document, options) do
     text = format_internal(document, options)
     if options.render.experimental_minimize_commonmark, do: minimize(text, options), else: text
   end
 
-  @spec format_internal(MDExPure.Document.t(), MDExPure.Options.t()) :: binary()
+  @spec format_internal(MDExPure.Document.t(), MDEx.Options.t()) :: binary()
   defp format_internal(document, options) do
     tree = Tree.new(document)
     analysis = Analysis.new(tree, options)
@@ -102,7 +102,7 @@ defmodule MDExPure.CommonMark do
       else: text
   end
 
-  @spec writes_front_matter?(Tree.t(), MDExPure.Options.t()) :: boolean()
+  @spec writes_front_matter?(Tree.t(), MDEx.Options.t()) :: boolean()
   defp writes_front_matter?(tree, options) do
     case Tree.first_child(tree, 0) do
       nil -> false
@@ -110,7 +110,7 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec front_matter_holds?(Tree.t(), Tree.id(), MDExPure.Options.t()) :: boolean()
+  @spec front_matter_holds?(Tree.t(), Tree.id(), MDEx.Options.t()) :: boolean()
   defp front_matter_holds?(tree, id, options) do
     literal = Tree.value(tree, id).literal
     parent = Tree.parent(tree, id)
@@ -148,7 +148,7 @@ defmodule MDExPure.CommonMark do
   defp only_spaces_or_tabs?(<<byte, rest::binary>>) when byte in [?\s, ?\t], do: only_spaces_or_tabs?(rest)
   defp only_spaces_or_tabs?(rest), do: rest == <<>>
 
-  @spec new(Tree.t(), Analysis.t(), Tree.id(), MDExPure.Options.t()) :: state()
+  @spec new(Tree.t(), Analysis.t(), Tree.id(), MDEx.Options.t()) :: state()
   defp new(tree, analysis, node, options) do
     width = options.render.width
 
@@ -3515,7 +3515,7 @@ defmodule MDExPure.CommonMark do
   @spec trim_whitespace(binary()) :: binary()
   defp trim_whitespace(s), do: s |> trim_start_whitespace() |> trim_end_whitespace()
 
-  @spec minimize(binary(), MDExPure.Options.t()) :: binary()
+  @spec minimize(binary(), MDEx.Options.t()) :: binary()
   defp minimize(text, options) do
     render = %{options.render | experimental_minimize_commonmark: false}
     render = if render.hardbreaks, do: %{render | hardbreaks: false, width: 0}, else: render

@@ -10,7 +10,7 @@ defmodule MDExPureTest do
     assert MDExPure.to_html!("# Hello") == "<h1>Hello</h1>"
     assert MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true]) == "<p>Hello <del>world</del></p>"
 
-    options = MDExPure.Options.validate!(extension: [table: true])
+    options = MDEx.Options.validate!(extension: [table: true])
     assert MDExPure.to_html!("| a |\n|---|\n| b |", options) =~ "<table>"
   end
 
@@ -35,7 +35,7 @@ defmodule MDExPureTest do
   end
 
   test "each bang function returns the value of its non-bang function" do
-    assert %MDExPure.Options{extension: %{tasklist: true}} = MDExPure.validate_options!(@options)
+    assert %MDEx.Options{extension: %{tasklist: true}} = MDExPure.validate_options!(@options)
     assert MDExPure.validate_options!(@options) == elem(MDExPure.validate_options(@options), 1)
 
     assert %{nodes: [%MDEx.List{nodes: [%MDEx.TaskItem{checked: true}, %MDEx.TaskItem{checked: false}]}]} = @document

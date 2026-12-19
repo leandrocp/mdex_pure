@@ -139,7 +139,7 @@ defmodule MDExPure.Parser.Inlines do
   @type parsed :: inline() | restored() | task_marker()
 
   @typedoc "The comrak options."
-  @type comrak_options :: MDExPure.Options.t()
+  @type comrak_options :: MDEx.Options.t()
 
   @typedoc "A byte that `get_before_char/4` and `get_after_char/5` skip: one of a delimiter that is neither punctuation nor a letter to its neighbours."
   @type skip_byte :: ?~ | ?= | ?+
@@ -367,7 +367,7 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   @doc """
-  The options the inline phase reads, from a `%MDExPure.Options{}`.
+  The options the inline phase reads, from a `%MDEx.Options{}`.
   """
   @spec options(comrak_options()) :: options()
   def options(%{extension: extension, parse: parse, render: render}) do

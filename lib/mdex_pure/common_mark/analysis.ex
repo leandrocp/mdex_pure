@@ -22,7 +22,7 @@ defmodule MDExPure.CommonMark.Analysis do
   ]
 
   @typedoc "The comrak options."
-  @type options :: MDExPure.Options.t()
+  @type options :: MDEx.Options.t()
 
   @typedoc "For each of `<`, `` ` ``, `$` and `%`, the folded names of the footnote references a later inline may close a span of that kind over."
   @type spans :: {MapSet.t(binary()), MapSet.t(binary()), MapSet.t(binary()), MapSet.t(binary())}

@@ -23,12 +23,12 @@ defmodule MDExPure.ShapeCheck do
   @html_opaque [MDEx.Image, MDEx.LinkReferenceDefinition, MDEx.CommentInline, MDEx.MultilineComment, MDEx.BlockId]
 
   @doc "Returns `:ok` when the formatter for `format` renders `document`, else `:invalid`."
-  @spec check(MDExPure.Document.t(), format(), MDExPure.Options.t()) :: :ok | :invalid
+  @spec check(MDExPure.Document.t(), format(), MDEx.Options.t()) :: :ok | :invalid
   def check(document, format, options) do
     if walk([{document, [], false}], format, options.extension), do: :ok, else: :invalid
   end
 
-  @spec walk([entry()], format(), MDExPure.Options.extension()) :: boolean()
+  @spec walk([entry()], format(), MDEx.Options.extension()) :: boolean()
   defp walk([], _format, _extension), do: true
 
   defp walk([{node, ancestors, next?} | rest], format, extension) do
@@ -43,7 +43,7 @@ defmodule MDExPure.ShapeCheck do
           format(),
           MDEx.Parser.md_node() | MDExPure.Document.t(),
           [MDEx.Parser.md_node() | MDExPure.Document.t()],
-          MDExPure.Options.extension()
+          MDEx.Options.extension()
         ) ::
           [entry()]
   defp children(format, node, ancestors, extension) do
@@ -56,7 +56,7 @@ defmodule MDExPure.ShapeCheck do
     end
   end
 
-  @spec opaque?(format(), MDEx.Parser.md_node() | MDExPure.Document.t(), MDExPure.Options.extension()) :: boolean()
+  @spec opaque?(format(), MDEx.Parser.md_node() | MDExPure.Document.t(), MDEx.Options.extension()) :: boolean()
   defp opaque?(:html, %{__struct__: module}, _extension), do: module in @html_opaque
   defp opaque?(:commonmark, %MDEx.Escaped{}, _extension), do: true
   defp opaque?(:commonmark, %MDEx.WikiLink{}, extension), do: extension.wikilinks_title_before_pipe or extension.wikilinks_title_after_pipe
@@ -67,7 +67,7 @@ defmodule MDExPure.ShapeCheck do
           MDEx.Parser.md_node() | MDExPure.Document.t(),
           [MDEx.Parser.md_node() | MDExPure.Document.t()],
           boolean(),
-          MDExPure.Options.extension()
+          MDEx.Options.extension()
         ) :: boolean()
   defp renderable?(:html, %MDEx.TableCell{}, ancestors, _next?, _extension), do: match?([%MDEx.TableRow{}, %MDEx.Table{} | _], ancestors)
   defp renderable?(:html, %MDEx.GridTableCell{}, ancestors, _next?, _extension), do: match?([%MDEx.GridTableRow{}, %MDEx.GridTable{} | _], ancestors)

@@ -42,7 +42,7 @@ defmodule MDExPure.Html do
                          ]
 
   @typedoc "The comrak options."
-  @type options :: MDExPure.Options.t()
+  @type options :: MDEx.Options.t()
 
   @typedoc "The unit of the column widths of a grid table."
   @type width_unit :: :percent | :ch

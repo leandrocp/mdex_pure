@@ -16,7 +16,7 @@ defmodule MDExPure.Xml do
   A `LinkReferenceDefinition` label of a `:document` source is normalized again, as mdex_native's decoder does
   with `NodeLinkReferenceDefinition::new`; one parsed from `:markdown` is written as it is, as comrak does.
   """
-  @spec format_document(MDExPure.Document.t(), MDExPure.Options.t(), :markdown | :document) :: binary()
+  @spec format_document(MDExPure.Document.t(), MDEx.Options.t(), :markdown | :document) :: binary()
   def format_document(document, options, source) do
     context = %{
       sourcepos: Map.get(options.render, :sourcepos, false),

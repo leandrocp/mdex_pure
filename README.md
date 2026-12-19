@@ -19,6 +19,8 @@ end
 
 ## Quick start
 
+Use mdex_pure on its own, as below, or as the parser of MDEx to get its plugins and pipeline: see [Using it with MDEx](#using-it-with-mdex).
+
 ```elixir
 MDExPure.to_html!("# Hello")
 #=> "<h1>Hello</h1>"

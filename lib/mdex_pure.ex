@@ -15,7 +15,7 @@ defmodule MDExPure do
   `anchorize/1` and `dangerous_url?/1` work. `to_html/2`
   returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
   `syntax_highlight:` is set, because neither is ported yet. `parse_document/2`, `to_html/2` and
-  `to_xml/2` return it for `budget:` when a limit is set to anything but `0` or `nil`. `safe_html/2` escapes without a sanitizer
+  `to_xml/2` return it for Markdown when `budget:` sets a limit to anything but `0` or `nil`. `safe_html/2` escapes without a sanitizer
   and raises it for any `sanitize:` but `false`.
   """
 

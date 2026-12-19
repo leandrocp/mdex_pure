@@ -38,7 +38,6 @@ defmodule Mix.Tasks.MdexPure.KnownFailures do
     ["  #{kind}: %{\n", Enum.intersperse(files, ",\n"), "\n  }"]
   end
 
-  # [1, 2, 3, 7] becomes [1..3, 7].
   defp ranges(numbers) do
     numbers
     |> Enum.chunk_while(

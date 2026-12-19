@@ -3,7 +3,6 @@ defmodule MDExPure.UnicodeTest do
 
   alias MDExPure.Test.Reference
 
-  # Every code point from U+0080. A function: as a module attribute, the list would be compiled into each test that uses it.
   defp codepoints, do: Enum.concat(0x80..0xD7FF, 0xE000..0x10FFFF)
 
   test "punctuation next to a delimiter run, at both ends of every range of priv/unicode/punctuation.txt" do
@@ -92,8 +91,6 @@ defmodule MDExPure.UnicodeTest do
     assert differing_callout_titles(Enum.concat(0x01..0x7F, codepoints())) == []
   end
 
-  # The title is the callout type with its first character in uppercase. The
-  # type is `x<char>` once, so that the character is not the first one.
   defp differing_callout_titles(codepoints) do
     options = [extension: [ofm_callouts: true]]
 
@@ -144,9 +141,6 @@ defmodule MDExPure.UnicodeTest do
     end
   end
 
-  # "[n X]" refers to the definition "[n Y]: /u" when X and Y fold to the same
-  # text. Y is what priv/unicode/case_folding.txt folds X to, and X in the
-  # lowercase and uppercase of priv/unicode, where a missing folding would show.
   defp differing_labels(codepoints) do
     mappings = [case_folding(), mapping("lowercase.txt"), mapping("uppercase.txt")]
 
@@ -162,8 +156,6 @@ defmodule MDExPure.UnicodeTest do
     |> Enum.flat_map(&differing(&1, fn {codepoint, other} -> "[#{codepoint} #{<<codepoint::utf8>>}]: /u\n\n[#{codepoint} #{other}]\n\n" end))
   end
 
-  # In "a*Xb*" the first "*" opens emphasis unless X is whitespace or
-  # punctuation, and in "*aX*" the last "*" closes it unless X is whitespace.
   defp differing_next_to_delimiter_run(codepoints) do
     codepoints
     |> Enum.chunk_every(8_192)
@@ -171,9 +163,6 @@ defmodule MDExPure.UnicodeTest do
     |> Enum.flat_map(fn {:ok, codepoints} -> codepoints end)
   end
 
-  # With `cjk_friendly_emphasis`, in "**a.**X" the last "**" closes strong when X is a CJK character,
-  # and in "X**.a**" the first "**" opens it when X is one or an ideographic variation selector.
-  # "é", "." and "\u2018" before a variation selector X are the character two before the run.
   defp differing_next_to_cjk_delimiter_run(codepoints) do
     markdown = fn codepoint ->
       character = <<codepoint::utf8>>
@@ -186,7 +175,6 @@ defmodule MDExPure.UnicodeTest do
     |> Enum.flat_map(fn {:ok, codepoints} -> codepoints end)
   end
 
-  # The items whose Markdown mdex_pure and mdex_native render differently.
   defp differing(items, markdown, options \\ []) do
     document = Enum.map_join(items, markdown)
 

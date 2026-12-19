@@ -1,17 +1,11 @@
 defmodule MDExPure.Test.Fixtures do
   @moduledoc false
 
-  # Reads the example files vendored from comrak (see test/fixtures/README.md)
-  # and turns the comrak CLI flags they run with into mdex_pure options.
-
   import ExUnit.Assertions
 
   @root Path.expand("../fixtures", __DIR__)
   @fence String.duplicate("`", 32)
 
-  # comrak's script/cibuild runs each of these through its CLI. cmark-gfm's
-  # test/cmark.py adds `--unsafe`, cibuild adds `--relaxed-autolinks` to every
-  # run and the flags below to one file each.
   @spec_flags "--unsafe --relaxed-autolinks"
   @spec_files [
     {"commonmark/spec.txt", ""},
@@ -57,7 +51,6 @@ defmodule MDExPure.Test.Fixtures do
     "--front-matter-delimiter" => {:extension, :front_matter_delimiter, :string}
   }
 
-  # What `--gfm` turns on in `OptionArgs::to_options` (comrak's src/cli.rs).
   @gfm [
     {:extension, :strikethrough, true},
     {:extension, :table, true},
@@ -67,11 +60,7 @@ defmodule MDExPure.Test.Fixtures do
     {:render, :gfm_quirks, true}
   ]
 
-  # Examples that mdex_native renders differently from comrak's CLI on purpose.
-  # mdex_pure has to match mdex_native on them, because MDEx users see its output.
   @reference_differences %{
-    # `unsafe: true` renders link and image attributes without `attributes: true`
-    # (see `:attributes` in `MDEx.Document`); comrak needs both.
     "docs/options/attributes.md" => [1]
   }
 
@@ -117,13 +106,9 @@ defmodule MDExPure.Test.Fixtures do
     Enum.map(examples, &%{&1 | expect: expect(&1)})
   end
 
-  # Where the HTML mdex_pure must produce comes from: the example itself
-  # (`:file`), or mdex_native (`:reference`) when the example cannot say.
   defp expect(example) do
     cond do
-      # cmark-gfm's spec_tests.py accepts any output for these.
       String.trim(example.html) == "<IGNORE>" -> :reference
-      # comrak's www crate renders the docs examples with a syntect plugin.
       String.contains?(example.html, ~s(<pre class="syntax-highlighting)) -> :reference
       example.number in Map.get(@reference_differences, example.file, []) -> :reference
       true -> :file
@@ -252,7 +237,6 @@ defmodule MDExPure.Test.Fixtures do
   Options for comrak CLI flags, as `[extension: _, parse: _, render: _]`.
   """
   def options(flags) do
-    # Not `OptionParser.split/1`, which drops the empty argument in `--header-id-prefix ""`.
     ~r/"([^"]*)"|\S+/
     |> Regex.scan(flags)
     |> Enum.map(&List.last/1)
@@ -286,16 +270,12 @@ defmodule MDExPure.Test.Fixtures do
 
   defp atom(name), do: name |> String.replace("-", "_") |> String.to_atom()
 
-  # The line rules of cmark-gfm's test/spec_tests.py: a line of 32 backticks
-  # followed by " example" opens an example, "." ends its Markdown, and a line
-  # of 32 backticks closes it. "→" stands for a tab.
   defp read(file) do
     {examples, :text} =
       @root
       |> Path.join("comrak")
       |> Path.join(file)
       |> File.read!()
-      # Not `File.stream!/1`, which reads "\r\n" as "\n": gfm/regression.txt has an example with "\r\r\n".
       |> String.split("\n")
       |> Enum.map(&(&1 <> "\n"))
       |> Stream.with_index(1)

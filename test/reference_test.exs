@@ -1,7 +1,4 @@
 defmodule MDExPure.ReferenceTest do
-  # Checks the fixtures and the flag table in MDExPure.Test.Fixtures against the
-  # reference: mdex_native renders every example to the HTML comrak expects,
-  # except the ones marked `expect: :reference`, which it must render differently.
   use ExUnit.Case, async: true
 
   alias MDExPure.Test.Fixtures

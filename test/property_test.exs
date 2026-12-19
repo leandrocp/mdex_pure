@@ -1,10 +1,4 @@
 defmodule MDExPure.PropertyTest do
-  # Random documents under random options: mdex_pure renders the HTML and builds
-  # the document mdex_native does, with every source position.
-  #
-  # The documents are made of the pieces that decide how CommonMark reads a
-  # line and a paragraph, so that most of them are valid in more than one way
-  # until the next piece settles it, which the spec examples cover thinly.
   use ExUnit.Case, async: true
   use ExUnitProperties
 
@@ -18,14 +12,11 @@ defmodule MDExPure.PropertyTest do
                  ["-# ", "-#", "-#\t", "   -# ", ">-# ", ">>", "> >", ">>>", ">>>", ">>>>", ">>> ", "   >>>", ">>> [!NOTE]", ">>>> [!tip] "] ++
                  [": ", ": ", ": ", "~ ", ":", ":\t", ":   ", ":     ", "  : ", "    : "]
 
-  # For the four math options.
   @math_lines ["$$", "$$", "$$ ", "$$\t", "$$a", "a$$", "$$$", "$a$ $$b$$", "\\[", "x\\]", "\\(a", "b\\) c", "$`a", "b`$", "$x", "y$ z"] ++
                 ["```math", "``` math m", "~~~math"]
   @math_pieces ["$", "$", "$", "$$", "$$", "$$$", "\\$", "\\\\", "\\(", "\\(", "\\)", "\\)", "\\[", "\\]", "$`", "`$", "$``", "``$"] ++
                  ["1", "2", "\t", "x^2"]
 
-  # Halves of inlines that span lines: their source positions depend on what each line lost at its start.
-  # A vertical tab and a form feed are in the pieces because comrak's `isspace` has neither.
   @line_contents ["a", "b c", "", " ", "# h", "## h ##", "#", "###### x", "####### x", "===", "---", "***", "_ _ _", "- - -", "* * *", "```", "````"] ++
                    ["~~~", "``` rs", "    code", "\tcode", "<div>", "</div>", "<!-- c", "-->", "<?p", "?>", "<pre>", "</pre>", "<a b>", "<x"] ++
                    ["[r]: /u", "[r]: /u 't'", "[r]:", "/u2 \"t2\"", "[r]", "[x][r]", "*e*", "**s**", "`c`", "a  ", "a\\", "&amp;", "<b>"] ++
@@ -112,8 +103,6 @@ defmodule MDExPure.PropertyTest do
 
   @line_endings ["\n", "\n", "\n", "\r\n", "\r\n", "\r", "\n\n", ""]
 
-  # For `parse: [smart: true]`.
-  # For the extensions.
   @inline_pieces ~w(* * * _ _ ** __ *** [ [ ] ] \( \) ! ![ ` ` `` ``` \\ \\ < > & " ' : / ; # - = ? @ . a b c foo é £ „ ¡ € 　) ++
                    ["{@a}", "{\"}\"}", "<.a>", "</.a>", "<A.b c={d} />", "<%= e %>", "<%", "%>", "<code>", "</code>", "<CODE x='{'>"] ++
                    ["&lbrace;", "&amp;rbrace;", "<title x=>", "<svg>", "<select>", "<script>", "</script>"] ++
@@ -174,7 +163,6 @@ defmodule MDExPure.PropertyTest do
                      "[^w]"
                    ]
 
-  # What the paragraph starts with: nothing, a container or link reference definitions.
   @paragraph_starts [
                       "",
                       "",
@@ -191,14 +179,12 @@ defmodule MDExPure.PropertyTest do
                       ["[SS]: /sharp\n\n[fOO]: </first>\n[foo]: /second\n\n"] ++
                       ["[^a]: n\n\n", "[^a]: n [^b]\n[^b]: m [^a]\n[^w]: o\n\n", "[^b]: m\n    [^a]: nested\n[^b]: again\n\n", "[^a]: "]
 
-  # The options that change how CommonMark is parsed and rendered, each on in one document out of four.
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths, :prefer_fenced] ++
                   [:experimental_minimize_commonmark]
 
-  # The extensions that are ported, each on in one document out of two.
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
                 [:header_attributes, :fenced_code_attributes, :inline_code_attributes, :link_attributes, :phoenix_heex] ++
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
@@ -214,7 +200,6 @@ defmodule MDExPure.PropertyTest do
                   :block_directive
                 ]
 
-  # For `extension: [table: true]`: the cells of a row, what separates them, and the cells of a delimiter row.
   @table_cells ["a", "b c", "", "", " ", "\\|", "`x\\|y`", "*e*", "**s\\|t**", "é", "\\", "\\\\", "`", "[l](/u)", "<b>", "&amp;", "a\\", "~~d~~"] ++
                  ["\t", "  ", "[r]", "é\\|é", "x\\|", "\\|\\|", "_e\\|_", "\\\\|", ":-", "---"] ++
                  ["a@b.cc", "x\\|y@z.ww", "x@y.zz ''--\\|a&#64;b.cc", "www.a.b\\|c", "http://a.b\\|", "*a@b.cc\\|*", "\\.a@b.cc\\|c@d.ee"] ++
@@ -308,8 +293,6 @@ defmodule MDExPure.PropertyTest do
     end
   end
 
-  # A header row and a delimiter row with as many cells, under an optional
-  # line of paragraph, then rows with any number of cells and other lines.
   property "tables" do
     row = fn cells, count ->
       gen all(
@@ -477,8 +460,6 @@ defmodule MDExPure.PropertyTest do
     end
   end
 
-  # For `extension: [grid_table: true]`: what a cell holds on one line, the
-  # lines of a cell that holds a block of two lines or more, and what is around a table.
   @grid_cell_lines ["a", "b", "c", "", "", " ", "*e*", "**s**", "`c`", "- x", "- y", "1. z", "> q", "# h", "[r]", "[r]: /u", "x\\", "é", "日", "日本"] ++
                      [
                        "e\u0301",
@@ -554,9 +535,6 @@ defmodule MDExPure.PropertyTest do
               ] ++
                 ["+ x\n", "|---|\n"]
 
-  # A grid of one to four columns and rows, drawn as comrak expects it, with
-  # cells that span and, in one table out of six, one character that is
-  # changed, removed or added, which makes most of those tables invalid.
   property "grid tables" do
     cell = fn width, height ->
       lines =
@@ -1163,7 +1141,6 @@ defmodule MDExPure.PropertyTest do
     end
   end
 
-  # `text` padded to `width` columns, or spaces when it is wider.
   property "Markdown of random bytes is refused or parsed as in mdex_native" do
     check all(
             parts <-

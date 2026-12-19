@@ -1,7 +1,3 @@
-# The examples mdex_pure does not pass yet, by fixture file and example number,
-# as numbers or ranges. `:html` is read by test/spec_test.exs and `:ast` by
-# test/differential_test.exs. A listed example that passes fails its test until
-# it is removed from here, so this file only gets shorter.
 %{
   html: %{
 

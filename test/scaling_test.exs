@@ -1,9 +1,4 @@
 defmodule MDExPure.ScalingTest do
-  # Rendering must take linear work on the inputs that make a naive Markdown
-  # parser quadratic: most come from cmark-gfm's test/pathological_tests.py and
-  # comrak's src/tests/pathological.rs. Work is counted in BEAM reductions,
-  # which do not depend on how busy the machine is, at one size and at twice
-  # that size. Quadratic work quadruples.
   use ExUnit.Case, async: true
 
   @size 2_000
@@ -407,7 +402,6 @@ defmodule MDExPure.ScalingTest do
   defp input(:grid_table_columns, n),
     do: "+" <> String.duplicate("-+", n) <> "\n|" <> String.duplicate("a|", n) <> "\n+" <> String.duplicate("-+", n) <> "\n"
 
-  # comrak's `pathological_grid_table_cells`, with as many cells as the other inputs have lines.
   defp input(:grid_table_square, n) do
     side = n |> :math.sqrt() |> round()
     separator = "+" <> String.duplicate("-+", side) <> "\n"
@@ -586,10 +580,8 @@ defmodule MDExPure.ScalingTest do
   defp input(:table_columns, n), do: String.duplicate("|a", n) <> "|\n" <> String.duplicate("|-", n) <> "|\n" <> String.duplicate("a|b\n", 7)
   defp input(:table_short_rows, n), do: String.duplicate("|a", 20) <> "|\n" <> String.duplicate("|-", 20) <> "|\n" <> String.duplicate("a\n", n)
   defp input(:tables, n), do: String.duplicate("a|b\n-|-\nc|d\n\n", n)
-  # No line has as many cells as the line before it, so none opens a table.
   defp input(:table_delimiter_rows_in_paragraph, n), do: "x\n" <> String.duplicate("-|-\n-|-|-\n", n)
   defp input(:table_after_long_paragraph, n), do: String.duplicate("x | y | z\n", n) <> "a|b\n-|-\n"
-  # The next three are comrak's `pathological_table_escaped_pipes_*`.
   defp input(:table_escaped_pipes_cell, n), do: "a|b\n-|-\n" <> String.duplicate("\\|ä", n) <> "|x\n"
   defp input(:table_escaped_pipes_inlines, n), do: "a|b\n-|-\n" <> String.duplicate("*e*\\|", n) <> "|x\n"
   defp input(:table_escaped_pipes_paragraph, n), do: String.duplicate("x\\|y\n", n) <> "a|b\n-|-\n"

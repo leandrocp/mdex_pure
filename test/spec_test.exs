@@ -1,5 +1,4 @@
 defmodule MDExPure.SpecTest do
-  # mdex_pure renders every example comrak runs to the HTML comrak expects, and writes its document as mdex_native writes CommonMark.
   use ExUnit.Case, async: true
 
   alias MDExPure.Test.Fixtures

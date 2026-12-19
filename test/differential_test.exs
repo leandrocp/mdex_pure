@@ -1,5 +1,4 @@
 defmodule MDExPure.DifferentialTest do
-  # mdex_pure builds the document mdex_native builds, for the same Markdown and options.
   use ExUnit.Case, async: true
 
   alias MDExPure.Test.Fixtures
@@ -18,27 +17,20 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  # Documents that neither the fixtures nor test/property_test.exs reach often enough.
   @documents [
-    # A quote opened inside emphasis is not closed by a quote after it.
     {"'x *'a* b'\n", parse: [smart: true]},
     {"\"x **\"a** b\" c\"\n", parse: [smart: true]},
     {"'x [a 'b](/u) c' d'\n", parse: [smart: true]},
     {"a--b---c----d-----e------f-------g <<h>> i... j..\n", parse: [smart: true]},
-    # Definitions that are kept end the blocks around them.
     {"- x\n\n  [a]: /u\n", parse: [leave_link_reference_definitions: true]},
     {"> - x\n>\n>   [a]: /u\n>   [b]: /v\n\ny\n", parse: [leave_link_reference_definitions: true]},
     {"- x\n\n  [a]: /u\n- y\n\n[b]: /v\n", parse: [leave_link_reference_definitions: true]},
     {"[a]: /u\ntext\n===\n\n> [b]:\n> /v\n\n[c]: /w\n\n[d]: /x\n", parse: [leave_link_reference_definitions: true]},
     {"1. [a]: /u\n2. [ b\n   c ]: <v w> (t)\n   [d]: x\n", parse: [leave_link_reference_definitions: true, sourcepos_chars: true]},
-    # Columns in characters, on lines that end in CR LF and in CR.
     {"好 *a*\r\n好`b\r\nc`好\r", parse: [sourcepos_chars: true]},
     {"> 好 [a\n> 好](好 \"好\")好\n", parse: [sourcepos_chars: true]},
-    # `compact_html` keeps the line ending between an HTML block and a paragraph of a tight list.
     {"- a\n  <!-- c -->\n- <!-- d -->\n  b\n- e\n\n> <p>\n\nx\n", render: [compact_html: true]},
     {"- a\n\n  <div>\n  b\n\n- c\n- <b>\n- d\n  <i>\n  e\n", render: [compact_html: true, unsafe: true]},
-    # comrak's `isspace` is space, tab, line feed and carriage return: a vertical tab or a form feed is a character like any
-    # other. After a list marker it makes the line a paragraph (found by ex_fuzz).
     {"*\v", []},
     {"-\va", []},
     {"1.\va", []},
@@ -50,21 +42,17 @@ defmodule MDExPure.DifferentialTest do
     {"a\n+\fb\n", []},
     {"> -\fa\n", []},
     {"- \va\n", []},
-    # Neither ends the info string of a code block, nor is trimmed off it or off a heading.
     {"```\vrs\v\na\n```\n", []},
     {"~~~ rs\fm \vn\f\n~~~\n", render: [full_info_string: true]},
     {"``` rs \vm\n```\n", render: [full_info_string: true, github_pre_lang: true]},
     {"```\n```\n", parse: [default_info_string: "\vd\f e"], render: [full_info_string: true]},
     {"# h #\v\n## h\f\n# h ##\v \n# \vh\f\n", []},
-    # The source positions of comrak's `escaped_pipe_sourcepos` tests: no node covers the backslash of `\\|`.
     {"| a\\|b *c* |\n| - |\n", extension: [table: true]},
     {"| `x\\|y` |\n| - |\n", extension: [table: true]},
     {"| \\|a |\n| - |\n", extension: [table: true]},
     {"| a\\|b\\|c | d |\n| - | - |\n| é\\|f | g |\n", extension: [table: true]},
-    # The lines above the header row stay a paragraph, which keeps its link reference definition as text.
     {"a\\|b\n  c\\|d\n| h |\n| - |\n", extension: [table: true]},
     {"[r]: /u\nx | y\n-|-\n1\n\n[r]\n", extension: [table: true]},
-    # A row with fewer cells than the header row is filled, one with more is cut, and another block ends the table.
     {"| a | b | c |\n|:-|-:|:-:|\n| 1\n| 1 | 2 | 3 | 4 |\n> q\n| not | a | row |\n", extension: [table: true], render: [sourcepos: true]},
     {"- | a | b |\n  | - | - |\n  | c | d |\n | e |\nf\n", extension: [table: true], render: [sourcepos: true]},
     {"| a |\r\n| - |\r\n| b |\r\n\r\n|x|\n|-|-|\n", extension: [table: true], parse: [sourcepos_chars: true]},
@@ -623,9 +611,6 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @inline_footnote_documents, options <- @inline_footnote_options, do: {markdown, options})
 
-  # The content of an inline footnote is parsed without what the parser around
-  # it has kept: the characters next to a delimiter, the HEEx marks, the `{`
-  # that open no attributes, the autolink extents and the backtick runs.
   @inline_footnote_state_options [
     [
       extension:
@@ -805,11 +790,6 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  # comrak's limits on tables. A row holds at most 65,535 cells, and rows stop
-  # being added once more than 500,000 cells were made up for rows that are
-  # shorter than their header row: the lines after that are a paragraph.
-  # The count goes into the cells of a grid table and comes back out of them.
-  # 50 seconds: run it with `mix test --include exhaustive` after a change to tables.
   @tag :exhaustive
   @tag timeout: 300_000
   test "HTML of tables at comrak's limits" do
@@ -836,10 +816,6 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  # `MDExPure.Unicode.width/1` against the unicode-width crate inside
-  # mdex_native: a line of a grid table cell that is padded by the width
-  # mdex_pure gives its character draws a grid only when comrak counts the same
-  # width. 18 seconds: run it with `mix test --include exhaustive` after `mise run vendor-unicode-width`.
   @tag :exhaustive
   test "grid table width of every character" do
     options = [extension: [grid_table: true], render: [sourcepos: true]]
@@ -857,7 +833,6 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  # comrak's `pathological_grid_table_cells`: a grid of 200 columns and 200 rows.
   test "HTML of a grid table of 40,000 cells" do
     separator = "+" <> String.duplicate("-+", 200) <> "\n"
     markdown = separator <> String.duplicate("|" <> String.duplicate("a|", 200) <> "\n" <> separator, 200)

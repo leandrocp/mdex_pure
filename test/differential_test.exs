@@ -853,6 +853,20 @@ defmodule MDExPure.DifferentialTest do
     assert length(String.split(html, "<a ")) == 100
   end
 
+  test "XML of a link reference label that ends in U+0085 keeps its space from Markdown, not from a document" do
+    markdown = "[a\u0085]: d"
+    options = [parse: [leave_link_reference_definitions: true]]
+    {:ok, document} = MDExPure.parse_document(markdown, options)
+
+    assert {:ok, xml} = MDExPure.to_xml(markdown, options)
+    assert {:ok, xml} == Reference.to_xml(markdown, options)
+    assert xml =~ ~s(label="a ")
+
+    assert {:ok, document_xml} = MDExPure.to_xml(document, options)
+    assert {:ok, document_xml} == Reference.to_xml(document, options)
+    assert document_xml =~ ~s(label="a")
+  end
+
   test "to_html/2 drops the attributes that are not attribute names" do
     attrs = %{
       id: "a\"b",

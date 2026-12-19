@@ -128,7 +128,7 @@ defmodule MDExPure.Test.Reference do
   defp with_line_ending(result), do: result
 
   @spec digest(term()) :: key()
-  defp digest(term), do: :erlang.md5(:erlang.term_to_binary(term, [:deterministic]))
+  defp digest(term), do: :erlang.md5(:erlang.term_to_binary(term, [:deterministic, minor_version: 2]))
 
   @spec call(call()) :: term()
   defp call(call) do

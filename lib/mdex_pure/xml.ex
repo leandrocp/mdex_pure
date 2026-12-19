@@ -6,19 +6,23 @@ defmodule MDExPure.Xml do
   @max_indent 40
   @escaped_tags ["|", "~", "~~", "==", "++"]
 
-  @typep context :: %{sourcepos: boolean(), escaped_char_spans: boolean(), math_code: boolean()}
+  @typep context :: %{sourcepos: boolean(), escaped_char_spans: boolean(), math_code: boolean(), source: :markdown | :document}
   @typep alignment :: :none | :left | :center | :right
   @typep inherited :: [alignment()] | alignment() | nil
 
   @doc """
   comrak's `format_document` of `xml.rs`: the CommonMark XML of `document`.
+
+  A `LinkReferenceDefinition` label of a `:document` source is normalized again, as mdex_native's decoder does
+  with `NodeLinkReferenceDefinition::new`; one parsed from `:markdown` is written as it is, as comrak does.
   """
-  @spec format_document(MDExPure.Document.t(), MDExPure.Options.t()) :: binary()
-  def format_document(document, options) do
+  @spec format_document(MDExPure.Document.t(), MDExPure.Options.t(), :markdown | :document) :: binary()
+  def format_document(document, options, source) do
     context = %{
       sourcepos: Map.get(options.render, :sourcepos, false),
       escaped_char_spans: Map.get(options.render, :escaped_char_spans, false),
-      math_code: Map.get(options.extension, :math_code, false)
+      math_code: Map.get(options.extension, :math_code, false),
+      source: source
     }
 
     IO.iodata_to_binary([
@@ -136,9 +140,11 @@ defmodule MDExPure.Xml do
   defp attributes(%module{url: url, title: title}, _inherited, _context) when module in [MDEx.Link, MDEx.Image],
     do: {[attribute("destination", Html.escape(url)), attribute("title", Html.escape(title || ""))], nil}
 
-  defp attributes(%MDEx.LinkReferenceDefinition{} = definition, _inherited, _context) do
+  defp attributes(%MDEx.LinkReferenceDefinition{} = definition, _inherited, context) do
+    label = if context.source == :document, do: MDExPure.Strings.normalize_label(definition.label, :preserve), else: definition.label
+
     {[
-       attribute("label", definition.label |> MDExPure.Strings.normalize_label(:preserve) |> Html.escape()),
+       attribute("label", Html.escape(label)),
        attribute("destination", Html.escape(definition.url)),
        attribute("title", Html.escape(definition.title))
      ], nil}

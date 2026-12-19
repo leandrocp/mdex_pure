@@ -188,7 +188,7 @@ defmodule MDExPure do
 
   def to_xml(markdown, options) when is_binary(markdown) do
     with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options) |> trim_line_ending()}
+         do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options, :markdown) |> trim_line_ending()}
   end
 
   def to_xml(source, options) do
@@ -197,7 +197,7 @@ defmodule MDExPure do
         document = MDExPure.Document.from_root(root)
 
         with {:ok, options} <- options(options, [], {:document, root, document, :xml}),
-             do: {:ok, document |> Xml.format_document(options) |> trim_line_ending()}
+             do: {:ok, document |> Xml.format_document(options, :document) |> trim_line_ending()}
 
       :error ->
         invalid_type(source, options)

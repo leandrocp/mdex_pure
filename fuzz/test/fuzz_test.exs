@@ -74,7 +74,8 @@ defmodule MDExPure.FuzzTest do
          {">a\n>> b\n> c\nlazy\n>\n\n-# s *e* #\n-#\n- -# t\n  -#\tu\nx\n-# v\n", @all, nil, nil, nil, nil},
          {">>>>\na\n>>>\n- b\n>>>\nc\n>>>>\n\n>>> [!NOTE] T\nd\n\n> e\n>>>\n   >>>\nf\n", @all, nil, nil, nil, nil},
          {"[[a]] ![[b|c\nd]] [[e\\|f|g\\*&amp;]] [x [[h]] y](/u) [[i]\n\n| [[j\\|k]] |\n|-|\n| ![[l]] [[ |\n", @all, nil, nil, nil, nil},
-         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", @embeds, nil, nil, nil, nil}
+         {"![[a]] ![[b|c\nd]] ![[e\\|f|g]] [x ![[h]] y](/u) ![[i]\n", @embeds, nil, nil, nil, nil},
+         {"[a\u0085]: /u\n[\u00a0b]: /v\n[c\u2000d]: /w\n", @all, nil, nil, nil, nil}
        ] do
     {parse, rest} = Enum.split(flags, length(@parse_flags))
     {render, extension} = Enum.split(rest, length(@render_flags))
@@ -90,13 +91,15 @@ defmodule MDExPure.FuzzTest do
     {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
     {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
     {:ok, reference_xml} = MDExNative.Comrak.markdown_to_xml(markdown, options)
+    {:ok, reference_document_xml} = MDExNative.Comrak.document_to_xml(reference_document, options)
     {:ok, reference_markdown} = MDExNative.Comrak.document_to_commonmark(reference_document, options)
 
     assert MDExPure.to_html(markdown, options) == {:ok, Reference.trim_line_ending(reference_html)}
+    assert MDExPure.to_xml(markdown, options) == {:ok, Reference.trim_line_ending(reference_xml)}
     assert {:ok, document} = MDExPure.parse_document(markdown, options)
     assert document == reference_document |> Fixtures.to_pure() |> MDExPure.Document.to_root()
     assert MDExPure.to_html(document, options) == {:ok, Reference.trim_line_ending(reference_html)}
-    assert MDExPure.to_xml(document, options) == {:ok, Reference.trim_line_ending(reference_xml)}
+    assert MDExPure.to_xml(document, options) == {:ok, Reference.trim_line_ending(reference_document_xml)}
     assert MDExPure.to_markdown(document, options) == {:ok, Reference.trim_line_ending(reference_markdown)}
   end
 end

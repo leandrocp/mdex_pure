@@ -155,7 +155,6 @@ defmodule MDExPure.Unicode do
 
   @spec case_fold(binary(), binary()) :: binary()
   defp case_fold(<<char::utf8, rest::binary>>, acc), do: case_fold(rest, <<acc::binary, fold(char)::binary>>)
-  # Not reached with valid UTF-8, which is all comrak can be given.
   defp case_fold(<<byte, rest::binary>>, acc), do: case_fold(rest, <<acc::binary, byte>>)
   defp case_fold(<<>>, acc), do: acc
 

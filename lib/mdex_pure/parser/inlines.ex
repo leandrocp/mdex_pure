@@ -1,31 +1,6 @@
 defmodule MDExPure.Parser.Inlines do
   @moduledoc false
 
-  # Port of comrak 1.4.0's src/parser/inlines.rs for CommonMark with default
-  # options, of `parse_inlines`, `postprocess_text_nodes` and
-  # `parse_reference_inline` in src/parser/mod.rs, and of `RefMap`.
-  #
-  # comrak appends nodes to a mutable tree and keeps the delimiters in a doubly
-  # linked list beside it. Here the inlines of the innermost open bracket are a
-  # reversed list of tokens, and each open bracket keeps the list of the scope
-  # around it:
-  #
-  #   {:text, sourcepos, literal}
-  #   {:delim, start, stop, byte, can_open, can_close, line, base}   a run of "*" or "_"
-  #   {:node, struct}
-  #   {:splice, tokens}                                              the tokens of a bracket that did not become a link
-  #
-  # `start` and `stop` are byte offsets into the subject, `stop` exclusive. The
-  # byte at offset `n` of a delimiter run is at column `n + 1 + base` of `line`.
-  #
-  # Source positions are computed as comrak computes them, from the `line`,
-  # `column_offset` and `line_offset` of the subject at the time a node is made
-  # (`sourcepos/3` is comrak's `Subject::make_inline`), so that they are comrak's
-  # also where they are not what one would expect.
-  #
-  # A bracket that closes as a link runs `process_emphasis/1` over its own
-  # tokens, which are the delimiters comrak finds above `stack_bottom`.
-
   import Bitwise, only: [>>>: 2]
   import MDExPure.Strings, only: [ispunct: 1, isspace: 1, is_whitespace: 1]
 
@@ -64,15 +39,6 @@ defmodule MDExPure.Parser.Inlines do
   @max_inline_footnote_depth 5
   @max_link_label_length 1000
 
-  # The fields of comrak's `Subject` that default options use. `brackets` holds
-  # `{image, position, bracket_after, opener, tokens}`, innermost first: `opener`
-  # is the "[" or "![" text token and `tokens` the scope around the bracket.
-  # An `unclosed_*` field is the offset from which no opener of that kind has a closer.
-  #
-  # `line` is the line of the document the parser is on and `block_line` the
-  # first line of the block. `line_offsets` holds, per line of the block, the
-  # bytes the block phase took from its start, and `crlf_lines` the lines of
-  # the document that end in "\r\n".
   defstruct [
     :input,
     :len,
@@ -372,8 +338,6 @@ defmodule MDExPure.Parser.Inlines do
 
   @typep destination :: {url :: binary(), bytes :: non_neg_integer()}
 
-  ## Reference map
-
   @doc """
   An empty reference map. `max_ref_size` is what comrak's `Parser::parse` sets:
   the byte size of the document or `MAX_REF_SIZE_FLOOR`, whichever is larger.
@@ -390,12 +354,9 @@ defmodule MDExPure.Parser.Inlines do
     %{refmap | map: Map.put_new(map, normalized_label, reference)}
   end
 
-  # The size once every NUL is U+FFFD, which takes two bytes more.
   @spec size_with_nul_replaced(binary()) :: non_neg_integer()
   defp size_with_nul_replaced(s), do: byte_size(s) + 2 * length(:binary.matches(s, <<0>>))
 
-  # The references a document expands are limited to `max_ref_size` bytes in
-  # total, so the count goes from one inline parse to the next.
   @spec lookup(refmap(), binary()) :: {link_reference(), refmap()} | nil
   defp lookup(%{map: map, max_ref_size: max_ref_size, ref_size: ref_size} = refmap, label) do
     case map do
@@ -479,8 +440,6 @@ defmodule MDExPure.Parser.Inlines do
     }
   end
 
-  ## Parsers
-
   @doc """
   Parses the content of a paragraph or heading into inline nodes.
 
@@ -552,14 +511,10 @@ defmodule MDExPure.Parser.Inlines do
     [{:node, %MDEx.BlockId{name: name, sourcepos: %Sourcepos{start: {line, column}, end: {line, column + byte_size(name)}}}}]
   end
 
-  # What comrak does with a new `Subject`: `parse_inline` until the input ends,
-  # `process_emphasis(0)` and `clear_brackets`, and, for the texts, what
-  # `postprocess_text_nodes` does once the document is whole.
   @spec parse_subject(t(), task() | nil, last :: [node_token()]) :: {[parsed()], t()}
   defp parse_subject(subject, task, last) do
     {subject, tokens} = parse_inline(subject, 0, [])
 
-    # `clear_brackets`: what is still open is text.
     tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
 
     post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), subject.escaped_pipes}
@@ -570,8 +525,6 @@ defmodule MDExPure.Parser.Inlines do
   defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
 
   defp parse_inline(%{input: input, smart: smart} = subject, pos, tokens) do
-    # comrak reads the offset of the line once per inline, so a node made after
-    # the line changed inside one inline would still use the previous line's.
     subject =
       case elem(subject.line_offsets, subject.line - subject.block_line) do
         line_offset when line_offset == subject.line_offset -> subject
@@ -639,7 +592,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak asks about "^" with or without the footnotes extension.
   @spec handle_image_opener(t(), offset(), [token()]) :: step()
   defp handle_image_opener(%{input: input} = subject, pos, tokens) do
     case input do
@@ -649,9 +601,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak's `handle_wikilink`, for the `[[` at `pos` or the `![[` of an embed.
-  # The destination and the title are text: only backslash escapes and
-  # entities are read in them.
   @spec handle_wikilink(t(), offset(), boolean()) :: {t(), offset(), WikiLink.t()} | nil
   defp handle_wikilink(%{input: input} = subject, pos, embed) do
     range_start = pos + 1
@@ -669,9 +618,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak's `append_wikilink_label`, and what `postprocess_text_nodes` makes
-  # of it: the texts next to each other are one text. An escaped character is
-  # a text at its backslash and itself, not at itself as in `handle_escape`.
   @spec wikilink_label(t(), Wikilink.range(), offset()) :: [Text.t() | Escaped.t()]
   defp wikilink_label(subject, {start, stop}, origin), do: wikilink_label(subject, start, start, stop, origin, [])
 
@@ -714,8 +660,6 @@ defmodule MDExPure.Parser.Inlines do
 
   defp wikilink_join(text, nodes), do: [text | nodes]
 
-  # comrak's `source_span`: the position of the bytes `start` to `stop` of the
-  # input, with the lines counted from `origin`.
   @spec wikilink_span(t(), offset(), offset(), offset()) :: Sourcepos.t()
   defp wikilink_span(subject, origin, start, stop),
     do: %Sourcepos{start: wikilink_position(subject, origin, start), end: wikilink_position(subject, origin, stop - 1)}
@@ -786,7 +730,6 @@ defmodule MDExPure.Parser.Inlines do
       end
 
     contents = binary_part(input, pos, endpos - pos)
-    # Only "\n" can follow: a line ending is never "\r" once the block phase has read the line.
     contents = if endpos < len and :binary.at(input, endpos) == ?\n, do: Strings.rtrim_slice(contents), else: contents
 
     case contents do
@@ -807,12 +750,9 @@ defmodule MDExPure.Parser.Inlines do
     {next_line(subject, nlpos + 1), skip_spaces(input, nlpos + 1), [{:node, node} | tokens]}
   end
 
-  # The offset of the last byte of the line ending whose "\n" is at `nlpos`:
-  # the block phase reads "\r\n" as "\n", and the "\r" counts in the columns.
   @spec eol_end(t(), offset()) :: offset()
   defp eol_end(%{crlf_lines: crlf_lines, line: line}, nlpos), do: if(is_map_key(crlf_lines, line), do: nlpos + 1, else: nlpos)
 
-  # The line after a line ending, which starts at `pos`.
   @spec next_line(t(), offset()) :: t()
   defp next_line(subject, pos), do: %{subject | line: subject.line + 1, column_offset: -pos}
 
@@ -847,9 +787,6 @@ defmodule MDExPure.Parser.Inlines do
 
   defp handle_backslash(subject, startpos, tokens), do: handle_escape(subject, startpos, tokens)
 
-  # `\(` to `\)` is inline math and `\[` to `\]` display math. Math is never
-  # empty, and a backslash before the closing delimiter that another backslash
-  # escapes does not close it.
   @spec handle_latex_math(t(), offset()) :: math_scan()
   defp handle_latex_math(%{input: input} = subject, startpos) do
     case input do
@@ -941,11 +878,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak's `handle_inline_footnote`, for the `^[` at `startpos`. The content
-  # is parsed by a `Subject` of its own, which shares the reference map and
-  # the footnote definitions and nothing else. The number of the footnote is
-  # taken before the content is read, so one that is not a footnote after all
-  # uses a number too.
   @spec handle_inline_footnote(t(), offset(), [token()]) :: step()
   defp handle_inline_footnote(%{input: input} = subject, startpos, tokens) do
     closers = subject.bracket_closers || Map.new(InlineFootnotes.bracket_pairs(input))
@@ -978,9 +910,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # The `Subject` for the content of the inline footnote whose content starts
-  # at `content_start`: it is on the line the parser is on, and its first line
-  # starts where the content does.
   @spec footnote_subject(t(), binary(), offset()) :: t()
   defp footnote_subject(subject, content, content_start) do
     adjusted_line = subject.line - subject.block_line
@@ -1017,8 +946,6 @@ defmodule MDExPure.Parser.Inlines do
     }
   end
 
-  # Whether a node of the content makes an inline footnote of it: anything
-  # but a break and a text of whitespace, which is what Rust's `str::trim` removes.
   @spec footnote_content?(inline()) :: boolean()
   defp footnote_content?(%Text{literal: literal}), do: not whitespace?(literal)
   defp footnote_content?(%SoftBreak{}), do: false
@@ -1029,10 +956,6 @@ defmodule MDExPure.Parser.Inlines do
   defp whitespace?(<<char::utf8, rest::binary>>) when Strings.is_whitespace(char), do: whitespace?(rest)
   defp whitespace?(rest), do: rest == <<>>
 
-  # The definition comrak makes for an inline footnote: it is where the
-  # reference is, and its paragraph starts after the `^[` and ends with the
-  # last node of the content. In a table cell, `EscapedPipes::restore` moves
-  # both as blocks.
   @spec footnote_definition(binary(), [inline()], Sourcepos.t(), Table.positions()) :: MDEx.FootnoteDefinition.t()
   defp footnote_definition(name, nodes, %Sourcepos{start: {line, column} = start, end: stop}, escaped_pipes) do
     %{sourcepos: %Sourcepos{end: content_end}} = List.last(nodes)
@@ -1063,9 +986,6 @@ defmodule MDExPure.Parser.Inlines do
   @spec handle_escape(t(), offset(), [token()]) :: step()
   defp handle_escape(%{input: input} = subject, startpos, tokens) do
     case input do
-      # comrak wraps the character in an `Escaped` node, which `postprocess_text_nodes`
-      # turns back into text unless `escaped_char_spans` is set. The text is at
-      # the character, without the backslash.
       <<_::binary-size(^startpos), ?\\, byte, _::binary>> when ispunct(byte) ->
         text = sourcepos(subject, startpos + 1, startpos + 1)
 
@@ -1156,11 +1076,6 @@ defmodule MDExPure.Parser.Inlines do
     {:node, %Link{url: Strings.clean_autolink(url, kind), title: "", nodes: [text], sourcepos: sourcepos(subject, start, stop - 1)}}
   end
 
-  # The raw HTML that starts at the "<" before `pos`, as the number of bytes it
-  # takes after that "<". `rest` is the input from `pos`.
-  #
-  # As in comrak, once a comment opener is known to have no closer, no later
-  # "<!" starts a comment, a declaration or a CDATA section.
   @spec scan_html(t(), offset(), binary()) :: {matchlen :: pos_integer() | nil, t()}
   defp scan_html(%{unclosed_comment: unclosed} = subject, pos, <<?!, byte, after_byte::binary>> = rest) when unclosed == nil or pos < unclosed do
     case {byte, after_byte} do
@@ -1185,7 +1100,6 @@ defmodule MDExPure.Parser.Inlines do
         closer(subject, :unclosed_cdata, pos, fn ->
           case Scanners.html_cdata(after_byte) do
             nil -> :unopened
-            # The scanner does not read the "]]>", which has to follow.
             matchlen -> if matchlen + 5 <= byte_size(rest), do: {:closed, matchlen + 5}, else: :unclosed
           end
         end)
@@ -1194,7 +1108,6 @@ defmodule MDExPure.Parser.Inlines do
         closer(subject, :unclosed_declaration, pos, fn ->
           case Scanners.html_declaration(binary_part(rest, 1, byte_size(rest) - 1)) do
             nil -> :unopened
-            # 2 for the "!" and the ">", which the scanner does not read.
             matchlen -> if matchlen + 2 <= byte_size(rest), do: {:closed, matchlen + 2}, else: :unclosed
           end
         end)
@@ -1203,7 +1116,6 @@ defmodule MDExPure.Parser.Inlines do
 
   defp scan_html(subject, pos, <<??, _, _::binary>> = rest) do
     closer(subject, :unclosed_pi, pos, fn ->
-      # 3 for the "?" and the "?>". The body can be empty.
       matchlen = Scanners.html_processing_instruction(binary_part(rest, 1, byte_size(rest) - 1)) || 0
       if matchlen + 3 <= byte_size(rest), do: {:closed, matchlen + 3}, else: :unclosed
     end)
@@ -1212,8 +1124,6 @@ defmodule MDExPure.Parser.Inlines do
   defp scan_html(subject, _pos, <<_, _, _::binary>> = rest), do: {Scanners.html_tag(rest), subject}
   defp scan_html(subject, _pos, _rest), do: {nil, subject}
 
-  # comrak's `Unclosed::closer`: an opener that has no closer makes every later
-  # opener of its kind fail without a scan, which keeps repeated openers linear.
   @spec closer(t(), unclosed_field(), offset(), closer_scan(len)) :: {len | nil, t()} when len: non_neg_integer()
   defp closer(subject, field, opener, scan) do
     case Map.fetch!(subject, field) do
@@ -1248,10 +1158,6 @@ defmodule MDExPure.Parser.Inlines do
     {subject, pos, [token | tokens]}
   end
 
-  ## Smart punctuation
-
-  # A `"` or `'` with `parse: [smart: true]`: a delimiter run of one, which
-  # `process_emphasis/1` pairs with another, or text.
   @spec handle_quote(t(), offset(), [token()], quote_byte()) :: step()
   defp handle_quote(subject, startpos, tokens, byte) do
     {subject, pos, can_open, can_close} = scan_delims(subject, startpos, byte)
@@ -1264,7 +1170,6 @@ defmodule MDExPure.Parser.Inlines do
     {subject, pos, [token | tokens]}
   end
 
-  # What comrak's `handle_delim` writes for a quote before it is paired.
   @spec quote_text(quote_byte(), can_close :: boolean()) :: binary()
   defp quote_text(?', _can_close), do: "\u2019"
   defp quote_text(?", true), do: "\u201D"
@@ -1274,9 +1179,6 @@ defmodule MDExPure.Parser.Inlines do
   defp left_quote(?'), do: "\u2018"
   defp left_quote(?"), do: "\u201C"
 
-  # Hyphens become em dashes, three hyphens each, and en dashes, two each:
-  # all em dashes when the count divides by 3, all en dashes when it is even,
-  # and otherwise em dashes followed by one or two en dashes.
   @spec handle_hyphen(t(), offset(), [token()]) :: step()
   defp handle_hyphen(%{input: input} = subject, start, tokens) do
     pos = take_while(input, start, ?-)
@@ -1313,26 +1215,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  ## Emphasis and bracket processing
-
-  # comrak walks its delimiter list upwards looking for closers and, from each
-  # closer, downwards for an opener, moving the nodes in between into a new
-  # node. Here the delimiters that can still open are a stack, each with the
-  # tokens that follow it, so a closer finds its opener and the content between
-  # them in one walk down the stack.
-  #
-  # A stack entry is `{{byte, position, length, count, start, can_close, line, base}, tokens}`:
-  # `position` and `length` are those of comrak's `Delimiter`, which do not
-  # change, and `count` is how many delimiters are left, from `start`. `line`
-  # and `base` are those of the delimiter token.
-  #
-  # `openers_bottom` holds, per kind of closer, the position below which no
-  # opener for it exists, which is what keeps the walks linear in total.
-  #
-  # `quotes` is for `parse: [smart: true]`: per kind of quote, the positions of
-  # the quotes that can still open, innermost first, and in `:left` the ones
-  # that a closing quote was paired with. A quote that can open is a
-  # `{:quote, position, sourcepos, byte, can_close}` token until `to_nodes/2`.
   @spec process_emphasis([scanned_token()], post() | nil, task() | nil, t()) :: [parsed()]
   defp process_emphasis(tokens, post, task, %{strikethrough: strikethrough, subscript: subscript, underline: underline}) do
     quotes = %{?" => [], ?' => [], left: %{}, post: post, task: task, strikethrough: strikethrough, subscript: subscript, underline: underline}
@@ -1377,7 +1259,6 @@ defmodule MDExPure.Parser.Inlines do
   defp process_emphasis([token | rest], [], bottom, openers_bottom, quotes),
     do: process_emphasis(rest, [], [token | bottom], openers_bottom, quotes)
 
-  # What is left on the stack is text.
   defp process_emphasis([], stack, bottom, _openers_bottom, quotes) do
     stack
     |> Enum.reverse()
@@ -1385,8 +1266,6 @@ defmodule MDExPure.Parser.Inlines do
     |> top_nodes(quotes)
   end
 
-  # One closer, as `{byte, position, length, count, can_open, line, base}`:
-  # `count` of its delimiters are left, and they end at `position`.
   @spec close_delimiter(closer(), [entry()], bottom :: [resolved_token()], openers_bottom(), quotes()) :: emphasis_state()
   defp close_delimiter({byte, position, length, count, can_open, line, base} = closer, stack, bottom, openers_bottom, quotes) do
     ix = {byte, can_open, rem(length, 3)}
@@ -1404,19 +1283,14 @@ defmodule MDExPure.Parser.Inlines do
 
       {{{^byte, _opener_position, _opener_length, opener_count, _opener_start, _opener_can_close, _opener_line, _opener_base} = opener, tokens},
        between, stack} ->
-        # `insert_emph`: the delimiters between the two are text inside the new node.
         tokens = Enum.reduce(between, tokens, fn {delimiter, tokens}, inside -> tokens ++ [delimiter_text(delimiter) | inside] end)
         use_delims = if byte != ?^ and count >= 2 and opener_count >= 2, do: 2, else: 1
-        # A quote opened after the opener cannot be closed after the closer.
         opener_position = elem(opener, 1)
         quotes = %{quotes | ?" => drop_after(Map.fetch!(quotes, ?"), opener_position), ?' => drop_after(Map.fetch!(quotes, ?'), opener_position)}
         close_delimiter_with(closer, {opener, tokens}, use_delims, stack, bottom, openers_bottom, quotes)
     end
   end
 
-  # A "~" run closes only a run of its own length. Otherwise both runs and
-  # the delimiters between them are text, and none of them opens or closes
-  # anything after that.
   @spec close_delimiter_with(closer(), entry(), use_delims :: 1 | 2, [entry()], bottom :: [resolved_token()], openers_bottom(), quotes()) ::
           emphasis_state()
   defp close_delimiter_with({?~, _, _, count, _, _, _} = closer, {opener, tokens}, use_delims, stack, bottom, openers_bottom, quotes)
@@ -1434,7 +1308,6 @@ defmodule MDExPure.Parser.Inlines do
     count = count - use_delims
     nodes = to_nodes(tokens, quotes)
 
-    # From the first delimiter used of the opener to the last one used of the closer.
     sourcepos = %Sourcepos{start: {opener_line, opener_start + opener_count + 1 + opener_base}, end: {line, position - count + base}}
 
     emph =
@@ -1471,8 +1344,6 @@ defmodule MDExPure.Parser.Inlines do
   defp drop_after([position | positions], opener_position) when position > opener_position, do: drop_after(positions, opener_position)
   defp drop_after(positions, _opener_position), do: positions
 
-  # Walks down the stack to the opener of `closer`. Returns the opener's entry,
-  # the entries above it, lowest first, and the stack below it.
   @spec find_opener([entry()], closer(), offset(), [entry()]) :: {entry(), between :: [entry()], below :: [entry()]} | nil
   defp find_opener(
          [{{opener_byte, opener_position, opener_length, _count, _start, opener_can_close, _line, _base}, _tokens} = entry | stack],
@@ -1483,9 +1354,6 @@ defmodule MDExPure.Parser.Inlines do
        when opener_position >= openers_bottom do
     {byte, _position, length, _count, can_open, _line, _base} = closer
 
-    # Every entry can open. When one of the two runs can both open and close,
-    # their lengths must not add up to a multiple of 3 unless both are one
-    # (rules 9 and 10 of https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis).
     odd_match =
       byte != ?| and (can_open or opener_can_close) and rem(opener_length + length, 3) == 0 and
         not (rem(opener_length, 3) == 0 and rem(length, 3) == 0)
@@ -1501,7 +1369,6 @@ defmodule MDExPure.Parser.Inlines do
   defp push_token([{delimiter, tokens} | stack], bottom, token), do: {[{delimiter, [token | tokens]} | stack], bottom}
   defp push_token([], bottom, token), do: {[], [token | bottom]}
 
-  # `tokens` are reversed, as the tokens they go on.
   @spec push_tokens([entry()], [resolved_token()], [resolved_token()]) :: {[entry()], bottom :: [resolved_token()]}
   defp push_tokens([{delimiter, existing} | stack], bottom, tokens), do: {[{delimiter, tokens ++ existing} | stack], bottom}
   defp push_tokens([], bottom, tokens), do: {[], tokens ++ bottom}
@@ -1665,18 +1532,15 @@ defmodule MDExPure.Parser.Inlines do
     {%{subject | brackets: [{image, pos, false, opener, tokens} | brackets], depth: depth + 1}, pos, []}
   end
 
-  # Drops the innermost bracket, whose opener and tokens become tokens of the scope around it.
   @spec pop_bracket(t(), [token()]) :: {t(), [token(), ...]}
   defp pop_bracket(%{brackets: [{_image, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject, tokens) do
     {%{subject | brackets: brackets, depth: depth - 1, dead_link_openers: min(subject.dead_link_openers, depth - 1)}, splice(tokens, opener, outer)}
   end
 
-  # Not `tokens ++ [opener | outer]`: a bracket closed n levels deep would be copied n times.
   @spec splice([token()], text_token(), [token()]) :: [token(), ...]
   defp splice([], opener, outer), do: [opener | outer]
   defp splice(tokens, opener, outer), do: [{:splice, tokens}, opener | outer]
 
-  # Reversed tokens, with the spliced ones in place, in source order.
   @spec flatten([token()], [scanned_token()]) :: [scanned_token()]
   defp flatten([{:splice, spliced} | tokens], flat), do: flatten(tokens, flatten(spliced, flat))
   defp flatten([token | tokens], flat), do: flatten(tokens, [token | flat])
@@ -1700,8 +1564,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # For `render: [ignore_empty_links: true]`: whether a token of a link text is
-  # anything but spaces and tabs.
   @spec non_blank?(token()) :: boolean()
   defp non_blank?({:text, _sourcepos, literal}), do: not blank_to_line_end?(literal)
   defp non_blank?(_token), do: true
@@ -1741,7 +1603,6 @@ defmodule MDExPure.Parser.Inlines do
     {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "]"} | tokens]}
   end
 
-  # A link destination and title in parentheses, from the "(" at `pos`.
   @spec inline_link(binary(), non_neg_integer(), pos_integer()) :: {stop :: pos_integer(), url :: binary(), title :: binary()} | nil
   defp inline_link(input, len, pos) when pos < len do
     with ?( <- :binary.at(input, pos),
@@ -1765,13 +1626,10 @@ defmodule MDExPure.Parser.Inlines do
   @spec spacechars(binary(), non_neg_integer(), offset()) :: non_neg_integer()
   defp spacechars(input, len, pos), do: Scanners.spacechars(binary_part(input, pos, len - pos)) || 0
 
-  # A full (`[text][label]`), collapsed (`[text][]`) or shortcut (`[text]`)
-  # reference, from after the "]" that closes the text.
   @spec reference_link(t(), offset(), offset(), bracket_after :: boolean()) :: {stop :: offset(), url :: binary(), title :: binary(), refmap()} | nil
   defp reference_link(%{input: input, refmap: refmap}, initial_pos, position, bracket_after) do
     {label, pos} =
       case link_label(input, initial_pos) do
-        # The text is the label, unless a bracket was opened inside it.
         {<<>>, pos} when not bracket_after -> {binary_part(input, position, initial_pos - 1 - position), pos}
         {label, pos} -> {label, pos}
         nil when not bracket_after -> {binary_part(input, position, initial_pos - 1 - position), initial_pos}
@@ -1797,7 +1655,6 @@ defmodule MDExPure.Parser.Inlines do
        ) do
     {:text, %{start: start}, _literal} = opener
     nodes = process_emphasis(flatten(tokens, []), nil, nil, subject)
-    # From the opening bracket to the last byte of the destination or label.
     sourcepos = %Sourcepos{start: start, end: {subject.line, pos + subject.column_offset + subject.line_offset}}
 
     node =
@@ -1808,26 +1665,17 @@ defmodule MDExPure.Parser.Inlines do
     {subject, node} = adjust_node_newlines(subject, node, pos, pos - after_link_text_pos, 0)
     {subject, node, pos} = if subject.link_attributes, do: handle_potential_attribute(subject, node, pos), else: {subject, node, pos}
     depth = depth - 1
-    # A link cannot hold a link: the brackets still open cannot become one.
     dead_link_openers = if image, do: min(subject.dead_link_openers, depth), else: depth
 
     {%{subject | brackets: brackets, depth: depth, dead_link_openers: dead_link_openers}, pos, [{:node, node} | outer]}
   end
 
-  ## Source positions
-
-  # comrak's `Subject::make_inline`: the position of the bytes `start..stop`
-  # of the input, both included, on the line the parser is on.
   @spec sourcepos(t(), offset(), offset()) :: Sourcepos.t()
   defp sourcepos(%{line: line, column_offset: column_offset, line_offset: line_offset}, start, stop) do
     base = column_offset + line_offset + 1
     %Sourcepos{start: {line, start + base}, end: {line, stop + base}}
   end
 
-  # For a node that can span lines without the parser reading a line ending:
-  # a code span, raw HTML, a link destination. `pos` is the offset after the
-  # node, and the line endings are counted in the `matchlen` bytes that end
-  # `extra` bytes before `pos`.
   @spec adjust_node_newlines(t(), spanning, offset(), non_neg_integer(), non_neg_integer()) :: {t(), spanning} when spanning: spanning_node()
   defp adjust_node_newlines(%{input: input} = subject, node, pos, matchlen, extra) do
     start = pos - matchlen - extra
@@ -1872,8 +1720,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  ## Input scanning
-
   @spec skip_spaces(binary(), offset()) :: offset()
   defp skip_spaces(input, pos) do
     case input do
@@ -1882,7 +1728,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # The offset after the run of `byte` that starts at `pos`.
   @spec take_while(binary(), offset(), byte()) :: offset()
   defp take_while(input, pos, byte) do
     <<_::binary-size(^pos), rest::binary>> = input
@@ -1893,10 +1738,6 @@ defmodule MDExPure.Parser.Inlines do
   defp take_while_run(<<byte, rest::binary>>, pos, byte), do: take_while_run(rest, pos + 1, byte)
   defp take_while_run(_rest, pos, _byte), do: pos
 
-  # The offset after the backtick run that closes a code span opened by
-  # `openticklength` backticks. `backticks` remembers where the last run of each
-  # length seen starts: once a scan has reached the end of the input, it says
-  # without a scan that a run length has no closer left.
   @spec scan_to_closing_backtick(t(), offset(), pos_integer()) :: {offset() | nil, t()}
   defp scan_to_closing_backtick(subject, _pos, openticklength) when openticklength > @maxbackticks, do: {nil, subject}
 
@@ -1983,7 +1824,6 @@ defmodule MDExPure.Parser.Inlines do
   defp char_at(input, pos) do
     case input do
       <<_::binary-size(^pos), char::utf8, _::binary>> -> read_char(char)
-      # Not reached with valid UTF-8, which is all comrak can be given.
       _ -> 0xFFFD
     end
   end
@@ -1992,7 +1832,6 @@ defmodule MDExPure.Parser.Inlines do
   defp read_char(0), do: 0xFFFD
   defp read_char(char), do: char
 
-  # The offset after the run of `byte` that starts at `pos`, and whether the run can open and close emphasis.
   @spec scan_delims(t(), offset(), emphasis_byte() | quote_byte()) :: {t(), offset(), can_open :: boolean(), can_close :: boolean()}
   defp scan_delims(%{input: input, len: len, skip: skip} = subject, startpos, byte) do
     {before_char, before_pos, before_char_walk} = get_before_char(input, startpos, skip, subject.before_char_walk)
@@ -2050,14 +1889,10 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # comrak's `is_cmark_punctuation`: the general categories P and S.
   @spec cmark_punctuation?(char()) :: boolean()
   defp cmark_punctuation?(char) when char < 0x80, do: ispunct(char)
   defp cmark_punctuation?(char), do: Unicode.punctuation?(char)
 
-  ## Links
-
-  # The raw label that starts with the "[" at `startpos`, trimmed, and the offset after its "]".
   @spec link_label(binary(), offset()) :: {label :: binary(), stop :: pos_integer()} | nil
   defp link_label(input, startpos) do
     with <<_::binary-size(^startpos), ?[, rest::binary>> <- input,
@@ -2076,9 +1911,6 @@ defmodule MDExPure.Parser.Inlines do
   defp link_label_end(<<_, rest::binary>>, pos, length), do: link_label_end(rest, pos + 1, length + 1)
   defp link_label_end(<<>>, _pos, _length), do: nil
 
-  # The link destination at the start of `input`, as its text and the bytes it
-  # takes, or `nil`. A destination in `<>` is returned without them. As in
-  # comrak, one whose ">" is the last byte of the input is not a destination.
   @spec manual_scan_link_url(binary()) :: destination() | nil
   defp manual_scan_link_url(<<?<, rest::binary>> = input), do: pointy_link_url(rest, 1, input)
   defp manual_scan_link_url(input), do: manual_scan_link_url_2(input)
@@ -2090,7 +1922,6 @@ defmodule MDExPure.Parser.Inlines do
   defp pointy_link_url(<<_, rest::binary>>, i, input), do: pointy_link_url(rest, i + 1, input)
   defp pointy_link_url(<<>>, _i, _input), do: nil
 
-  # Parentheses nest up to 32 deep.
   @spec manual_scan_link_url_2(binary()) :: destination() | nil
   defp manual_scan_link_url_2(input), do: link_url(input, 0, 0, input)
 
@@ -2132,9 +1963,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # The title after a destination and the offset after the line it ends. When
-  # the title is followed by something else on its line, the definition ends
-  # with the destination, if that ends a line.
   @spec reference_title(binary(), offset()) :: {title :: binary(), stop :: offset() | nil}
   defp reference_title(content, beforetitle) do
     pos = spnl(content, beforetitle)
@@ -2158,7 +1986,6 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  # The offset after the line ending at `pos`, the end of the input being one, or `nil`.
   @spec skip_line_end(binary(), offset()) :: offset() | nil
   defp skip_line_end(input, pos) do
     case input do

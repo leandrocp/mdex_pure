@@ -1,15 +1,6 @@
 defmodule MDExPure.Parser.Blocks do
   @moduledoc false
 
-  # The block phase of comrak's parser (src/parser/mod.rs), with its function
-  # names. comrak mutates a tree of nodes and follows the chain of open last
-  # children. Here the open blocks are a list, the deepest block first and the
-  # document last, and a block joins its parent's children when it is closed.
-  #
-  # `unmatched` counts the blocks at the top of that list that the current
-  # line did not continue. They stay open until the line turns out not to be a
-  # lazy paragraph continuation, as in comrak.
-
   import MDExPure.Strings, only: [isspace: 1]
 
   alias MDExPure.Entity
@@ -29,7 +20,6 @@ defmodule MDExPure.Parser.Blocks do
   @code_indent 4
   @max_nesting_depth 100
   @max_ref_size_floor 100_000
-  # comrak's `table::MAX_AUTOCOMPLETED_CELLS`.
   @max_autocompleted_cells_floor 500_000
   @max_grid_table_depth 5
 
@@ -758,7 +748,6 @@ defmodule MDExPure.Parser.Blocks do
       stack: [root],
       unmatched: 0,
       line: "",
-      # Whether the line has a tab. Without one, every byte is one column.
       line_has_tab: false,
       offset: 0,
       column: 0,
@@ -774,8 +763,6 @@ defmodule MDExPure.Parser.Blocks do
       marker_run: nil,
       close_fence: nil,
       callout_titles: 0,
-      # One key for every extension: with more than 32 keys this map is a hash
-      # map, which made `parse_document` 15% slower on every document.
       enabled: %{
         phoenix_heex: Map.get(options.extension, :phoenix_heex, false),
         spoiler: Map.get(options.extension, :spoiler, false),
@@ -791,18 +778,14 @@ defmodule MDExPure.Parser.Blocks do
       },
       grid_table_suppressed: false,
       grid_table_depth: 0,
-      # `{line, start, eol}` for every content line of a grid table cell.
       cell_line_ends: [],
       heex_block_depth: 0,
       last_line_length: 0,
       last_content_line_end: {0, 0},
       refmap: refmap,
-      # The cells added to rows that are shorter than their header row.
       autocompleted_cells: 0,
       max_autocompleted_cells: max_autocompleted_cells,
-      # The cells of the line, when an open table was asked whether the line continues it.
       table_row: nil,
-      # The lines that end in "\r\n", as keys.
       crlf_lines: %{},
       options: options
     }
@@ -898,8 +881,6 @@ defmodule MDExPure.Parser.Blocks do
     p |> process_line(binary_part(md, ix, eol - ix)) |> feed(md, eol, size)
   end
 
-  # `column` is the column the line starts at, which is not 0 for a line of a
-  # grid table cell.
   @spec process_line(parser(), line(), column()) :: parser()
   defp process_line(p, line, column \\ 0) do
     size = byte_size(line)
@@ -948,11 +929,6 @@ defmodule MDExPure.Parser.Blocks do
     }
   end
 
-  ## Check open blocks
-
-  # A grid table that the line does not continue has ended. When its lines draw
-  # no grid, they are parsed again as other blocks, and the line is matched
-  # against the blocks that leaves open.
   @spec check_open_blocks_resolving(parser(), column()) :: matched()
   defp check_open_blocks_resolving(p, column) do
     case check_open_blocks(p) do
@@ -1004,8 +980,7 @@ defmodule MDExPure.Parser.Blocks do
 
   defp continues(p, %{type: :html_block, block_type: type}, _rest), do: {type <= 5 or not p.blank, p}
   defp continues(p, %{type: :paragraph}, _rest), do: {not p.blank, p}
-  # comrak splits the line into cells here (`table::matches`) and again in
-  # `try_opening_row`. Nothing moves the offset in between, so the cells are kept.
+
   defp continues(p, %{type: :table}, _rest) do
     row = Table.row(rest(p.line, p.first_nonspace), p.enabled.spoiler)
     {row != nil, %{p | table_row: row}}
@@ -1130,7 +1105,6 @@ defmodule MDExPure.Parser.Blocks do
         else: 0
 
     if matched >= code_block.fence_length do
-      # A fenced code block is a leaf, so it is the deepest open block.
       [top | below] = p.stack
       p = advance_offset(%{p | stack: [%{top | closed: true} | below]}, matched, false)
       {:done, close_top(p)}
@@ -1154,8 +1128,6 @@ defmodule MDExPure.Parser.Blocks do
   defp skip_fence_offset(p, i) do
     if space_or_tab?(byte_at(p.line, p.offset)), do: p |> advance_offset(1, true) |> skip_fence_offset(i - 1), else: p
   end
-
-  ## Open new blocks
 
   @spec lazy_callout_candidate?(parser()) :: boolean()
   defp lazy_callout_candidate?(%{unmatched: unmatched, blank: false, stack: [%{type: :callout, start: {line, _column}} = callout | _]} = p)
@@ -1181,8 +1153,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # The order comrak tries the block starts in. Each handler returns the parser
-  # with the new block opened, or nil.
   @spec open_new_block(parser(), block(), boolean(), boolean(), boolean()) :: {boolean(), parser()}
   defp open_new_block(p, container, indented, all_matched, maybe_lazy) do
     opened =
@@ -1203,7 +1173,6 @@ defmodule MDExPure.Parser.Blocks do
     if opened do
       {true, opened}
     else
-      # A failed thematic break scan still records where it stopped.
       {found, p} = if indented, do: {false, p}, else: handle_thematic_break(p, container, all_matched)
 
       cond do
@@ -1377,8 +1346,6 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_description_list(_p), do: nil
 
-  # comrak never finalizes a paragraph that the next line turns into a term, so
-  # the link reference definitions it starts with stay in it.
   @spec parse_desc_list_details(parser(), pos_integer()) :: parser() | nil
   defp parse_desc_list_details(%{unmatched: 0, stack: [%{type: :paragraph} = paragraph | below]} = p, padding) do
     open_description_term(%{p | stack: below}, %{paragraph | end: {p.line_number - 1, p.last_line_length}}, padding, true)
@@ -1415,9 +1382,6 @@ defmodule MDExPure.Parser.Blocks do
     add_child(%{p | stack: [%{item | start: paragraph.start, children: [term]} | below]}, :description_details, column)
   end
 
-  # comrak's `reanchor_link_ref_defs` stops at the newest group of definitions
-  # that does not move, and the group after the paragraph is newer than every
-  # group that would.
   @spec open_description_list(parser(), paragraph_block(), pos_integer()) :: {paragraph_block(), parser()}
   defp open_description_list(p, %{link_ref_defs_after: _} = paragraph, column) do
     case p.stack do
@@ -1561,7 +1525,6 @@ defmodule MDExPure.Parser.Blocks do
     setext = !option(p, :parse, :ignore_setext) && Scanners.setext_heading_line(rest(p.line, p.first_nonspace))
 
     if setext do
-      # The paragraph was continued by this line, so it is the deepest open block.
       [paragraph | below] = p.stack
       {has_content, paragraph, p} = resolve_reference_link_definitions(p, paragraph)
 
@@ -1679,7 +1642,6 @@ defmodule MDExPure.Parser.Blocks do
     %{list_type: type, marker_offset: 0, padding: 0, start: start, delimiter: delimiter, bullet_char: bullet_char, tight: false, is_task_list: false}
   end
 
-  # At most nine digits, as in comrak.
   @spec list_start(line(), offset(), non_neg_integer(), 0..9) :: {start :: non_neg_integer(), after_digits :: offset()}
   defp list_start(line, pos, start, digits) do
     case byte_at(line, pos) do
@@ -1688,9 +1650,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # A marker ends at a space, a tab or the end of the line (comrak's `isspace`,
-  # which has no vertical tab and no form feed). An empty item cannot interrupt
-  # a paragraph.
   @spec marker_end?(line(), offset(), boolean()) :: boolean()
   defp marker_end?(line, pos, interrupts_paragraph) do
     case byte_at(line, pos) do
@@ -1720,12 +1679,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  ## Grid tables (comrak's src/parser/grid_table/mod.rs and src/parser/fragments.rs)
-
-  # A `+---+` line opens a grid table, which keeps every line it is given until
-  # it ends. Only then is it known whether the lines draw a grid: when they do,
-  # the lines of each cell are parsed as a document of their own, and when they
-  # do not, the lines are parsed again as if grid tables were off.
   @spec handle_grid_table(parser(), block(), boolean(), boolean()) :: parser() | nil
   defp handle_grid_table(%{enabled: %{grid_table: true}, grid_table_suppressed: false} = p, container, false, false) do
     if p.grid_table_depth < @max_grid_table_depth and not p.blank and container.type != :table and
@@ -1736,8 +1689,6 @@ defmodule MDExPure.Parser.Blocks do
 
   defp handle_grid_table(_p, _container, _indented, _maybe_lazy), do: nil
 
-  # `text` is the line after the markers of the containers, which starts at
-  # byte `byte` and column `column`. The table starts at `table_byte`.
   @spec add_grid_table_line(parser()) :: parser()
   defp add_grid_table_line(%{stack: [table | below]} = p) do
     line = %{
@@ -1772,7 +1723,6 @@ defmodule MDExPure.Parser.Blocks do
   @spec replay_holder() :: document_block()
   defp replay_holder, do: block(:document, {1, 1}, {1, 1})
 
-  # The blocks the lines open stay open, as the blocks the next line is matched against.
   @spec reject_ended_grid_table(parser()) :: parser()
   defp reject_ended_grid_table(%{stack: [table, parent | below]} = p) do
     fragments = replay_fragments(table)
@@ -1835,14 +1785,11 @@ defmodule MDExPure.Parser.Blocks do
     {cell, %{p | cell_line_ends: ends ++ p.cell_line_ends}}
   end
 
-  # A row or a cell without a content line is at the border above it, with an end before its start.
   @spec empty_start(grid_table_line()) :: position()
   defp empty_start(line), do: {line.line, line.table_byte + 1}
   @spec empty_end(grid_table_line()) :: position()
   defp empty_end(line), do: {line.line, line.table_byte}
 
-  # The text of a cell on one line, without the space or the last column of a
-  # tab after the border.
   @spec cell_fragment(grid_table_line(), byte_range(), non_neg_integer()) :: fragment()
   defp cell_fragment(line, {start, stop}, left) do
     text = Layout.trim_end(binary_part(table_text(line), start, stop - start))
@@ -1860,9 +1807,6 @@ defmodule MDExPure.Parser.Blocks do
     %{text: text, eol: "\n", line: line.line, byte: byte, column: column}
   end
 
-  # comrak's `parse_fragments`: the blocks of `fragments`, each `text`, `eol`
-  # and where the text starts in the document (`line`, `byte`, `column`), as
-  # the children of `container`.
   @spec parse_fragments(parser(), root_block(), [fragment()], boolean()) :: {root_block(), parser()}
   defp parse_fragments(p, container, fragments, suppress_grid_tables) do
     child = p |> fragment_parser(container, fragments, suppress_grid_tables) |> finalize_blocks()
@@ -1898,9 +1842,6 @@ defmodule MDExPure.Parser.Blocks do
     %{p | refmap: child.refmap, autocompleted_cells: child.autocompleted_cells, cell_line_ends: ends ++ p.cell_line_ends}
   end
 
-  # The child parser counts lines from 1 and columns from the start of each
-  # fragment. This moves a block and what it holds to the lines and bytes of
-  # the document.
   @spec remap(block, tuple_of(fragment())) :: block when block: block()
   defp remap(%{start: {line, _column} = start, end: stop} = block, fragments) do
     {offsets, _line} =
@@ -1943,9 +1884,6 @@ defmodule MDExPure.Parser.Blocks do
     {fragment.line, fragment.byte + column}
   end
 
-  # comrak's `place_cell_line_ends`: a line break at the end of a line of a
-  # grid table cell is at the border that ends the cell on that line, where
-  # the line of the cell ends, and not at the line ending of the document.
   @spec place_cell_line_ends(MDExPure.Document.t(), [cell_line_end()]) :: MDExPure.Document.t()
   defp place_cell_line_ends(document, []), do: document
 
@@ -1962,8 +1900,6 @@ defmodule MDExPure.Parser.Blocks do
     document
   end
 
-  # For every `{start, eol}`, the index of the nearest one before it that ends
-  # at or after its start, which is the cell line it is nested in.
   @spec enclosing_cell_lines([cell_line_span()], non_neg_integer(), [{index :: non_neg_integer(), cell_line_span()}], [non_neg_integer() | nil]) :: [
           non_neg_integer() | nil
         ]
@@ -1981,8 +1917,6 @@ defmodule MDExPure.Parser.Blocks do
     enclosing_cell_lines(ends, index + 1, [{index, line_end} | open], [parent | parents])
   end
 
-  # Returns the node and, when it is a soft break that moved, where it was and
-  # the column it moved to: a node that starts with it starts there too.
   @spec place_cell_line_end(node, cell_lines_by_line()) :: {node, moved() | nil} when node: MDExPure.ast_node()
   defp place_cell_line_end(%module{sourcepos: %{start: {line, column} = start} = sourcepos} = node, by_line)
        when module in [MDEx.SoftBreak, MDEx.LineBreak] do
@@ -2008,7 +1942,6 @@ defmodule MDExPure.Parser.Blocks do
 
   defp place_cell_line_end(node, _by_line), do: {node, nil}
 
-  # The number of cell lines that start at or before `column`.
   @spec last_start_at_or_before(tuple_of(cell_line_span()), pos_integer(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   defp last_start_at_or_before(_ends, _column, low, high) when low >= high, do: low
 
@@ -2030,11 +1963,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  ## Tables (comrak's src/parser/table.rs)
-
-  # A paragraph becomes a table when a delimiter row follows a header row, and
-  # a table gets a row from each line that splits into cells. Both are tried
-  # last, so a line that starts another block ends the table.
   @spec handle_table(parser(), block(), boolean()) :: parser() | nil
   defp handle_table(p, container, indented) do
     if not indented and option(p, :extension, :table) do
@@ -2046,8 +1974,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # The paragraph was continued by this line, so it is the deepest open block.
-  # Its last line is the header row. The lines before it stay a paragraph.
   @spec try_opening_header(parser()) :: parser() | nil
   defp try_opening_header(%{stack: [paragraph, parent | below]} = p) do
     line = rest(p.line, p.first_nonspace)
@@ -2088,15 +2014,11 @@ defmodule MDExPure.Parser.Blocks do
 
         %{p | stack: [table, parent | below]}
       else
-        # The paragraph is not tried again: comrak's `table_visited`.
         _no_table -> %{p | stack: [Map.put(paragraph, :table_visited, true), parent | below]}
       end
     end
   end
 
-  # comrak inserts the lines before the header row as a paragraph that is never
-  # finalized: link reference definitions in it stay text. The backslash of
-  # every `\|` in it is removed, as in a cell.
   @spec try_inserting_table_header_paragraph(parent, paragraph_block(), binary(), Table.row()) :: {parent, paragraph_block()}
         when parent: container_block()
   defp try_inserting_table_header_paragraph(parent, paragraph, content, %{paragraph_offset: paragraph_offset, row_start: row_start}) do
@@ -2126,7 +2048,6 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec try_opening_row(parser(), table_block()) :: parser() | nil
   defp try_opening_row(p, table) do
-    # The table is the container, so `continues/3` split this line into `table_row`.
     this_row = if p.blank or p.autocompleted_cells > p.max_autocompleted_cells, do: nil, else: p.table_row
 
     if this_row do
@@ -2143,13 +2064,11 @@ defmodule MDExPure.Parser.Blocks do
           {[table_cell(cell, {line, start_column + cell.start_offset}, {line, end_column}, offset) | cells], parsed_cells + 1, end_column}
         end)
 
-      # A row that is shorter than the header row gets empty cells.
       autocompleted = List.duplicate(block(:table_cell, {line, last_column + 1}, {line, last_column}, %{escaped_pipes: []}), columns - parsed_cells)
 
       p = add_child(p, :table_row, start_column, %{header: false, children: autocompleted ++ cells})
       p = advance_offset(%{p | autocompleted_cells: p.autocompleted_cells + columns - parsed_cells}, p.curline_end_col - p.offset, false)
 
-      # comrak's `adjust_table_counters`.
       [row, table | below] = p.stack
 
       table = %{
@@ -2222,9 +2141,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # comrak appends the child to the container and closes the unmatched blocks
-  # when it adds the line's text. A new block goes on top of the open list
-  # here, so they are closed first; nothing reads them in between.
   @spec add_child(parser(), block_type(), pos_integer(), block_data()) :: parser()
   defp add_child(p, type, start_column, data \\ %{}) do
     p = p |> close_unmatched_blocks() |> make_room(type)
@@ -2281,13 +2197,6 @@ defmodule MDExPure.Parser.Blocks do
     %{p | stack: [parent | below], unmatched: max(p.unmatched - 1, 0)}
   end
 
-  # With `parse: [leave_link_reference_definitions: true]`, the definitions
-  # taken off a paragraph that has nothing else go where it was. comrak inserts
-  # definitions once every block is closed (`insert_link_ref_defs`), so that no
-  # rule that looks at the children of a block sees them. Until then they wait
-  # on the block they go after (`LinkRefDefAnchor::After`) or, without one, on
-  # the block they are the first children of (`FirstIn`), the last one first.
-  # The definitions of a paragraph that is kept wait on it, in `:link_ref_defs` (`Before`).
   @spec anchor_link_ref_defs(parent, link_ref_defs()) :: parent when parent: container_block()
   defp anchor_link_ref_defs(%{children: [previous | children]} = parent, defs) do
     %{parent | children: [Map.update(previous, :link_ref_defs_after, defs, &(defs ++ &1)) | children]}
@@ -2298,15 +2207,11 @@ defmodule MDExPure.Parser.Blocks do
   @spec container(parser()) :: block()
   defp container(p), do: Enum.at(p.stack, p.unmatched)
 
-  ## Add text to container
-
   @spec add_text_to_container(parser(), boolean()) :: parser()
   defp add_text_to_container(p, lazy_callout) do
     p = find_first_nonspace(p)
     {unmatched, [container | ancestors]} = Enum.split(p.stack, p.unmatched)
 
-    # The container's last child is the unmatched block right above it when
-    # there is one, and its last closed child otherwise.
     {unmatched, container} =
       cond do
         not p.blank ->
@@ -2403,7 +2308,6 @@ defmodule MDExPure.Parser.Blocks do
     {line, closed} = chop_trailing_hashes(p.line)
     p = %{p | stack: [%{heading | closed: closed} | below]}
 
-    # `###     ###` chops to `###`, which is shorter than first_nonspace: no text to add.
     if p.first_nonspace <= byte_size(line), do: p |> advance_offset(p.first_nonspace - p.offset, false) |> add_line(line), else: p
   end
 
@@ -2422,7 +2326,6 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec add_line(parser(), line()) :: parser()
   defp add_line(%{stack: [block | below]} = p, line) do
-    # Keep the end column of the line as written, before a tab is expanded.
     block =
       if not p.blank and block.type in [:code_block, :html_block, :heex_block, :math_block, :multiline_comment],
         do: %{block | end: {p.line_number, p.curline_end_col}},
@@ -2443,8 +2346,6 @@ defmodule MDExPure.Parser.Blocks do
 
     block =
       if p.offset < byte_size(line) do
-        # The offsets say how much was stripped from the start of each line,
-        # which is what gives inline nodes their columns.
         %{block | content: [line_text(rest(line, p.offset)) | block.content], offsets: [p.offset | block.offsets]}
       else
         block
@@ -2486,8 +2387,6 @@ defmodule MDExPure.Parser.Blocks do
       else: {line, false}
   end
 
-  ## Finalize
-
   @spec finalize_document(parser()) :: MDExPure.Document.t()
   defp finalize_document(p) do
     p = finalize_blocks(p)
@@ -2520,9 +2419,6 @@ defmodule MDExPure.Parser.Blocks do
     place_cell_line_ends(node, p.cell_line_ends)
   end
 
-  # With `parse: [sourcepos_chars: true]`, the columns of every `sourcepos`
-  # count characters and not bytes. `columns` keeps, per line that has a node,
-  # what its byte columns convert to.
   @spec convert_sourcepos_columns_to_chars(MDExPure.Document.t(), binary()) :: MDExPure.Document.t()
   defp convert_sourcepos_columns_to_chars(document, md) do
     {document, _columns} = convert_sourcepos(document, md |> lines_with_endings() |> List.to_tuple(), %{})
@@ -2563,8 +2459,6 @@ defmodule MDExPure.Parser.Blocks do
     {{line, char_col(char_columns, column)}, columns}
   end
 
-  # comrak's `CharColumns`: for a line that is not ASCII, how many characters
-  # start in its first n bytes, for every n up to its size.
   @spec char_columns(line()) :: char_columns()
   defp char_columns(line) do
     if ascii?(line) do
@@ -2581,13 +2475,11 @@ defmodule MDExPure.Parser.Blocks do
   defp ascii?(<<byte, rest::binary>>) when byte < 0x80, do: ascii?(rest)
   defp ascii?(rest), do: rest == <<>>
 
-  # A column after the end of the line is the one after its last character.
   @spec char_col(char_columns(), pos_integer()) :: non_neg_integer()
   defp char_col({:ascii, size}, byte_col), do: min(byte_col, size + 1)
   defp char_col({:starts, starts}, byte_col) when byte_col < tuple_size(starts), do: elem(starts, byte_col)
   defp char_col({:starts, starts}, _byte_col), do: elem(starts, tuple_size(starts) - 1) + 1
 
-  # The lines of the document, each with its line ending.
   @spec lines_with_endings(binary()) :: [line()]
   defp lines_with_endings(md) do
     {lines, start} =
@@ -2602,16 +2494,12 @@ defmodule MDExPure.Parser.Blocks do
   defp finalize_blocks(%{stack: [_document]} = p), do: p
   defp finalize_blocks(p), do: p |> close_top() |> finalize_blocks()
 
-  # Returns the closed block. For a paragraph that held nothing but link
-  # reference definitions, returns `{:link_ref_defs, definitions}` when they
-  # are kept and `nil` otherwise.
   @spec finalize(parser(), block()) :: {closed(), parser()}
   defp finalize(p, block) do
     last_content_end = block.end
 
     block_end =
       cond do
-        # These set their end themselves.
         block.type in [:thematic_break, :table, :table_row, :multiline_comment] ->
           block.end
 
@@ -2680,7 +2568,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # The first line of the content is what follows the opening `$$`.
   defp finalize(p, %{type: :math_block} = math_block, last_content_end) do
     literal =
       case :binary.split(content(math_block), "\n") do
@@ -2715,7 +2602,6 @@ defmodule MDExPure.Parser.Blocks do
 
   defp finalize(p, block, _last_content_end), do: {block, p}
 
-  # comrak's `Parse::default_info`: `parse: [default_info_string: _]`, trimmed.
   @spec default_info(parser()) :: binary()
   defp default_info(p) do
     case option(p, :parse, :default_info_string) do
@@ -2727,10 +2613,6 @@ defmodule MDExPure.Parser.Blocks do
   @spec content(block()) :: binary()
   defp content(block), do: block.content |> Enum.reverse() |> IO.iodata_to_binary()
 
-  # Takes the link reference definitions off the start of a paragraph and
-  # returns whether anything is left. With
-  # `parse: [leave_link_reference_definitions: true]` the definitions are added
-  # to `:link_ref_defs` of the paragraph, the last one first.
   @spec resolve_reference_link_definitions(parser(), paragraph_block()) :: {has_content :: boolean(), paragraph_block(), parser()}
   defp resolve_reference_link_definitions(p, paragraph) do
     content = content(paragraph)
@@ -2763,7 +2645,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # `found` holds `{offset, size, definition}` for every definition that was added to the reference map, the last one first.
   @spec parse_references(binary(), offset(), non_neg_integer(), Inlines.refmap(), [found_definition()]) ::
           {offset(), indent :: non_neg_integer(), Inlines.refmap(), [found_definition()]}
   defp parse_references(content, pos, indent, refmap, found) do
@@ -2785,8 +2666,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # The definitions as blocks, the last one first. A definition is at its
-  # bytes in the document, without the line ending after it.
   @spec link_ref_defs([found_definition()], binary(), tuple_of(offset()), pos_integer()) :: link_ref_defs()
   defp link_ref_defs(found, content, offsets, start_line) do
     {defs, _cursor} =
@@ -2801,9 +2680,6 @@ defmodule MDExPure.Parser.Blocks do
     defs
   end
 
-  # comrak's `LineCursor::seek`: the line and column of the byte at `ix` of the
-  # content of a paragraph. The cursor is the line of the paragraph it is on
-  # and the offset that line starts at, and it only moves forward.
   @spec seek(line_cursor(), binary(), tuple_of(offset()), pos_integer(), offset()) :: {position(), line_cursor()}
   defp seek({line, start}, content, offsets, start_line, ix) do
     case :binary.match(content, "\n", scope: {start, ix - start}) do
@@ -2812,11 +2688,6 @@ defmodule MDExPure.Parser.Blocks do
     end
   end
 
-  # comrak's `insert_link_ref_defs`: puts the definitions among the children
-  # of their parents, and moves the end of the parent and of the blocks around
-  # it to the end of the last definition, up to the first block that ends later.
-  #
-  # Returns the block and the end that the block around it has to reach, or `nil`.
   @spec insert_link_ref_defs(block) :: {block, position() | nil} when block: block()
   defp insert_link_ref_defs(block) do
     {first, block} = Map.pop(block, :link_ref_defs_first, [])
@@ -2828,7 +2699,6 @@ defmodule MDExPure.Parser.Blocks do
         {child, child_stop} = insert_link_ref_defs(child)
         {before, child} = Map.pop(child, :link_ref_defs, [])
         {following, child} = Map.pop(child, :link_ref_defs_after, [])
-        # `nil` sorts before every position.
         {following ++ [child | before ++ children], Enum.max([stop, child_stop, last_end(before), last_end(following)])}
       end)
 
@@ -2850,7 +2720,6 @@ defmodule MDExPure.Parser.Blocks do
     tight
   end
 
-  # Children are held last first, so only the head has no next sibling.
   @spec loosening_child?([block()], boolean()) :: boolean()
   defp loosening_child?(children, item_has_next) do
     {_has_next, loosens} =
@@ -2870,10 +2739,6 @@ defmodule MDExPure.Parser.Blocks do
 
   defp ends_with_blank_line?(_block), do: false
 
-  # Returns the items of the description list with the tight `item` added, the
-  # last one first. An item with a term starts a group. A blank line between
-  # two blocks of the details makes the item loose, and with it the items
-  # before it in its group.
   @spec loosen_description_item(description_item_block(), [description_item_block()]) :: [description_item_block(), ...]
   defp loosen_description_item(%{children: [details | term]} = item, previous) do
     gap = match?([_last | _], details.children) and Enum.any?(tl(details.children), &ends_with_blank_line?/1)
@@ -2892,10 +2757,6 @@ defmodule MDExPure.Parser.Blocks do
 
   defp loosen_description_group(_term, previous), do: previous
 
-  ## Nodes
-
-  # Inlines are parsed here, after every link reference definition is known,
-  # in document order, as comrak's process_inlines does.
   @spec to_node(block(), Inlines.refmap(), context()) :: {block_node(), Inlines.refmap()}
   defp to_node(%{type: :document} = block, refmap, context) do
     {nodes, refmap} = to_nodes(block.children, refmap, context)
@@ -3009,8 +2870,6 @@ defmodule MDExPure.Parser.Blocks do
     {struct!(MDEx.List, list_fields(list, nodes, block)), refmap}
   end
 
-  # comrak looks for the task marker once the footnote definitions have left
-  # the item, so the paragraph after them is its first child.
   defp to_node(%{type: :item} = block, refmap, %{item_task: :item} = context) do
     {footnotes, children} =
       block.children |> Enum.reverse() |> Enum.split_while(&(context.footnotes_leave_items and &1.type == :footnote_definition))
@@ -3181,8 +3040,6 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec sourcepos(block()) :: MDEx.Sourcepos.t()
   defp sourcepos(block), do: %MDEx.Sourcepos{start: block.start, end: block.end}
-
-  ## Bytes
 
   @spec option(parser(), :extension | :parse | :render, atom()) :: term()
   defp option(p, group, key), do: p.options |> Map.fetch!(group) |> Map.get(key, false)

@@ -1,23 +1,6 @@
 defmodule MDExPure.Scanners do
   @moduledoc false
 
-  # Port of the rules of comrak 1.4.0's src/scanners.re that CommonMark and the
-  # ported extensions use, with comrak's function names.
-  #
-  # Every function takes a binary that starts where the scan starts and returns
-  # the number of bytes matched or `nil`, unless its comment says otherwise.
-  #
-  # Three things differ between re2c and NimbleParsec, and shape the rules below:
-  #
-  #   * re2c reads `\xff` at the end of the input, so a rule that ends in
-  #     `[\r\n\xff]` also matches there. That is `eos()` here. `\xff` in a negated
-  #     class only stops the rule at the end of the input, which needs nothing.
-  #   * `re2c:case-insensitive = 1` applies to string literals ('script',
-  #     "CDATA[") and not to character classes ([A-Z], [s]).
-  #   * re2c returns the longest match. NimbleParsec commits to the first choice
-  #     and never gives back what a repetition took, so each rule is written in a
-  #     form where the first match is the longest one.
-
   import NimbleParsec
 
   @typep context :: %{}
@@ -27,7 +10,6 @@ defmodule MDExPure.Scanners do
            {:ok, [], rest :: binary(), context(), line(), offset :: non_neg_integer()}
            | {:error, reason :: String.t(), rest :: binary(), context(), line(), offset :: non_neg_integer()}
 
-  # A string literal of scanners.re, which matches in any case.
   istring = fn string ->
     for <<char <- string>>, reduce: empty() do
       combinator -> ascii_char(combinator, Enum.uniq(~c"#{String.upcase(<<char>>)}#{String.downcase(<<char>>)}"))
@@ -39,9 +21,6 @@ defmodule MDExPure.Scanners do
   spacechar = ascii_char([?\s, ?\t, ?\v, ?\f, ?\r, ?\n])
   line_end = choice([ascii_char([?\r, ?\n]), eos()])
 
-  ## Blocks
-
-  # [#]{1,6} ([ \t]+|[\r\n\xff])
   defparsecp(
     :scan_atx_heading_start,
     ignore(times(ascii_char([?#]), min: 1, max: 6) |> choice([times(ascii_char([?\s, ?\t]), min: 1), line_end]))
@@ -59,8 +38,6 @@ defmodule MDExPure.Scanners do
   @spec atx_subtext_start(binary()) :: pos_integer() | nil
   def atx_subtext_start(s), do: matched(scan_atx_subtext_start(s))
 
-  # [`]{3,} / [^`\r\n\xff]*[\r\n\xff]
-  # [~]{3,} / [^\r\n\xff]*[\r\n\xff]
   defparsecp(
     :scan_open_code_fence,
     ignore(
@@ -77,8 +54,6 @@ defmodule MDExPure.Scanners do
   @spec open_code_fence(binary()) :: pos_integer() | nil
   def open_code_fence(s), do: matched(scan_open_code_fence(s))
 
-  # [`]{3,} / [ \t]*[\r\n\xff]
-  # [~]{3,} / [ \t]*[\r\n\xff]
   defparsecp(
     :scan_close_code_fence,
     ignore(
@@ -114,15 +89,6 @@ defmodule MDExPure.Scanners do
   @spec close_block_directive_fence(binary()) :: pos_integer() | nil
   def close_block_directive_fence(s), do: matched(scan_close_block_directive_fence(s))
 
-  # [<] ('script'|'pre'|'textarea'|'style') (spacechar | [>]) { return Some(1); }
-  # '<!--' { return Some(2); }
-  # '<?' { return Some(3); }
-  # '<!' [A-Za-z] { return Some(4); }
-  # '<![CDATA[' { return Some(5); }
-  # [<] [/]? blocktagname (spacechar | [/]? [>])  { return Some(6); }
-  #
-  # A tag name ends at a byte that is not a letter or a digit in both tag rules,
-  # so the name is read whole and looked up in `html_block_start/1`.
   defparsecp(
     :scan_html_block_start,
     choice([
@@ -183,9 +149,6 @@ defmodule MDExPure.Scanners do
   closetag = ascii_char([?/]) |> concat(tagname) |> repeat(spacechar) |> ascii_char([?>])
   htmltag = choice([opentag, closetag])
 
-  # [<] (opentag | closetag) [\t\n\f ]* [\r\n\xff]
-  #
-  # "\n" is left out of the repetition: the first "\n" after the tag already ends the match.
   defparsecp(:scan_html_block_start_7, ignore(string("<") |> concat(htmltag) |> repeat(ascii_char([?\t, ?\f, ?\s])) |> concat(line_end)))
 
   @doc """
@@ -194,24 +157,18 @@ defmodule MDExPure.Scanners do
   @spec html_block_start_7(binary()) :: 7 | nil
   def html_block_start_7(s), do: if(matched(scan_html_block_start_7(s)), do: 7)
 
-  # The five rules below are `[^\n\xff]* closer`: the closer anywhere before the first "\n".
   until = fn [first | _] = closer_start, closer ->
     repeat(choice([ascii_char(not: ?\n, not: first), lookahead_not(closer) |> ascii_char(closer_start)])) |> concat(closer)
   end
 
-  # [^\n\xff]* [<] [/] ('script'|'pre'|'textarea'|'style') [>]
   defparsecp(
     :scan_html_block_end_1,
     ignore(until.([?<], string("</") |> choice(Enum.map(@literal_tags, istring)) |> string(">")))
   )
 
-  # [^\n\xff]* '-->'
   defparsecp(:scan_html_block_end_2, ignore(until.([?-], string("-->"))))
-  # [^\n\xff]* '?>'
   defparsecp(:scan_html_block_end_3, ignore(until.([??], string("?>"))))
-  # [^\n\xff]* '>'
   defparsecp(:scan_html_block_end_4, ignore(repeat(ascii_char(not: ?\n, not: ?>)) |> string(">")))
-  # [^\n\xff]* ']]>'
   defparsecp(:scan_html_block_end_5, ignore(until.([?]], string("]]>"))))
 
   @doc """
@@ -228,8 +185,6 @@ defmodule MDExPure.Scanners do
   @spec html_block_end_5(binary()) :: boolean()
   def html_block_end_5(s), do: matched(scan_html_block_end_5(s)) != nil
 
-  # [=]+ [ \t]* [\r\n\xff] { return Some(SetextChar::Equals); }
-  # [-]+ [ \t]* [\r\n\xff] { return Some(SetextChar::Hyphen); }
   defparsecp(
     :scan_setext_heading_line,
     choice([replace(times(ascii_char([?=]), min: 1), :equals), replace(times(ascii_char([?-]), min: 1), :hyphen)])
@@ -266,8 +221,6 @@ defmodule MDExPure.Scanners do
   defp trim_leading_blanks(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: trim_leading_blanks(rest)
   defp trim_leading_blanks(rest), do: rest
 
-  ## Inlines
-
   @doc """
   comrak's `tasklist`: the bytes a task list marker takes at the start of `s`,
   with the space or tab after it, and what is between its brackets.
@@ -288,7 +241,6 @@ defmodule MDExPure.Scanners do
 
   def tasklist(_s), do: nil
 
-  # scheme [:], scheme = [A-Za-z][A-Za-z0-9.+-]{1,31}
   defparsecp(:scan_scheme, ignore(ascii_char(alpha) |> times(ascii_char([?., ?+, ?- | alnum]), min: 1, max: 31) |> ascii_char([?:])))
 
   @doc """
@@ -297,7 +249,6 @@ defmodule MDExPure.Scanners do
   @spec scheme(binary()) :: pos_integer() | nil
   def scheme(s), do: matched(scan_scheme(s))
 
-  # scheme [:][^\x01-\x20\xff<>]*[>], scheme = [A-Za-z][A-Za-z0-9.+-]{1,31}
   defparsecp(
     :scan_autolink_uri,
     ignore(
@@ -315,12 +266,6 @@ defmodule MDExPure.Scanners do
   @spec autolink_uri(binary()) :: pos_integer() | nil
   def autolink_uri(s), do: matched(scan_autolink_uri(s))
 
-  # [a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+ [@]
-  #   [a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?
-  #   ([.][a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)* [>]
-  #
-  # A domain label ends at "." or ">", so each label is read whole and its
-  # length and ends are checked in `autolink_email/1`.
   defparsecp(
     :scan_autolink_email,
     ignore(times(ascii_char(~c".!#$%&'*+/=?^_`{|}~-" ++ alnum), min: 1) |> ascii_char([?@]))
@@ -353,7 +298,6 @@ defmodule MDExPure.Scanners do
   @spec html_tag(binary()) :: pos_integer() | nil
   def html_tag(s), do: matched(scan_html_tag(s))
 
-  # "--" ([^\xff-]+ | "-" [^\xff-] | "--" [^\xff>])* "-->"
   defparsecp(
     :scan_html_comment,
     ignore(
@@ -369,7 +313,6 @@ defmodule MDExPure.Scanners do
   @spec html_comment(binary()) :: pos_integer() | nil
   def html_comment(s), do: matched(scan_html_comment(s))
 
-  # ([^?>\xff]+ | [?][^>\xff] | [>])+
   defparsecp(
     :scan_html_processing_instruction,
     ignore(times(choice([ascii_char(not: ??, not: ?>), string("?") |> ascii_char(not: ?>), string(">")]), min: 1))
@@ -382,7 +325,6 @@ defmodule MDExPure.Scanners do
   @spec html_processing_instruction(binary()) :: pos_integer() | nil
   def html_processing_instruction(s), do: matched(scan_html_processing_instruction(s))
 
-  # [A-Z]+ spacechar+ [^>\xff]*
   defparsecp(:scan_html_declaration, ignore(times(ascii_char([?A..?Z]), min: 1) |> times(spacechar, min: 1) |> repeat(ascii_char(not: ?>))))
 
   @doc """
@@ -391,7 +333,6 @@ defmodule MDExPure.Scanners do
   @spec html_declaration(binary()) :: pos_integer() | nil
   def html_declaration(s), do: matched(scan_html_declaration(s))
 
-  # "CDATA[" ([^\]\xff]+ | "]" [^\]\xff] | "]]" [^>\xff])*
   defparsecp(
     :scan_html_cdata,
     ignore(
@@ -406,20 +347,11 @@ defmodule MDExPure.Scanners do
   @spec html_cdata(binary()) :: pos_integer() | nil
   def html_cdata(s), do: matched(scan_html_cdata(s))
 
-  # [ \t\v\f\r\n]+
   defparsecp(:scan_spacechars, ignore(times(spacechar, min: 1)))
 
   @spec spacechars(binary()) :: pos_integer() | nil
   def spacechars(s), do: matched(scan_spacechars(s))
 
-  # ["] (escaped_char|[^"\xff])* ["]
-  # ['] (escaped_char|[^'\xff])* [']
-  # [(] (escaped_char|[^()\xff])* [)]
-  #
-  # A backslash can be read as the start of an escape or as itself, so re2c's
-  # longest match ends at the first closer that has no backslash before it and,
-  # when there is none, at the last closer that has one. The parser reads up to
-  # the first and reports where each of the others ends.
   title = fn open, close, escaped ->
     ignore(ascii_char([open]))
     |> repeat(
@@ -454,8 +386,6 @@ defmodule MDExPure.Scanners do
     end
   end
 
-  # 'data:image/' ('png'|'gif'|'jpeg'|'webp') { return None; }
-  # 'javascript:' | 'vbscript:' | 'file:' | 'data:' { return Some(cursor); }
   defparsecp(
     :scan_dangerous_url,
     choice([
@@ -481,21 +411,16 @@ defmodule MDExPure.Scanners do
     |> optional(string("%25") |> times(ascii_char(alnum), min: 1))
     |> string("]")
 
-  # 'http' [s]? '://[' [0-9a-fA-F:]+ ('%25' [a-zA-Z0-9]+)? ']'
   defparsecp(:scan_ipv6_url_start, ignore(istring.("http") |> optional(ascii_char([?s])) |> concat(ipv6_host)))
 
   @spec ipv6_url_start(binary()) :: pos_integer() | nil
   def ipv6_url_start(s), do: matched(scan_ipv6_url_start(s))
 
-  # [a-z]+ '://[' [0-9a-fA-F:]+ ('%25' [a-zA-Z0-9]+)? ']'
   defparsecp(:scan_ipv6_relaxed_url_start, ignore(times(ascii_char([?a..?z]), min: 1) |> concat(ipv6_host)))
 
   @spec ipv6_relaxed_url_start(binary()) :: pos_integer() | nil
   def ipv6_relaxed_url_start(s), do: matched(scan_ipv6_relaxed_url_start(s))
 
-  # "&#" entity_dec{1,7}     ";"
-  # "&#" 'x' entity_hex{1,6} ";"
-  # "&" entity_named{2,32}   ";"
   defparsecp(
     :scan_entity,
     ignore(string("&"))
@@ -519,11 +444,9 @@ defmodule MDExPure.Scanners do
     end
   end
 
-  ## Tables
-
   table_spacechar = ascii_char([?\s, ?\t])
   table_newline = choice([string("\r\n"), ascii_char([?\r, ?\n])])
-  # table_spacechar*[:]?[-]+[:]?table_spacechar*
+
   table_delimiter =
     repeat(table_spacechar)
     |> optional(ascii_char([?:]))
@@ -531,7 +454,6 @@ defmodule MDExPure.Scanners do
     |> optional(ascii_char([?:]))
     |> repeat(table_spacechar)
 
-  # [|]? table_delimiter ([|] table_delimiter)* [|]? table_spacechar* (table_newline|[\xff])
   defparsecp(
     :scan_table_start,
     ignore(
@@ -550,10 +472,6 @@ defmodule MDExPure.Scanners do
   @spec table_start(binary()) :: pos_integer() | nil
   def table_start(s), do: matched(scan_table_start(s))
 
-  # ([\\][^\xff\r\n]|[^\xff|\r\n\\])+ [\\]? | [\\]
-  #
-  # A backslash takes the byte after it, so `\|` does not end the cell. Only a
-  # backslash at the end of the line stands alone.
   defparsecp(
     :scan_table_cell,
     ignore(
@@ -602,13 +520,11 @@ defmodule MDExPure.Scanners do
 
   defp spoiler_cell(<<>>, pos, here, _next, matched), do: if(here, do: pos, else: matched)
 
-  # [|] table_spacechar*
   defparsecp(:scan_table_cell_end, ignore(ascii_char([?|]) |> repeat(table_spacechar)))
 
   @spec table_cell_end(binary()) :: pos_integer() | nil
   def table_cell_end(s), do: matched(scan_table_cell_end(s))
 
-  # table_spacechar* table_newline
   defparsecp(:scan_table_row_end, ignore(repeat(table_spacechar) |> concat(table_newline)))
 
   @spec table_row_end(binary()) :: pos_integer() | nil

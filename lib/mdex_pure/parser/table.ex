@@ -1,21 +1,9 @@
 defmodule MDExPure.Parser.Table do
   @moduledoc false
 
-  # Port of the parts of comrak 1.4.0's src/parser/table.rs that do not touch
-  # the parser: how a line splits into cells, and how `\|` is handled. The
-  # rules that open a table and its rows are in `MDExPure.Parser.Blocks`
-  # (`try_opening_header`, `try_opening_row`).
-  #
-  # comrak removes the backslash of every `\|` from the content of a cell
-  # before the inline phase, so that the pipe is text also inside a code span.
-  # The inline phase then computes source positions on content that is shorter
-  # than the source. `escaped_pipe_positions/4` records where the pipes are in
-  # that content and `restore/2` moves the positions back once the inlines exist.
-
   alias MDExPure.Scanners
   alias MDEx.Sourcepos
 
-  # comrak keeps the cell count of a row in a u16.
   @max_cells 65_535
 
   @type alignment :: :none | :left | :center | :right
@@ -83,8 +71,6 @@ defmodule MDExPure.Parser.Table do
     %{paragraph_offset: paragraph_offset, row_start: row_start, cells: Enum.reverse(cells)}
   end
 
-  # Without a `|` after the cell the line has to end here. When the content of
-  # a paragraph goes on, the row starts again on the next line.
   @spec after_cell(binary(), non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer(), [cell()], count()) ::
           row() | nil
   defp after_cell(string, len, offset, 0, paragraph_offset, row_start, cells, count) do
@@ -122,7 +108,6 @@ defmodule MDExPure.Parser.Table do
     }
   end
 
-  # Back over the spaces `table_cell_end` took, to the byte after the `|`.
   @spec cell_start(binary(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
   defp cell_start(string, offset, row_start) do
     if offset > row_start and :binary.at(string, offset - 1) != ?|, do: cell_start(string, offset - 1, row_start), else: offset
@@ -154,8 +139,6 @@ defmodule MDExPure.Parser.Table do
     end
   end
 
-  # `pos` is where the search for the next backslash starts, `offset` where the
-  # bytes that are not copied yet start and `size` the bytes copied so far.
   @spec unescape_pipes(binary(), non_neg_integer(), non_neg_integer(), non_neg_integer(), iodata(), non_neg_integer(), [non_neg_integer()]) ::
           {unescaped :: binary(), escaped_pipes :: [non_neg_integer()]}
   defp unescape_pipes(string, len, pos, offset, acc, size, pipes) when pos < len do
@@ -316,8 +299,6 @@ defmodule MDExPure.Parser.Table do
     {line, column + before - on_earlier_lines}
   end
 
-  # Rust's `partition_point`: how many elements at the start of the sorted
-  # tuple `predicate` holds for, by binary search.
   @spec partition_point(positions(), (position() -> boolean())) :: non_neg_integer()
   defp partition_point(tuple, predicate), do: partition_point(tuple, predicate, 0, tuple_size(tuple))
 

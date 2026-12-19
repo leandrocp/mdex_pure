@@ -1,13 +1,6 @@
 defmodule MDExPure.Entity do
   @moduledoc false
 
-  # Port of comrak 1.4.0's src/entity.rs.
-  #
-  # comrak takes the named entities from the `entities` crate (1.0.1 in comrak's
-  # Cargo.lock), which holds the WHATWG list. priv/entities.tsv is
-  # https://html.spec.whatwg.org/entities.json as `entity<TAB>code points`, the
-  # code points in decimal and separated by spaces.
-
   alias MDExPure.Scanners
 
   @max_codepoint 0x110000
@@ -17,7 +10,6 @@ defmodule MDExPure.Entity do
 
   @spec lookup(binary()) :: binary() | nil
 
-  # As comrak's build.rs: only the entities written with the trailing ";", looked up by the name between "&" and ";".
   for line <- File.stream!(@entities_path), [entity, codepoints] = String.split(line, ["\t", "\n"], trim: true), String.ends_with?(entity, ";") do
     name = binary_part(entity, 1, byte_size(entity) - 2)
     characters = for codepoint <- String.split(codepoints, " "), into: "", do: <<String.to_integer(codepoint)::utf8>>
@@ -50,7 +42,6 @@ defmodule MDExPure.Entity do
     end
   end
 
-  # comrak caps the number at `MAX_CODEPOINT` digit by digit, which gives the same result.
   @spec numeric(non_neg_integer()) :: binary()
   defp numeric(codepoint) when codepoint == 0 or codepoint in 0xD800..0xDFFF or codepoint >= @max_codepoint, do: "\u{FFFD}"
   defp numeric(codepoint), do: <<codepoint::utf8>>

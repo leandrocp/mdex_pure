@@ -1,10 +1,6 @@
 defmodule MDExPure.Html do
   @moduledoc false
 
-  # comrak's HTML renderer (src/html.rs), with its function names. Output is
-  # iodata; `lf` says whether the last byte written was a line feed, which is
-  # what comrak's `cr` reads before it starts a block on a new line.
-
   alias MDExPure.Anchorizer
   alias MDExPure.CodeBraces
   alias MDExPure.Parser.Callouts
@@ -158,13 +154,9 @@ defmodule MDExPure.Html do
     CodeBraces.unescape_entities(html)
   end
 
-  # `tight` says whether a paragraph among `nodes` is written without its tags,
-  # which is the case for the children of an item of a tight list, of a
-  # description term and of the details of a tight description item.
   @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil) :: out()
   defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil, nil)
 
-  # `previous` and `next` are the modules of the siblings of a node.
   @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil, module() | nil, MDExPure.ast_node() | nil) :: out()
   defp render_nodes([%module{} = node | rest], out, context, tight, parent, previous, previous_node) do
     out = render_node(node, rest, out, context, tight, parent, previous, previous_node)
@@ -303,7 +295,6 @@ defmodule MDExPure.Html do
 
     class = if node.is_task_list and context.tasklist_classes, do: " class=\"contains-task-list\"", else: []
     out = out |> cr(context) |> write(["<", tag, class]) |> render_sourcepos(node, context) |> write([start, ">"]) |> lf(context)
-    # Each item hands the list's tightness to its own children.
     node.nodes |> render_nodes(out, context, node.tight, MDEx.List) |> write(["</", tag, ">"]) |> lf(context)
   end
 
@@ -490,9 +481,6 @@ defmodule MDExPure.Html do
     out |> cr(context) |> write("<hr") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
-  # comrak's `render_table`, `render_table_row` and `render_table_cell`. The
-  # rows after the first one are in a `<tbody>`, which the first row after a
-  # header row opens.
   defp format_node(%MDEx.Table{nodes: rows, alignments: alignments} = node, out, context, _env) do
     out = out |> cr(context) |> write("<table") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">") |> lf(context)
 
@@ -501,8 +489,6 @@ defmodule MDExPure.Html do
     out |> cr(context) |> write("</table>") |> lf(context)
   end
 
-  # comrak's src/html/grid_table.rs. A paragraph that is the only child of a
-  # cell is written without its tags.
   defp format_node(%MDEx.GridTable{nodes: rows, columns: columns} = node, out, context, _env) do
     out = out |> cr(context) |> write("<table") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
     out = if context.grid_table_widths, do: render_colgroup(out, columns, context), else: out
@@ -524,7 +510,6 @@ defmodule MDExPure.Html do
     render_grid_table_row(row, out, context, Map.get(context, :grid_alignments, {}), env)
   end
 
-  # HTML renders nothing for a link reference definition.
   defp format_node(%MDEx.LinkReferenceDefinition{}, out, _context, _env), do: out
   defp format_node(%MDEx.FrontMatter{}, out, _context, _env), do: out
   defp format_node(%module{}, out, _context, _env) when module in [MDEx.CommentInline, MDEx.MultilineComment, MDEx.BlockId], do: out
@@ -563,7 +548,6 @@ defmodule MDExPure.Html do
     out |> write("<br") |> render_sourcepos(node, context) |> write(" />") |> lf(context)
   end
 
-  # The backslash escape of `render: [escaped_char_spans: true]`.
   defp format_node(%MDEx.Escaped{} = node, out, %{escaped_char_spans: true} = context, _env) do
     out = out |> write("<span data-escaped-char") |> render_sourcepos(node, context) |> write(">")
     node.nodes |> render_nodes(out, context, false, MDEx.Escaped) |> write("</span>")
@@ -598,7 +582,6 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(write(out, literal), context, false, MDEx.EscapedTag) |> write(literal)
   end
 
-  # With `gfm_quirks`, a strong directly inside a strong writes no tags.
   defp format_node(%MDEx.Strong{} = node, out, %{gfm_quirks: true} = context, %{parent: MDEx.Strong}) do
     render_nodes(node.nodes, out, context, false, MDEx.Strong)
   end
@@ -608,7 +591,6 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDEx.Strong) |> write("</strong>")
   end
 
-  # With `relaxed_autolinks`, a link directly inside a link writes no tags.
   defp format_node(%MDEx.Link{} = node, out, %{relaxed_autolinks: true} = context, %{parent: MDEx.Link}) do
     render_nodes(node.nodes, out, context, false, MDEx.Link)
   end
@@ -702,7 +684,6 @@ defmodule MDExPure.Html do
     |> write("</colgroup>")
   end
 
-  # The share of `width` in `total` with two decimals, written as Rust writes an `f64`.
   @spec percent(width :: non_neg_integer(), total :: non_neg_integer()) :: binary()
   defp percent(_width, 0), do: "NaN"
 
@@ -788,7 +769,6 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, module) |> write(close)
   end
 
-  # The text of an image's description, which becomes its `alt`.
   @spec plain([MDExPure.ast_node()], out()) :: out()
   defp plain(nodes, out) do
     Enum.reduce(nodes, out, fn
@@ -858,7 +838,6 @@ defmodule MDExPure.Html do
   @spec dangerous_url(binary()) :: boolean()
   def dangerous_url(url), do: Scanners.dangerous_url(url) != nil
 
-  # comrak keeps the attributes in a BTreeMap, so they are written sorted by name.
   @spec code_block_attributes(MDEx.CodeBlock.t(), context()) :: {pre :: [attribute()], code :: [attribute()]}
   defp code_block_attributes(%{info: info} = node, context) do
     {lang, meta} = split_info_string(info)
@@ -907,7 +886,6 @@ defmodule MDExPure.Html do
 
   @spec split_info_string(binary()) :: {lang :: binary(), meta :: binary()}
   defp split_info_string(info) do
-    # comrak's `isspace`: no vertical tab and no form feed.
     case :binary.match(info, [" ", "\t", "\n", "\r"]) do
       {pos, 1} -> {binary_part(info, 0, pos), info |> binary_part(pos, byte_size(info) - pos) |> Strings.ltrim_slice()}
       :nomatch -> {info, ""}
@@ -1100,10 +1078,6 @@ defmodule MDExPure.Html do
     "#{start_line}:#{start_column}-#{end_line}:#{end_column}"
   end
 
-  ## Output
-
-  # comrak's `Context::cr`, `lf` and `ensure_lf`: `compact_html` leaves out the
-  # line endings of the first two.
   @spec cr(out(), context()) :: out()
   defp cr(out, %{compact: true}), do: out
   defp cr(out, _context), do: ensure_lf(out)
@@ -1116,8 +1090,6 @@ defmodule MDExPure.Html do
   defp ensure_lf({_html, true, _footnotes} = out), do: out
   defp ensure_lf({html, false, footnotes}), do: {[html | "\n"], true, footnotes}
 
-  # comrak's `cr_beside`: an HTML block keeps a line ending between it and a
-  # paragraph written without its tags, also with `compact_html`.
   @spec cr_beside(out(), sibling :: module() | nil, context(), env()) :: out()
   defp cr_beside(out, MDEx.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
@@ -1179,8 +1151,6 @@ defmodule MDExPure.Html do
   defp escape(<<_byte, rest::binary>>, text, start, length, acc), do: escape(rest, text, start, length + 1, acc)
   defp escape(<<>>, text, start, length, acc), do: [acc | binary_part(text, start, length)]
 
-  # An IPv6 host is written as it is, then every byte outside comrak's
-  # HREF_SAFE set is percent-encoded, apart from `&` and `'`.
   @spec escape_href(out(), binary(), relaxed_ipv6 :: boolean()) :: out()
   defp escape_href(out, url, relaxed_ipv6), do: write(out, href_escaped(url, relaxed_ipv6))
 

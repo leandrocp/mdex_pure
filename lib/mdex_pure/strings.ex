@@ -1,20 +1,15 @@
 defmodule MDExPure.Strings do
   @moduledoc false
 
-  # Port of the parts of comrak 1.4.0's src/strings.rs that the inline phase and
-  # link reference definitions use, with the byte classes of src/ctype.rs as guards.
-
   alias MDExPure.Entity
   alias MDExPure.Unicode
 
-  # ctype.rs: `CMARK_CTYPE_CLASS`. `isspace` has no vertical tab and no form feed.
   defguard isspace(byte) when byte === ?\s or byte === ?\t or byte === ?\n or byte === ?\r
   defguard ispunct(byte) when byte in 0x21..0x2F or byte in 0x3A..0x40 or byte in 0x5B..0x60 or byte in 0x7B..0x7E
   defguard isdigit(byte) when byte in ?0..?9
   defguard isalpha(byte) when byte in ?A..?Z or byte in ?a..?z
   defguard isalnum(byte) when isdigit(byte) or isalpha(byte)
 
-  # Rust's `char::is_whitespace`: the code points with the Unicode White_Space property.
   defguard is_whitespace(char)
            when char in 0x09..0x0D or char === 0x20 or char === 0x85 or char === 0xA0 or char === 0x1680 or char in 0x2000..0x200A or
                   char === 0x2028 or char === 0x2029 or char === 0x202F or char === 0x205F or char === 0x3000
@@ -71,8 +66,6 @@ defmodule MDExPure.Strings do
   defp only_spaces?(<<?\s, rest::binary>>), do: only_spaces?(rest)
   defp only_spaces?(rest), do: rest == <<>>
 
-  # `String.trim/1` and `:string.trim/3` trim other sets (Unicode whitespace,
-  # grapheme clusters) and read the binary from its start.
   @spec ltrim_slice(binary()) :: binary()
   def ltrim_slice(<<byte, rest::binary>>) when isspace(byte), do: ltrim_slice(rest)
   def ltrim_slice(s), do: s

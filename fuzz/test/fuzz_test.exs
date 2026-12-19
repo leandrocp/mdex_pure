@@ -2,7 +2,7 @@ defmodule MDExPure.FuzzTest do
   use ExUnit.Case, async: true
   use ExFuzz
 
-  alias MDExPure.Test.Fixtures
+  alias MDExPure.Test.{Fixtures, Reference}
 
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
@@ -87,21 +87,16 @@ defmodule MDExPure.FuzzTest do
       render: Enum.zip(@render_flags, render)
     ]
 
-    if String.valid?(markdown) do
-      {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
-      {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+    {:ok, reference_html} = MDExNative.Comrak.markdown_to_html(markdown, options)
+    {:ok, reference_document} = MDExNative.Comrak.parse_document(markdown, options)
+    {:ok, reference_xml} = MDExNative.Comrak.markdown_to_xml(markdown, options)
+    {:ok, reference_markdown} = MDExNative.Comrak.document_to_commonmark(reference_document, options)
 
-      assert MDExPure.markdown_to_html(markdown, options) == {:ok, reference_html}
-      assert {:ok, document} = MDExPure.parse_document(markdown, options)
-      assert document == reference_document |> Fixtures.to_pure() |> MDExPure.Document.to_root()
-      assert MDExPure.document_to_html(document, options) == {:ok, reference_html}
-      assert MDExPure.document_to_xml(document, options) == MDExNative.Comrak.markdown_to_xml(markdown, options)
-      assert MDExPure.document_to_commonmark(document, options) == MDExNative.Comrak.document_to_commonmark(reference_document, options)
-    else
-      for function <- [:parse_document, :markdown_to_html, :markdown_to_xml] do
-        assert {:error, %{reason: :invalid_utf8}} = apply(MDExNative.Comrak, function, [markdown, options])
-        assert apply(MDExPure, function, [markdown, options]) == {:error, %MDEx.InvalidInputError{found: markdown}}
-      end
-    end
+    assert MDExPure.to_html(markdown, options) == {:ok, Reference.trim_line_ending(reference_html)}
+    assert {:ok, document} = MDExPure.parse_document(markdown, options)
+    assert document == reference_document |> Fixtures.to_pure() |> MDExPure.Document.to_root()
+    assert MDExPure.to_html(document, options) == {:ok, Reference.trim_line_ending(reference_html)}
+    assert MDExPure.to_xml(document, options) == {:ok, Reference.trim_line_ending(reference_xml)}
+    assert MDExPure.to_markdown(document, options) == {:ok, Reference.trim_line_ending(reference_markdown)}
   end
 end

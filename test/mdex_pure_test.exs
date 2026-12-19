@@ -207,6 +207,21 @@ defmodule MDExPureTest do
       end
     end
 
+    test "write a hand-built paragraph without p tags where its grandparent is a tight list" do
+      paragraph = %MDEx.Paragraph{nodes: [%MDEx.Text{literal: "x"}]}
+
+      calls = [
+        {%MDEx.List{nodes: [%MDEx.BlockQuote{nodes: [paragraph]}]}, "<ul>\n<blockquote>\nx\n</blockquote>\n</ul>"},
+        {%MDEx.DescriptionTerm{nodes: [%MDEx.ListItem{nodes: [paragraph]}]}, "<dt>\n<li>\n<p>x</p>\n</li>\n</dt>"},
+        {%MDEx.List{nodes: [%MDEx.CodeBlock{nodes: [paragraph]}]}, "<ul>\n<pre><code></code></pre>\nx</ul>"},
+        {%MDEx.DescriptionTerm{nodes: [%MDEx.CodeBlock{nodes: [paragraph]}]}, "<dt>\n<pre><code></code></pre>\n<p>x</p>\n</dt>"}
+      ]
+
+      for {source, expected} <- calls do
+        assert MDExPure.to_html(source) == {:ok, expected}
+      end
+    end
+
     test "return DecodeError in Markdown for a grid table its cells do not fit" do
       cell = fn column, colspan, rowspan ->
         %MDEx.GridTableCell{column: column, colspan: colspan, rowspan: rowspan, nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: "x"}]}]}

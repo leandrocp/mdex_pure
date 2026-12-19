@@ -29,7 +29,6 @@ defmodule MDExPure.Html do
   ]
 
   @escaped_tags ["|", "~", "~~", "==", "++"]
-  @tight_parents [MDEx.ListItem, MDEx.DescriptionTerm, MDEx.DescriptionDetails, MDEx.GridTableCell]
 
   @marker_stops [MDEx.List, MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionList, MDEx.DescriptionItem]
   @labelled_containers [MDEx.BlockQuote, MDEx.MultilineBlockQuote, MDEx.Table, MDEx.Callout, MDEx.Alert] ++
@@ -82,6 +81,7 @@ defmodule MDExPure.Html do
            required(:header_id_prefix) => binary() | nil,
            required(:header_id_prefix_in_href) => boolean(),
            required(:block_ids) => block_ids() | nil,
+           required(:tight_paragraphs) => boolean(),
            required(:image_url_rewriter) => binary() | nil,
            required(:link_url_rewriter) => binary() | nil,
            optional(:footnote_definition) => MDEx.FootnoteDefinition.t(),
@@ -144,7 +144,8 @@ defmodule MDExPure.Html do
       header_id_prefix_in_href: Map.get(options.extension, :header_id_prefix_in_href, false),
       image_url_rewriter: Map.get(options.extension, :image_url_rewriter),
       link_url_rewriter: Map.get(options.extension, :link_url_rewriter),
-      block_ids: if(Map.get(options.extension, :ofm_block_ids, false) and block_id?(nodes), do: {trailing_marker(nodes), MapSet.new(), nil})
+      block_ids: if(Map.get(options.extension, :ofm_block_ids, false) and block_id?(nodes), do: {trailing_marker(nodes), MapSet.new(), nil}),
+      tight_paragraphs: false
     }
 
     anchorizer = if context.header_id_prefix, do: reserve_written_ids(nodes, context)
@@ -184,9 +185,10 @@ defmodule MDExPure.Html do
         [] -> nil
       end
 
-    env = %{tight: tight, parent: parent, previous: previous, previous_node: previous_node, next: next, following: rest}
-    out = format_node(node, out, enter_block(context, node, rest == []), env)
-    render_leaf_children(node, out, context)
+    env = %{tight: context.tight_paragraphs, parent: parent, previous: previous, previous_node: previous_node, next: next, following: rest}
+    inner = %{enter_block(context, node, rest == []) | tight_paragraphs: tight or match?(%MDEx.DescriptionTerm{}, node)}
+    out = format_node(node, out, inner, env)
+    render_leaf_children(node, out, %{context | tight_paragraphs: inner.tight_paragraphs})
   end
 
   @spec render_leaf_children(MDExPure.ast_node(), out(), context()) :: out()
@@ -298,12 +300,12 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, node.tight, MDEx.List) |> write(["</", tag, ">"]) |> lf(context)
   end
 
-  defp format_node(%MDEx.ListItem{} = node, out, context, env) do
+  defp format_node(%MDEx.ListItem{} = node, out, context, _env) do
     out = out |> cr(context) |> write("<li") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, env.tight, MDEx.ListItem) |> write("</li>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.ListItem) |> write("</li>") |> lf(context)
   end
 
-  defp format_node(%MDEx.TaskItem{} = node, out, context, %{parent: MDEx.List} = env) do
+  defp format_node(%MDEx.TaskItem{} = node, out, context, %{parent: MDEx.List}) do
     class = if context.tasklist_classes, do: " class=\"task-list-item\"", else: []
 
     out =
@@ -315,7 +317,7 @@ defmodule MDExPure.Html do
       |> write(">")
       |> write_checkbox(node, context, false)
 
-    node.nodes |> render_nodes(out, context, env.tight, MDEx.ListItem) |> write("</li>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.ListItem) |> write("</li>") |> lf(context)
   end
 
   defp format_node(%MDEx.TaskItem{} = node, out, context, _env) do
@@ -333,20 +335,19 @@ defmodule MDExPure.Html do
 
   defp format_node(%MDEx.DescriptionTerm{} = node, out, context, _env) do
     out = out |> write("<dt") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    node.nodes |> render_nodes(out, context, true, MDEx.DescriptionTerm) |> write("</dt>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.DescriptionTerm) |> write("</dt>") |> lf(context)
   end
 
-  defp format_node(%MDEx.DescriptionDetails{} = node, out, context, env) do
+  defp format_node(%MDEx.DescriptionDetails{} = node, out, context, _env) do
     out = out |> write("<dd") |> render_block_id(context) |> render_sourcepos(node, context) |> write(">")
-    tight = env.tight and env.parent == MDEx.DescriptionItem
-    node.nodes |> render_nodes(out, context, tight, MDEx.DescriptionDetails) |> write("</dd>") |> lf(context)
+    node.nodes |> render_nodes(out, context, false, MDEx.DescriptionDetails) |> write("</dd>") |> lf(context)
   end
 
   defp format_node(%MDEx.Paragraph{} = node, out, context, %{parent: MDEx.CalloutTitle}) do
     render_nodes(node.nodes, out, context, false, MDEx.Paragraph)
   end
 
-  defp format_node(%MDEx.Paragraph{} = node, out, context, %{tight: true, parent: parent} = env) when parent in @tight_parents do
+  defp format_node(%MDEx.Paragraph{} = node, out, context, %{tight: true} = env) do
     out = if env.previous == MDEx.Paragraph, do: write(out, "\n"), else: out
     render_nodes(node.nodes, out, context, false, MDEx.Paragraph)
   end
@@ -713,7 +714,7 @@ defmodule MDExPure.Html do
       out = write(out, [render_alignment(alignment), ">"])
 
       cell.nodes
-      |> render_nodes(out, enter_block(context, cell, false), match?([_only], cell.nodes), MDEx.GridTableCell)
+      |> render_nodes(out, %{enter_block(context, cell, false) | tight_paragraphs: match?([_only], cell.nodes)}, false, MDEx.GridTableCell)
       |> write(["</", tag, ">"])
     end
 
@@ -1091,7 +1092,7 @@ defmodule MDExPure.Html do
   defp ensure_lf({html, false, footnotes}), do: {[html | "\n"], true, footnotes}
 
   @spec cr_beside(out(), sibling :: module() | nil, context(), env()) :: out()
-  defp cr_beside(out, MDEx.Paragraph, _context, %{tight: true, parent: parent}) when parent in @tight_parents, do: ensure_lf(out)
+  defp cr_beside(out, MDEx.Paragraph, _context, %{tight: true}), do: ensure_lf(out)
   defp cr_beside(out, _sibling, context, _env), do: cr(out, context)
 
   @spec next_block([MDExPure.ast_node()]) :: module() | nil

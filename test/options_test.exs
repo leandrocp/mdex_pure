@@ -147,8 +147,12 @@ defmodule MDExPure.OptionsTest do
 
   defp collect(calls) do
     receive do
-      {:trace, _pid, :call, {module, function, args}} -> collect([{module, function, length(args)} | calls])
-      {:calls, from, ref} -> send(from, {ref, Enum.reverse(calls)}) && collect([])
+      {:trace, _pid, :call, {module, function, args}} ->
+        collect([{module, function, length(args)} | calls])
+
+      {:calls, from, ref} ->
+        send(from, {ref, Enum.reverse(calls)})
+        collect([])
     end
   end
 

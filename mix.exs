@@ -10,6 +10,7 @@ defmodule MDExPure.MixProject do
       version: @version,
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
+      test_ignore_filters: ["test/fixtures/known_failures.exs"],
       start_permanent: Mix.env() == :prod,
       package: package(),
       deps: deps(),

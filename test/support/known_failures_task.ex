@@ -19,6 +19,7 @@ defmodule Mix.Tasks.MdexPure.KnownFailures do
   @impl true
   def run(_args) do
     Mix.Task.run("app.start")
+    MDExPure.Test.Reference.start()
 
     [header, _lists] = @path |> File.read!() |> String.split("%{\n", parts: 2)
     html = section(:html, &Fixtures.html_result/2)
@@ -44,13 +45,13 @@ defmodule Mix.Tasks.MdexPure.KnownFailures do
       nil,
       fn
         number, nil -> {:cont, number..number}
-        number, first..last when number == last + 1 -> {:cont, first..number}
+        number, first..last//_ when number == last + 1 -> {:cont, first..number}
         number, range -> {:cont, range, number..number}
       end,
       fn range -> {:cont, range, nil} end
     )
     |> Enum.map(fn
-      number..number -> number
+      number..number//_ -> number
       range -> range
     end)
   end

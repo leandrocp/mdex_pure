@@ -29,13 +29,6 @@ MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true])
 #=> "<p>Hello <del>world</del></p>"
 ```
 
-Every function checks its options and returns `{:error, %NimbleOptions.ValidationError{}}` for an unknown option or a wrong value. Each one has a bang variant, such as `to_html!/2`, that returns the result or raises the error. To render many documents with the same options, validate them once and pass the struct:
-
-```elixir
-options = MDExPure.Options.validate!(extension: [table: true])
-MDExPure.to_html!("| a |\n|---|\n| b |", options)
-```
-
 ## Using it with MDEx
 
 `MDExPure` implements the `MDEx.Parser` behaviour of `mdex_core` and returns the `MDEx` node structs, such as `MDEx.Heading`. Add it next to `mdex` in the dependencies of the application, and MDEx uses it:

@@ -17,8 +17,6 @@ def deps do
 end
 ```
 
-mdex_pure needs MDEx 0.16.0 or later in the same application.
-
 ## Quick start
 
 ```elixir

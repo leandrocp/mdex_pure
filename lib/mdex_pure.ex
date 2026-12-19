@@ -253,6 +253,8 @@ defmodule MDExPure do
   @doc ~S"""
   Converts text to a heading anchor.
 
+  Returns an anchor for every binary, including one that is not valid UTF-8.
+
   ## Examples
 
       iex> MDExPure.anchorize("Hello World")
@@ -264,6 +266,7 @@ defmodule MDExPure do
 
   @doc ~S"""
   Returns whether a URL is considered dangerous, as comrak's `dangerous_url` does.
+  Returns a boolean for every binary, including one that is not valid UTF-8.
 
   ## Examples
 

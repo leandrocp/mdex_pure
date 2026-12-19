@@ -8,7 +8,7 @@ defmodule MDExPure.MixProject do
     [
       app: :mdex_pure,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.16",
       elixirc_paths: elixirc_paths(Mix.env()),
       test_ignore_filters: ["test/fixtures/known_failures.exs"],
       start_permanent: Mix.env() == :prod,

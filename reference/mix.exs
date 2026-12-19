@@ -5,7 +5,7 @@ defmodule MDExPureReference.MixProject do
     [
       app: :mdex_pure_reference,
       version: "0.0.0",
-      elixir: "~> 1.15",
+      elixir: "~> 1.16",
       elixirc_paths: [Path.expand("../test/support", __DIR__)],
       test_paths: [Path.expand("../test", __DIR__)],
       test_ignore_filters: [~r"/test/fixtures/"],

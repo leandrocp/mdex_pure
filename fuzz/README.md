@@ -1,6 +1,6 @@
 # mdex_pure fuzz
 
-A coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that renders and parses random Markdown with mdex_pure and `mdex_native` and fails on the first difference. It is a separate Mix project because ex_fuzz needs Elixir 1.16 or later.
+A coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) target that renders and parses random Markdown with mdex_pure and `mdex_native` and fails on the first difference. It is a separate Mix project because it depends on `mdex_native`, which mdex_pure does not.
 
 ```sh
 cd fuzz

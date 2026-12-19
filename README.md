@@ -42,7 +42,7 @@ def deps do
 end
 ```
 
-When `mdex_native` is also a dependency, MDEx uses `mdex_native` and prints a warning at its first call. Select mdex_pure in `config/config.exs` in that case:
+Then add to `config/config.exs`:
 
 ```elixir
 config :mdex, parser: MDExPure

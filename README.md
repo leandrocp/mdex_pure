@@ -31,7 +31,7 @@ MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true])
 
 ## Using it with MDEx
 
-`MDExPure` implements the `MDEx.Parser` behaviour of `mdex_core` and returns the `MDEx` node structs, such as `MDEx.Heading`. Add it next to `mdex` in the dependencies of the application, and MDEx uses it:
+Add it next to `mdex` in your dependencies and MDEx uses it:
 
 ```elixir
 def deps do

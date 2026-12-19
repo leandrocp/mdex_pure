@@ -38,6 +38,7 @@ defmodule MDExPure.Parser.Inlines do
   @maxbackticks 80
   @max_inline_footnote_depth 5
   @max_link_label_length 1000
+  @max_link_destination_parens 32
 
   defstruct [
     :input,
@@ -1099,16 +1100,24 @@ defmodule MDExPure.Parser.Inlines do
       {?[, _} ->
         closer(subject, :unclosed_cdata, pos, fn ->
           case Scanners.html_cdata(after_byte) do
-            nil -> :unopened
-            matchlen -> if matchlen + 5 <= byte_size(rest), do: {:closed, matchlen + 5}, else: :unclosed
+            nil ->
+              :unopened
+
+            matchlen ->
+              html_len = byte_size("![") + matchlen + byte_size("]]>")
+              if html_len <= byte_size(rest), do: {:closed, html_len}, else: :unclosed
           end
         end)
 
       _ ->
         closer(subject, :unclosed_declaration, pos, fn ->
           case Scanners.html_declaration(binary_part(rest, 1, byte_size(rest) - 1)) do
-            nil -> :unopened
-            matchlen -> if matchlen + 2 <= byte_size(rest), do: {:closed, matchlen + 2}, else: :unclosed
+            nil ->
+              :unopened
+
+            matchlen ->
+              html_len = byte_size("!") + matchlen + byte_size(">")
+              if html_len <= byte_size(rest), do: {:closed, html_len}, else: :unclosed
           end
         end)
     end
@@ -1117,7 +1126,8 @@ defmodule MDExPure.Parser.Inlines do
   defp scan_html(subject, pos, <<??, _, _::binary>> = rest) do
     closer(subject, :unclosed_pi, pos, fn ->
       matchlen = Scanners.html_processing_instruction(binary_part(rest, 1, byte_size(rest) - 1)) || 0
-      if matchlen + 3 <= byte_size(rest), do: {:closed, matchlen + 3}, else: :unclosed
+      html_len = byte_size("?") + matchlen + byte_size("?>")
+      if html_len <= byte_size(rest), do: {:closed, html_len}, else: :unclosed
     end)
   end
 
@@ -1927,7 +1937,7 @@ defmodule MDExPure.Parser.Inlines do
 
   @spec link_url(binary(), non_neg_integer(), 0..32, binary()) :: destination() | nil
   defp link_url(<<?\\, byte, rest::binary>>, i, nb_p, input) when ispunct(byte), do: link_url(rest, i + 2, nb_p, input)
-  defp link_url(<<?(, _::binary>>, _i, 32, _input), do: nil
+  defp link_url(<<?(, _::binary>>, _i, @max_link_destination_parens, _input), do: nil
   defp link_url(<<?(, rest::binary>>, i, nb_p, input), do: link_url(rest, i + 1, nb_p + 1, input)
   defp link_url(<<?), _::binary>>, i, 0, input), do: {binary_part(input, 0, i), i}
   defp link_url(<<?), rest::binary>>, i, nb_p, input), do: link_url(rest, i + 1, nb_p - 1, input)

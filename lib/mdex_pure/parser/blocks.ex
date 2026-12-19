@@ -22,6 +22,7 @@ defmodule MDExPure.Parser.Blocks do
   @max_ref_size_floor 100_000
   @max_autocompleted_cells_floor 500_000
   @max_grid_table_depth 5
+  @max_list_start_digits 9
 
   @typep line :: binary()
   @typep line_number :: non_neg_integer()
@@ -1645,7 +1646,7 @@ defmodule MDExPure.Parser.Blocks do
   @spec list_start(line(), offset(), non_neg_integer(), 0..9) :: {start :: non_neg_integer(), after_digits :: offset()}
   defp list_start(line, pos, start, digits) do
     case byte_at(line, pos) do
-      byte when byte in ?0..?9 and digits < 9 -> list_start(line, pos + 1, 10 * start + byte - ?0, digits + 1)
+      byte when byte in ?0..?9 and digits < @max_list_start_digits -> list_start(line, pos + 1, 10 * start + byte - ?0, digits + 1)
       _ -> {start, pos}
     end
   end

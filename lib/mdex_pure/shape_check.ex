@@ -89,11 +89,35 @@ defmodule MDExPure.ShapeCheck do
     end
   end
 
-  defp renderable?(:commonmark, %MDEx.GridTable{nodes: rows}, _ancestors, _next?, %{grid_table: true}),
-    do: Enum.all?(rows, &match?(%MDEx.GridTableRow{}, &1)) and Enum.all?(rows, fn row -> Enum.all?(row.nodes, &match?(%MDEx.GridTableCell{}, &1)) end)
+  defp renderable?(:commonmark, %MDEx.GridTable{nodes: rows, columns: columns}, _ancestors, _next?, %{grid_table: true}) do
+    Enum.all?(rows, &match?(%MDEx.GridTableRow{}, &1)) and Enum.all?(rows, fn row -> Enum.all?(row.nodes, &match?(%MDEx.GridTableCell{}, &1)) end) and
+      grid_fits?(rows, columns)
+  end
 
   defp renderable?(:commonmark, %MDEx.GridTableRow{}, ancestors, _next?, %{grid_table: true}), do: match?([%MDEx.GridTable{} | _], ancestors)
   defp renderable?(_format, _node, _ancestors, _next?, _extension), do: true
+
+  @spec grid_fits?([MDEx.GridTableRow.t()], [MDEx.GridTableColumn.t()]) :: boolean()
+  defp grid_fits?(rows, columns) do
+    width = length(columns)
+    height = length(rows)
+    edges = for {row, top} <- Enum.with_index(rows), cell <- row.nodes, do: {top, top + cell.rowspan, cell.column + cell.colspan, cell}
+    line = rows |> alignment_rows() |> Enum.min(fn -> 0 end)
+
+    Enum.all?(edges, fn {_top, bottom, right, cell} -> cell.colspan >= 1 and cell.rowspan >= 1 and right <= width and bottom <= height end) and
+      case for {top, bottom, right, _cell} <- edges, top == line or bottom == line, do: right do
+        [] -> true
+        rights -> Enum.max(rights) >= width or Enum.at(columns, Enum.max(rights)).alignment == :none
+      end
+  end
+
+  @spec alignment_rows([MDEx.GridTableRow.t()]) :: [non_neg_integer()]
+  defp alignment_rows(rows) do
+    sections = Enum.map(rows, & &1.section)
+    last_head = sections |> Enum.reverse() |> Enum.find_index(&(&1 == :head))
+    first_foot = Enum.find_index(sections, &(&1 == :foot))
+    Enum.reject([last_head && length(sections) - last_head, first_foot], &is_nil/1)
+  end
 
   @spec in_description_list?([MDEx.Parser.md_node() | MDExPure.Document.t()], boolean()) :: boolean()
   defp in_description_list?([%MDEx.DescriptionList{} | _], _grid_table), do: true

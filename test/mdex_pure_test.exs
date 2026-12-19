@@ -206,5 +206,45 @@ defmodule MDExPureTest do
         assert apply(MDExPure, fun, [source, options]) == {:ok, expected}
       end
     end
+
+    test "return DecodeError in Markdown for a grid table its cells do not fit" do
+      cell = fn column, colspan, rowspan ->
+        %MDEx.GridTableCell{column: column, colspan: colspan, rowspan: rowspan, nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: "x"}]}]}
+      end
+
+      grid = fn alignments, rows ->
+        %MDEx.GridTable{
+          columns: Enum.map(alignments, &%MDEx.GridTableColumn{alignment: &1}),
+          nodes: Enum.map(rows, fn {section, cells} -> %MDEx.GridTableRow{section: section, nodes: cells} end)
+        }
+      end
+
+      options = [extension: [grid_table: true]]
+
+      invalid = [
+        grid.([:none, :none], [{:body, [cell.(1, 0, 1)]}]),
+        grid.([:none], [{:body, [cell.(0, 1, 0)]}]),
+        grid.([:none, :none], [{:body, [cell.(1, 2, 1)]}]),
+        grid.([:none], [{:body, [cell.(0, 1, 2)]}]),
+        grid.([], [{:body, [cell.(0, 1, 1)]}]),
+        grid.([:none, :left], [{:body, [cell.(0, 1, 1)]}]),
+        grid.([:none, :left], [{:head, [cell.(0, 1, 1)]}, {:body, [cell.(0, 1, 1)]}]),
+        grid.([:none, :right], [{:body, [cell.(0, 1, 1)]}, {:foot, [cell.(0, 1, 1)]}]),
+        grid.([:none, :center], [{:head, [cell.(0, 1, 2)]}, {:head, []}, {:body, [cell.(0, 1, 1)]}])
+      ]
+
+      for source <- invalid do
+        assert {:error, %MDEx.DecodeError{}} = MDExPure.to_markdown(source, options), inspect(source)
+        assert {:ok, _html} = MDExPure.to_html(source, options)
+      end
+
+      assert MDExPure.to_markdown(grid.([:left, :none], [{:body, [cell.(0, 2, 1)]}]), options) == {:ok, "+:----+\n| x   |\n+-----+"}
+
+      assert MDExPure.to_markdown(grid.([:none, :left], [{:head, [cell.(0, 1, 1)]}, {:body, [cell.(0, 2, 1)]}]), options) ==
+               {:ok, "+--+    \n| x|    \n+==+:==+\n| x    |\n+------+"}
+
+      assert MDExPure.to_markdown(grid.([:none, :left], [{:head, [cell.(0, 2, 1)]}, {:body, [cell.(0, 1, 1)]}]), options) ==
+               {:ok, "+------+\n| x    |\n+==+:==+\n| x|    \n+--+    "}
+    end
   end
 end

@@ -1,10 +1,6 @@
 defmodule MDExPure do
   @moduledoc """
-  A port of the Rust [comrak](https://crates.io/crates/comrak) Markdown parser and
-  renderers to Elixir, without NIFs.
-
-  The functions, options and node structs are the ones `MDExNative.Comrak` has,
-  so [MDEx](https://hex.pm/packages/mdex) can use either package.
+  A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex).
 
   Ported so far: CommonMark, with the parse and render options that apply to it,
   the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`),

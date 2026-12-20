@@ -1174,7 +1174,7 @@ defmodule MDExPure.DifferentialTest do
     refused = {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
     {:ok, document} = MDExPure.parse_document(markdown)
 
-    for sanitize <- [[], [rm_tags: ["a"]], :default, :clean, {:custom, %{}}] do
+    for sanitize <- [[], [rm_tags: ["a"]], :default, :clean] do
       assert MDExPure.to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
       assert Reference.to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}

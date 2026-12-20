@@ -55,18 +55,18 @@ defmodule MDExPure.Test.Reference do
     :ok
   end
 
-  @spec to_html(MDExPure.markdown() | MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
+  @spec to_html(MDExPure.markdown() | MDEx.Root.t() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.html()} | {:error, map()}
   def to_html(markdown, options) when is_binary(markdown), do: trimmed(call({:markdown_to_html, [markdown, options]}))
   def to_html(document, options), do: trimmed(call({:document_to_html, [document, options]}))
 
-  @spec to_xml(MDExPure.markdown() | MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
+  @spec to_xml(MDExPure.markdown() | MDEx.Root.t() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.xml()} | {:error, map()}
   def to_xml(markdown, options) when is_binary(markdown), do: trimmed(call({:markdown_to_xml, [markdown, options]}))
   def to_xml(document, options), do: trimmed(call({:document_to_xml, [document, options]}))
 
-  @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDEx.Parser.document()} | {:error, map()}
+  @spec parse_document(MDExPure.markdown(), MDExPure.options()) :: {:ok, MDEx.Root.t()} | {:error, map()}
   def parse_document(markdown, options), do: call({:parse_document, [markdown, options]})
 
-  @spec to_markdown(MDEx.Parser.document() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
+  @spec to_markdown(MDEx.Root.t() | MDExPure.Document.t(), MDExPure.options()) :: {:ok, MDExPure.markdown()} | {:error, map()}
   def to_markdown(document, options), do: trimmed(call({:document_to_commonmark, [document, options]}))
 
   @spec anchorize(String.t()) :: String.t()

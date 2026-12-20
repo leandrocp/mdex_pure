@@ -118,7 +118,7 @@ defmodule MDExPure do
   """
   @impl true
   @spec parse_document(markdown(), MDExPure.options()) ::
-          {:ok, MDEx.Parser.document()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
+          {:ok, MDEx.Root.t()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error()}
   def parse_document(markdown, options \\ [])
 
   def parse_document(markdown, options) when is_binary(markdown) do
@@ -132,7 +132,7 @@ defmodule MDExPure do
   @doc """
   Same as `parse_document/2` but returns the document or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec parse_document!(markdown(), MDExPure.options()) :: MDEx.Parser.document()
+  @spec parse_document!(markdown(), MDExPure.options()) :: MDEx.Root.t()
   def parse_document!(markdown, options \\ []), do: markdown |> parse_document(options) |> unwrap!()
 
   @doc ~S"""
@@ -149,7 +149,7 @@ defmodule MDExPure do
       {:ok, "<h1>Hello</h1>"}
   """
   @impl true
-  @spec to_html(markdown() | MDEx.Parser.document() | MDEx.Fragment.t(), MDExPure.options()) ::
+  @spec to_html(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) ::
           {:ok, html()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
   def to_html(source, options \\ [])
 
@@ -175,7 +175,7 @@ defmodule MDExPure do
   @doc """
   Same as `to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec to_html!(markdown() | MDEx.Parser.document() | MDEx.Fragment.t(), MDExPure.options()) :: html()
+  @spec to_html!(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) :: html()
   def to_html!(source, options \\ []), do: source |> to_html(options) |> unwrap!()
 
   @doc ~S"""
@@ -183,7 +183,7 @@ defmodule MDExPure do
   CommonMark XML. A node or a list of nodes renders as a document that holds them.
   """
   @impl true
-  @spec to_xml(markdown() | MDEx.Parser.document() | MDEx.Fragment.t(), MDExPure.options()) ::
+  @spec to_xml(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) ::
           {:ok, xml()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
   def to_xml(source, options \\ [])
 
@@ -209,7 +209,7 @@ defmodule MDExPure do
   @doc """
   Same as `to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
   """
-  @spec to_xml!(markdown() | MDEx.Parser.document() | MDEx.Fragment.t(), MDExPure.options()) :: xml()
+  @spec to_xml!(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) :: xml()
   def to_xml!(source, options \\ []), do: source |> to_xml(options) |> unwrap!()
 
   @doc ~S"""
@@ -223,7 +223,7 @@ defmodule MDExPure do
       {:ok, "# Hello"}
   """
   @impl true
-  @spec to_markdown(MDEx.Parser.document() | MDEx.Fragment.t(), MDExPure.options()) ::
+  @spec to_markdown(MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) ::
           {:ok, markdown()} | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.document_error()}
   def to_markdown(root, options \\ [])
 
@@ -244,7 +244,7 @@ defmodule MDExPure do
   @doc """
   Same as `to_markdown/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
   """
-  @spec to_markdown!(MDEx.Parser.document() | MDEx.Fragment.t(), MDExPure.options()) :: markdown()
+  @spec to_markdown!(MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) :: markdown()
   def to_markdown!(root, options \\ []), do: root |> to_markdown(options) |> unwrap!()
 
   @doc ~S"""
@@ -338,12 +338,12 @@ defmodule MDExPure do
     end
   end
 
-  @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDEx.Options.t() | MDEx.Parser.document() | String.t()
+  @spec unwrap!({:ok, value} | {:error, Exception.t()}) :: value when value: MDEx.Options.t() | MDEx.Root.t() | String.t()
   defp unwrap!({:ok, value}), do: value
   defp unwrap!({:error, error}), do: raise(error)
 
-  @spec document_source(MDEx.Parser.document() | MDEx.Fragment.t() | MDEx.InvalidInputError.input()) ::
-          {:ok, MDEx.Parser.document()} | :error
+  @spec document_source(MDEx.Root.t() | MDEx.Fragment.t() | MDEx.InvalidInputError.input()) ::
+          {:ok, MDEx.Root.t()} | :error
   defp document_source(source) do
     cond do
       MDEx.Fragment.fragment?(source) -> {:ok, %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}}
@@ -381,7 +381,7 @@ defmodule MDExPure do
   @spec options(
           MDExPure.options(),
           [:sanitize | :syntax_highlight | :budget],
-          {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
+          {:markdown, markdown()} | {:document, MDEx.Root.t(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
         ) ::
           {:ok, MDEx.Options.t()}
           | {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t() | MDEx.DecodeError.t() | MDEx.UnsupportedOptionError.t()}
@@ -397,7 +397,7 @@ defmodule MDExPure do
   end
 
   @spec check_input(
-          {:markdown, markdown()} | {:document, MDEx.Parser.document(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()},
+          {:markdown, markdown()} | {:document, MDEx.Root.t(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()},
           MDEx.Options.t()
         ) ::
           :ok | {:error, MDEx.InvalidInputError.t() | MDEx.DecodeError.t()}

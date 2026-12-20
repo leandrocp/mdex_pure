@@ -115,6 +115,12 @@ defmodule MDExPureTest do
     end
   end
 
+  test "to_html/2 returns InvalidInputError for a list whose first element is a list of nodes" do
+    source = [[%MDEx.Text{literal: "a"}]]
+
+    assert {:error, %MDEx.InvalidInputError{reason: :invalid_type, found: ^source}} = MDExPure.to_html(source)
+  end
+
   test "returns DecodeError to render a map that is not a document" do
     for fun <- [:to_html, :to_xml, :to_markdown] do
       assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, fun, [%{a: 1}, []])

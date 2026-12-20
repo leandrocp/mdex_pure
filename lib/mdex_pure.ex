@@ -19,6 +19,8 @@ defmodule MDExPure do
   and raises it for any `sanitize:` but `false`.
   """
 
+  import MDEx.Fragment, only: [is_fragment: 1]
+
   @behaviour MDEx.Parser
 
   alias MDExPure.Html
@@ -346,7 +348,7 @@ defmodule MDExPure do
           {:ok, MDEx.Root.t()} | :error
   defp document_source(source) do
     cond do
-      MDEx.Fragment.fragment?(source) -> {:ok, %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}}
+      is_fragment(source) -> {:ok, %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}}
       is_struct(source, MDEx.Document) or is_struct(source, MDExPure.Document) -> {:ok, source}
       is_struct(source) -> :error
       is_map(source) -> {:ok, source}

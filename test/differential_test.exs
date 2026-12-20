@@ -1425,7 +1425,7 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "safe_html/2 refuses a sanitizer until the sanitizer is ported" do
-    for sanitize <- [nil, :clean, :default, [rm_tags: ["a"]], {:custom, %{}}] do
+    for sanitize <- [nil, :clean, :default, [rm_tags: ["a"]]] do
       assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
     end
 
@@ -1447,6 +1447,13 @@ defmodule MDExPure.DifferentialTest do
 
     for options <- [[escape_content: false], [escape: [bogus: true]], [escape: [:curly_braces_in_code]]] do
       assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", [{:sanitize, false} | options]) end
+    end
+  end
+
+  test "safe_html/2 raises NimbleOptions.ValidationError for a sanitize: value that MDEx.Options refuses" do
+    for {sanitize, keys_path, key} <- [{true, [], :sanitize}, {{:custom, %{}}, [], :sanitize}, {[nope: 1], [:sanitize], [:nope]}] do
+      error = assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", sanitize: sanitize) end
+      assert {sanitize, error.keys_path, error.key} == {sanitize, keys_path, key}
     end
   end
 

@@ -311,11 +311,17 @@ defmodule MDExPure do
       |> validate_safe_html_keys!(content: true, curly_braces_in_code: true)
       |> Enum.map(fn {key, value} -> {key, if(value == nil, do: true, else: value)} end)
 
+    sanitize =
+      case MDEx.Options.validate_sanitize(Keyword.fetch!(options, :sanitize)) do
+        {:ok, sanitize} -> sanitize
+        {:error, error} -> raise error
+      end
+
     cond do
       not String.valid?(html) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :content)) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :curly_braces_in_code)) -> raise ArgumentError, "argument error"
-      Keyword.fetch!(options, :sanitize) != false -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
+      sanitize != false -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
       true -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
     end
   end

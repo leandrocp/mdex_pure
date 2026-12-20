@@ -34,19 +34,37 @@ defmodule MDExPureTest do
     end
   end
 
-  test "each bang function returns the value of its non-bang function" do
+  test "validate_options!/1 returns the options struct of validate_options/1" do
     assert %MDEx.Options{extension: %{tasklist: true}} = MDExPure.validate_options!(@options)
     assert MDExPure.validate_options!(@options) == elem(MDExPure.validate_options(@options), 1)
+  end
 
+  test "parse_document!/2 returns the document of the Markdown" do
     assert %{nodes: [%MDEx.List{nodes: [%MDEx.TaskItem{checked: true}, %MDEx.TaskItem{checked: false}]}]} = @document
+  end
 
+  test "to_html!/2 returns the HTML of the Markdown" do
     assert MDExPure.to_html!(@markdown, @options) ==
              "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> Write</li>\n<li><input type=\"checkbox\" disabled=\"\" /> Review</li>\n</ul>"
+  end
 
+  test "to_html!/2 returns the same HTML for a document as for its Markdown" do
     assert MDExPure.to_html!(@document, @options) == MDExPure.to_html!(@markdown, @options)
+  end
+
+  test "to_markdown!/2 returns the Markdown of the document" do
     assert MDExPure.to_markdown!(@document, @options) == "- [x] Write\n- [ ] Review"
+  end
+
+  test "to_xml!/2 returns the value of to_xml/2" do
     assert MDExPure.to_xml!(@markdown, @options) == elem(MDExPure.to_xml(@markdown, @options), 1)
+  end
+
+  test "to_xml!/2 returns the same XML for a document as for its Markdown" do
     assert MDExPure.to_xml!(@document, @options) == MDExPure.to_xml!(@markdown, @options)
+  end
+
+  test "to_xml!/2 writes a checked task item as a completed taskitem" do
     assert MDExPure.to_xml!(@markdown, @options) =~ ~s(<taskitem completed="true">)
   end
 
@@ -73,7 +91,7 @@ defmodule MDExPureTest do
     end
   end
 
-  test "renders a node or a non-empty list of nodes as a document that holds them" do
+  test "renders bare nodes as the document that holds them" do
     heading = %MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "Hi"}]}
     paragraph = %MDEx.Paragraph{nodes: [%MDEx.Text{literal: "text"}]}
 
@@ -83,39 +101,55 @@ defmodule MDExPureTest do
       document = %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}
       assert apply(MDExPure, fun, [source, options]) == apply(MDExPure, fun, [document, options])
     end
+  end
+
+  test "to_html/1 renders a bare node with the default options" do
+    heading = %MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "Hi"}]}
 
     assert MDExPure.to_html(heading) == {:ok, "<h1>Hi</h1>"}
+  end
 
+  test "returns InvalidInputError to render a source that is neither a node nor a non-empty list" do
+    for fun <- [:to_html, :to_xml, :to_markdown], source <- [[], %URI{}] do
+      assert {:error, %MDEx.InvalidInputError{reason: :invalid_type, found: ^source}} = apply(MDExPure, fun, [source, []])
+    end
+  end
+
+  test "returns DecodeError to render a map that is not a document" do
     for fun <- [:to_html, :to_xml, :to_markdown] do
-      for source <- [[], %URI{}] do
-        assert {:error, %MDEx.InvalidInputError{reason: :invalid_type, found: ^source}} = apply(MDExPure, fun, [source, []])
-      end
-
       assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, fun, [%{a: 1}, []])
     end
   end
 
-  test "returns invalid options and a source of the wrong type as errors, which the bang functions raise" do
-    calls = [
-      {:parse_document, [@document, []], {:invalid_type, @document}},
-      {:to_html, [123, []], {:invalid_type, 123}},
-      {:to_xml, [nil, []], {:invalid_type, nil}},
-      {:to_markdown, [@markdown, []], {:invalid_type, @markdown}},
-      {:parse_document, [@markdown, [extension: [nope: true]]], :options},
-      {:to_html, [@markdown, :x], :options},
-      {:to_xml, [123, [render: [unsafe: 1]]], :options},
-      {:to_markdown, [@document, [nope: true]], :options}
-    ]
+  @wrong_type_calls [
+    {:parse_document, [@document, []], @document},
+    {:to_html, [123, []], 123},
+    {:to_xml, [nil, []], nil},
+    {:to_markdown, [@markdown, []], @markdown}
+  ]
 
-    for {fun, args, expected} <- calls do
-      result = apply(MDExPure, fun, args)
+  @invalid_option_calls [
+    {:parse_document, [@markdown, [extension: [nope: true]]]},
+    {:to_html, [@markdown, :x]},
+    {:to_xml, [123, [render: [unsafe: 1]]]},
+    {:to_markdown, [@document, [nope: true]]}
+  ]
 
-      case expected do
-        {:invalid_type, found} -> assert {:error, %MDEx.InvalidInputError{reason: :invalid_type, found: ^found}} = result
-        :options -> assert {:error, %NimbleOptions.ValidationError{}} = result
-      end
+  test "returns InvalidInputError for a source of the wrong type" do
+    for {fun, args, found} <- @wrong_type_calls do
+      assert {:error, %MDEx.InvalidInputError{reason: :invalid_type, found: ^found}} = apply(MDExPure, fun, args)
+    end
+  end
 
-      {:error, exception} = result
+  test "returns NimbleOptions.ValidationError for invalid options" do
+    for {fun, args} <- @invalid_option_calls do
+      assert {:error, %NimbleOptions.ValidationError{}} = apply(MDExPure, fun, args)
+    end
+  end
+
+  test "each bang function raises, with its message, the error its non-bang function returns" do
+    for {fun, args} <- Enum.map(@wrong_type_calls, &Tuple.delete_at(&1, 2)) ++ @invalid_option_calls do
+      {:error, exception} = apply(MDExPure, fun, args)
       assert_raise exception.__struct__, Exception.message(exception), fn -> apply(MDExPure, :"#{fun}!", args) end
     end
   end
@@ -126,7 +160,6 @@ defmodule MDExPureTest do
       cell = %MDEx.TableCell{nodes: [text]}
       grid_cell = %MDEx.GridTableCell{nodes: [%MDEx.Paragraph{nodes: [text]}]}
       term = %MDEx.DescriptionTerm{nodes: [%MDEx.Paragraph{nodes: [text]}]}
-      heading = %MDEx.Heading{level: 1, nodes: [text]}
 
       calls = [
         {:to_html, cell},
@@ -136,7 +169,20 @@ defmodule MDExPureTest do
         {:to_xml, cell},
         {:to_markdown, %MDEx.ListItem{nodes: [%MDEx.Paragraph{nodes: [text]}]}},
         {:to_markdown, %MDEx.DescriptionDetails{nodes: [%MDEx.Paragraph{nodes: [text]}]}},
-        {:to_markdown, %MDEx.DescriptionItem{nodes: [term]}},
+        {:to_markdown, %MDEx.DescriptionItem{nodes: [term]}}
+      ]
+
+      for {fun, source} <- calls do
+        assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, fun, [source, []]),
+               "#{fun} #{inspect(source)}"
+      end
+    end
+
+    test "return DecodeError for nodes that are an improper list" do
+      text = %MDEx.Text{literal: "x"}
+      heading = %MDEx.Heading{level: 1, nodes: [text]}
+
+      calls = [
         {:to_html, [heading | :x]},
         {:to_xml, %{nodes: [%MDEx.Paragraph{nodes: [text | :x]}], sourcepos: %MDEx.Sourcepos{}}},
         {:to_markdown, [heading | :x]}
@@ -163,22 +209,13 @@ defmodule MDExPureTest do
       end
     end
 
-    test "render a table with missing alignments or grid columns" do
+    test "render a table whose alignments do not match its cells" do
       cell = fn s -> %MDEx.TableCell{nodes: [%MDEx.Text{literal: s}]} end
 
       rows = [
         %MDEx.TableRow{header: true, nodes: [cell.("a"), cell.("b")]},
         %MDEx.TableRow{nodes: [cell.("c"), cell.("d")]}
       ]
-
-      grid_cell = fn s, column ->
-        %MDEx.GridTableCell{column: column, nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: s}]}]}
-      end
-
-      grid = fn columns, cells -> %MDEx.GridTable{columns: columns, nodes: [%MDEx.GridTableRow{nodes: cells}]} end
-      no_columns = grid.([], [grid_cell.("a", 0)])
-      short_columns = grid.([%MDEx.GridTableColumn{}], [grid_cell.("a", 0), grid_cell.("b", 1)])
-      widths = [render: [grid_table_widths: true]]
 
       xml = fn align ->
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <table>\n    <table_header>\n      <table_cell#{align}>\n        <text xml:space=\"preserve\">a</text>\n      </table_cell>\n      <table_cell>\n        <text xml:space=\"preserve\">b</text>\n      </table_cell>\n    </table_header>\n    <table_row>\n      <table_cell>\n        <text xml:space=\"preserve\">c</text>\n      </table_cell>\n      <table_cell>\n        <text xml:space=\"preserve\">d</text>\n      </table_cell>\n    </table_row>\n  </table>\n</document>"
@@ -192,7 +229,25 @@ defmodule MDExPureTest do
         {:to_html, %MDEx.Table{alignments: [:left, :right, :center], num_columns: 3, nodes: rows}, [],
          "<table>\n<thead>\n<tr>\n<th align=\"left\">a</th>\n<th align=\"right\">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align=\"left\">c</td>\n<td align=\"right\">d</td>\n</tr>\n</tbody>\n</table>"},
         {:to_xml, %MDEx.Table{nodes: rows}, [], xml.("")},
-        {:to_xml, %MDEx.Table{alignments: [:center], num_columns: 1, nodes: rows}, [], xml.(" align=\"center\"")},
+        {:to_xml, %MDEx.Table{alignments: [:center], num_columns: 1, nodes: rows}, [], xml.(" align=\"center\"")}
+      ]
+
+      for {fun, source, options, expected} <- calls do
+        assert apply(MDExPure, fun, [source, options]) == {:ok, expected}
+      end
+    end
+
+    test "render a grid table whose cells lie past its columns" do
+      grid_cell = fn s, column ->
+        %MDEx.GridTableCell{column: column, nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: s}]}]}
+      end
+
+      grid = fn columns, cells -> %MDEx.GridTable{columns: columns, nodes: [%MDEx.GridTableRow{nodes: cells}]} end
+      no_columns = grid.([], [grid_cell.("a", 0)])
+      short_columns = grid.([%MDEx.GridTableColumn{}], [grid_cell.("a", 0), grid_cell.("b", 1)])
+      widths = [render: [grid_table_widths: true]]
+
+      calls = [
         {:to_html, no_columns, [], "<table>\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>\n</table>"},
         {:to_html, short_columns, [], "<table>\n<tbody>\n<tr>\n<td>a</td>\n<td>b</td>\n</tr>\n</tbody>\n</table>"},
         {:to_html, no_columns, widths, "<table>\n<colgroup>\n</colgroup>\n<tbody>\n<tr>\n<td>a</td>\n</tr>\n</tbody>\n</table>"},
@@ -212,8 +267,19 @@ defmodule MDExPureTest do
 
       calls = [
         {%MDEx.List{nodes: [%MDEx.BlockQuote{nodes: [paragraph]}]}, "<ul>\n<blockquote>\nx\n</blockquote>\n</ul>"},
+        {%MDEx.List{nodes: [%MDEx.CodeBlock{nodes: [paragraph]}]}, "<ul>\n<pre><code></code></pre>\nx</ul>"}
+      ]
+
+      for {source, expected} <- calls do
+        assert MDExPure.to_html(source) == {:ok, expected}
+      end
+    end
+
+    test "write a hand-built paragraph in p tags where its grandparent is a description term" do
+      paragraph = %MDEx.Paragraph{nodes: [%MDEx.Text{literal: "x"}]}
+
+      calls = [
         {%MDEx.DescriptionTerm{nodes: [%MDEx.ListItem{nodes: [paragraph]}]}, "<dt>\n<li>\n<p>x</p>\n</li>\n</dt>"},
-        {%MDEx.List{nodes: [%MDEx.CodeBlock{nodes: [paragraph]}]}, "<ul>\n<pre><code></code></pre>\nx</ul>"},
         {%MDEx.DescriptionTerm{nodes: [%MDEx.CodeBlock{nodes: [paragraph]}]}, "<dt>\n<pre><code></code></pre>\n<p>x</p>\n</dt>"}
       ]
 
@@ -223,43 +289,55 @@ defmodule MDExPureTest do
     end
 
     test "return DecodeError in Markdown for a grid table its cells do not fit" do
-      cell = fn column, colspan, rowspan ->
-        %MDEx.GridTableCell{column: column, colspan: colspan, rowspan: rowspan, nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: "x"}]}]}
+      for source <- misfit_grid_tables() do
+        assert {:error, %MDEx.DecodeError{}} = MDExPure.to_markdown(source, extension: [grid_table: true]), inspect(source)
       end
+    end
 
-      grid = fn alignments, rows ->
-        %MDEx.GridTable{
-          columns: Enum.map(alignments, &%MDEx.GridTableColumn{alignment: &1}),
-          nodes: Enum.map(rows, fn {section, cells} -> %MDEx.GridTableRow{section: section, nodes: cells} end)
-        }
+    test "render in HTML a grid table its cells do not fit" do
+      for source <- misfit_grid_tables() do
+        assert {:ok, _html} = MDExPure.to_html(source, extension: [grid_table: true])
       end
+    end
 
+    test "write in Markdown a grid table whose cells span its columns" do
       options = [extension: [grid_table: true]]
 
-      invalid = [
-        grid.([:none, :none], [{:body, [cell.(1, 0, 1)]}]),
-        grid.([:none], [{:body, [cell.(0, 1, 0)]}]),
-        grid.([:none, :none], [{:body, [cell.(1, 2, 1)]}]),
-        grid.([:none], [{:body, [cell.(0, 1, 2)]}]),
-        grid.([], [{:body, [cell.(0, 1, 1)]}]),
-        grid.([:none, :left], [{:body, [cell.(0, 1, 1)]}]),
-        grid.([:none, :left], [{:head, [cell.(0, 1, 1)]}, {:body, [cell.(0, 1, 1)]}]),
-        grid.([:none, :right], [{:body, [cell.(0, 1, 1)]}, {:foot, [cell.(0, 1, 1)]}]),
-        grid.([:none, :center], [{:head, [cell.(0, 1, 2)]}, {:head, []}, {:body, [cell.(0, 1, 1)]}])
-      ]
+      assert MDExPure.to_markdown(grid_table([:left, :none], [{:body, [grid_cell(0, 2, 1)]}]), options) == {:ok, "+:----+\n| x   |\n+-----+"}
 
-      for source <- invalid do
-        assert {:error, %MDEx.DecodeError{}} = MDExPure.to_markdown(source, options), inspect(source)
-        assert {:ok, _html} = MDExPure.to_html(source, options)
-      end
-
-      assert MDExPure.to_markdown(grid.([:left, :none], [{:body, [cell.(0, 2, 1)]}]), options) == {:ok, "+:----+\n| x   |\n+-----+"}
-
-      assert MDExPure.to_markdown(grid.([:none, :left], [{:head, [cell.(0, 1, 1)]}, {:body, [cell.(0, 2, 1)]}]), options) ==
+      assert MDExPure.to_markdown(grid_table([:none, :left], [{:head, [grid_cell(0, 1, 1)]}, {:body, [grid_cell(0, 2, 1)]}]), options) ==
                {:ok, "+--+    \n| x|    \n+==+:==+\n| x    |\n+------+"}
 
-      assert MDExPure.to_markdown(grid.([:none, :left], [{:head, [cell.(0, 2, 1)]}, {:body, [cell.(0, 1, 1)]}]), options) ==
+      assert MDExPure.to_markdown(grid_table([:none, :left], [{:head, [grid_cell(0, 2, 1)]}, {:body, [grid_cell(0, 1, 1)]}]), options) ==
                {:ok, "+------+\n| x    |\n+==+:==+\n| x|    \n+--+    "}
     end
+  end
+
+  @spec misfit_grid_tables() :: [MDEx.GridTable.t()]
+  defp misfit_grid_tables do
+    [
+      grid_table([:none, :none], [{:body, [grid_cell(1, 0, 1)]}]),
+      grid_table([:none], [{:body, [grid_cell(0, 1, 0)]}]),
+      grid_table([:none, :none], [{:body, [grid_cell(1, 2, 1)]}]),
+      grid_table([:none], [{:body, [grid_cell(0, 1, 2)]}]),
+      grid_table([], [{:body, [grid_cell(0, 1, 1)]}]),
+      grid_table([:none, :left], [{:body, [grid_cell(0, 1, 1)]}]),
+      grid_table([:none, :left], [{:head, [grid_cell(0, 1, 1)]}, {:body, [grid_cell(0, 1, 1)]}]),
+      grid_table([:none, :right], [{:body, [grid_cell(0, 1, 1)]}, {:foot, [grid_cell(0, 1, 1)]}]),
+      grid_table([:none, :center], [{:head, [grid_cell(0, 1, 2)]}, {:head, []}, {:body, [grid_cell(0, 1, 1)]}])
+    ]
+  end
+
+  @spec grid_table([:none | :left | :center | :right], [{:head | :body | :foot, [MDEx.GridTableCell.t()]}]) :: MDEx.GridTable.t()
+  defp grid_table(alignments, rows) do
+    %MDEx.GridTable{
+      columns: Enum.map(alignments, &%MDEx.GridTableColumn{alignment: &1}),
+      nodes: Enum.map(rows, fn {section, cells} -> %MDEx.GridTableRow{section: section, nodes: cells} end)
+    }
+  end
+
+  @spec grid_cell(non_neg_integer(), non_neg_integer(), non_neg_integer()) :: MDEx.GridTableCell.t()
+  defp grid_cell(column, colspan, rowspan) do
+    %MDEx.GridTableCell{column: column, colspan: colspan, rowspan: rowspan, nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: "x"}]}]}
   end
 end

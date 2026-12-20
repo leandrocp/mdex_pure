@@ -31,6 +31,26 @@ defmodule MDExPure.OptionsTest do
     options = [extension: [table: true, header_id_prefix: "h-"], render: %{list_style: :plus, width: 80}, budget: nil, sanitize: false]
     struct = Options.validate!(options)
     every_option = Map.new(@groups, &{&1, Map.fetch!(struct, &1)})
+
+    traced(fn tracer ->
+      for given <- [[], %{}, options, every_option, struct] do
+        assert {:ok, _validated} = Options.validate(given)
+        assert {:ok, _html} = MDExPure.to_html("*a*", given)
+      end
+
+      assert calls(tracer) == []
+    end)
+  end
+
+  test "invalid options call NimbleOptions.validate/2 once" do
+    traced(fn tracer ->
+      assert {:error, _error} = Options.validate(extension: [table: 1])
+      assert calls(tracer) == [{NimbleOptions, :validate, 2}]
+    end)
+  end
+
+  @spec traced((pid() -> true)) :: :ok
+  defp traced(fun) do
     tracer = spawn_link(fn -> collect([]) end)
 
     Code.ensure_loaded!(NimbleOptions)
@@ -38,15 +58,8 @@ defmodule MDExPure.OptionsTest do
     :erlang.trace(self(), true, [:call, {:tracer, tracer}])
 
     try do
-      for given <- [[], %{}, options, every_option, struct] do
-        assert {:ok, _validated} = Options.validate(given)
-        assert {:ok, _html} = MDExPure.to_html("*a*", given)
-      end
-
-      assert calls(tracer) == []
-
-      assert {:error, _error} = Options.validate(extension: [table: 1])
-      assert calls(tracer) == [{NimbleOptions, :validate, 2}]
+      fun.(tracer)
+      :ok
     after
       :erlang.trace(self(), false, [:call])
       :erlang.trace_pattern({NimbleOptions, :validate, 2}, false, [:local])

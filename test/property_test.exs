@@ -1141,17 +1141,21 @@ defmodule MDExPure.PropertyTest do
     end
   end
 
-  property "Markdown of random bytes is refused or parsed as in mdex_native" do
-    check all(
-            parts <-
-              list_of(one_of([string(:printable, max_length: 6), binary(max_length: 4), member_of(["*", "\n", "[", "`", "<"])]), max_length: 12),
-            initial_seed: @seed
-          ) do
+  property "Markdown of random bytes that is valid UTF-8 is parsed as in mdex_native" do
+    check all(parts <- random_bytes(), initial_seed: @seed) do
       markdown = IO.iodata_to_binary(parts)
 
       if String.valid?(markdown) do
         assert_same_as_reference(markdown, [])
-      else
+      end
+    end
+  end
+
+  property "Markdown of random bytes that is not valid UTF-8 is refused as in mdex_native" do
+    check all(parts <- random_bytes(), initial_seed: @seed) do
+      markdown = IO.iodata_to_binary(parts)
+
+      if not String.valid?(markdown) do
         for function <- [:parse_document, :to_html, :to_xml] do
           assert {:error, %{reason: :invalid_utf8}} = apply(Reference, function, [markdown, []])
 
@@ -1160,6 +1164,11 @@ defmodule MDExPure.PropertyTest do
         end
       end
     end
+  end
+
+  @spec random_bytes() :: StreamData.t([String.t()])
+  defp random_bytes do
+    list_of(one_of([string(:printable, max_length: 6), binary(max_length: 4), member_of(["*", "\n", "[", "`", "<"])]), max_length: 12)
   end
 
   defp grid_fit(text, width) do

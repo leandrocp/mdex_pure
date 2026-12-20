@@ -6,14 +6,19 @@ defmodule MDExPure.DifferentialTest do
 
   @known_failures Fixtures.known_failures()
 
-  test "every struct MDExNative.Comrak defines has an MDEx struct with the same fields and defaults, but the title of a link or image" do
-    structs = Reference.structs()
+  test "MDExNative.Comrak defines 61 structs" do
+    assert length(Reference.structs()) == 61
+  end
 
-    assert length(structs) == 61
+  test "every struct MDExNative.Comrak defines, but a link or image, has an MDEx struct with the same fields and defaults" do
+    for %module{} = struct <- Reference.structs(), module not in [MDEx.Link, MDEx.Image] do
+      assert module.__struct__() == struct
+    end
+  end
 
-    for %module{} = struct <- structs do
-      expected = if module in [MDEx.Link, MDEx.Image], do: %{struct | title: ""}, else: struct
-      assert module.__struct__() == expected
+  test "MDEx.Link and MDEx.Image have the fields and defaults of MDExNative.Comrak, with an empty title" do
+    for %module{} = struct <- Reference.structs(), module in [MDEx.Link, MDEx.Image] do
+      assert module.__struct__() == %{struct | title: ""}
     end
   end
 
@@ -777,13 +782,29 @@ defmodule MDExPure.DifferentialTest do
 
   @documents @documents ++ for(markdown <- @url_rewriter_documents, options <- @url_rewriter_options, do: {markdown, options})
 
-  test "documents, HTML, XML and CommonMark of hand-written documents" do
+  test "parse_document/2 parses hand-written documents as mdex_native does" do
     for {markdown, options} <- @documents do
       {:ok, reference_document} = Reference.parse_document(markdown, options)
 
       assert {markdown, MDExPure.parse_document(markdown, options)} == {markdown, {:ok, reference_document}}
+    end
+  end
+
+  test "to_html/2 renders hand-written documents as mdex_native does" do
+    for {markdown, options} <- @documents do
       assert {markdown, MDExPure.to_html(markdown, options)} == {markdown, Reference.to_html(markdown, options)}
+    end
+  end
+
+  test "to_xml/2 renders hand-written documents as mdex_native does" do
+    for {markdown, options} <- @documents do
       assert {markdown, MDExPure.to_xml(markdown, options)} == {markdown, Reference.to_xml(markdown, options)}
+    end
+  end
+
+  test "to_markdown/2 writes mdex_native's documents of hand-written Markdown as mdex_native does" do
+    for {markdown, options} <- @documents do
+      {:ok, reference_document} = Reference.parse_document(markdown, options)
 
       assert {markdown, MDExPure.to_markdown(reference_document, options)} ==
                {markdown, Reference.to_markdown(reference_document, options)}
@@ -853,14 +874,19 @@ defmodule MDExPure.DifferentialTest do
     assert length(String.split(html, "<a ")) == 100
   end
 
-  test "XML of a link reference label that ends in U+0085 keeps its space from Markdown, not from a document" do
+  test "XML of Markdown keeps the space of a link reference label that ends in U+0085" do
     markdown = "[a\u0085]: d"
     options = [parse: [leave_link_reference_definitions: true]]
-    {:ok, document} = MDExPure.parse_document(markdown, options)
 
     assert {:ok, xml} = MDExPure.to_xml(markdown, options)
     assert {:ok, xml} == Reference.to_xml(markdown, options)
     assert xml =~ ~s(label="a ")
+  end
+
+  test "XML of a document drops the space of a link reference label that ends in U+0085" do
+    markdown = "[a\u0085]: d"
+    options = [parse: [leave_link_reference_definitions: true]]
+    {:ok, document} = MDExPure.parse_document(markdown, options)
 
     assert {:ok, document_xml} = MDExPure.to_xml(document, options)
     assert {:ok, document_xml} == Reference.to_xml(document, options)
@@ -1147,15 +1173,23 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "every shortcode of priv/emoji_shortcodes.tsv" do
-    shortcodes = for line <- File.stream!(Path.expand("../priv/emoji_shortcodes.tsv", __DIR__)), do: line |> String.split("\t") |> hd()
-    markdown = Enum.map_join(shortcodes, &"a :#{&1}: ![:#{&1}:](/u) :#{&1}x: :#{String.upcase(&1)}:\n\n")
-    options = [extension: [shortcodes: true], render: [sourcepos: true]]
-    {:ok, reference_document} = Reference.parse_document(markdown, options)
+  @shortcode_options [extension: [shortcodes: true], render: [sourcepos: true]]
 
-    assert length(shortcodes) > 1_900
-    assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, options)
-    assert MDExPure.parse_document(markdown, options) == {:ok, reference_document}
+  test "priv/emoji_shortcodes.tsv has more than 1,900 shortcodes" do
+    assert length(shortcodes()) > 1_900
+  end
+
+  test "to_html/2 renders every shortcode of priv/emoji_shortcodes.tsv as mdex_native does" do
+    markdown = shortcode_markdown()
+
+    assert MDExPure.to_html(markdown, @shortcode_options) == Reference.to_html(markdown, @shortcode_options)
+  end
+
+  test "parse_document/2 parses every shortcode of priv/emoji_shortcodes.tsv as mdex_native does" do
+    markdown = shortcode_markdown()
+    {:ok, reference_document} = Reference.parse_document(markdown, @shortcode_options)
+
+    assert MDExPure.parse_document(markdown, @shortcode_options) == {:ok, reference_document}
   end
 
   test "dangerous_url?/1 is comrak's dangerous_url" do
@@ -1169,20 +1203,37 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "sanitize: is refused until the sanitizer is ported" do
-    markdown = "<script>attack()</script>"
+  @unsafe_markdown "<script>attack()</script>"
+  @refused_sanitize [[], [rm_tags: ["a"]], :default, :clean]
+
+  test "sanitize: is refused by to_html/2 until the sanitizer is ported" do
     refused = {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
-    {:ok, document} = MDExPure.parse_document(markdown)
+    {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
 
-    for sanitize <- [[], [rm_tags: ["a"]], :default, :clean] do
-      assert MDExPure.to_html(markdown, render: [unsafe: true], sanitize: sanitize) == refused
+    for sanitize <- @refused_sanitize do
+      assert MDExPure.to_html(@unsafe_markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
-      assert Reference.to_html(markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
-      assert Reference.to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
+    end
+  end
 
+  test "mdex_native sanitizes the HTML for every sanitize: that is refused" do
+    {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
+
+    for sanitize <- @refused_sanitize do
+      assert Reference.to_html(@unsafe_markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
+      assert Reference.to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
+    end
+  end
+
+  test "the functions that write no HTML take sanitize: as mdex_native does" do
+    {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
+
+    for sanitize <- @refused_sanitize do
       for function <- [:parse_document, :to_xml] do
         options = [render: [unsafe: true], sanitize: sanitize]
-        assert {function, apply(MDExPure, function, [markdown, options])} == {function, apply(Reference, function, [markdown, options])}
+
+        assert {function, apply(MDExPure, function, [@unsafe_markdown, options])} ==
+                 {function, apply(Reference, function, [@unsafe_markdown, options])}
       end
 
       for function <- [:to_xml, :to_markdown] do
@@ -1190,21 +1241,32 @@ defmodule MDExPure.DifferentialTest do
         assert {function, apply(MDExPure, function, [document, options])} == {function, apply(Reference, function, [document, options])}
       end
     end
+  end
 
+  test "to_html/2 returns InvalidInputError for Markdown that is not valid UTF-8 before it refuses sanitize:" do
     assert MDExPure.to_html(<<255>>, sanitize: :clean) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
-    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.to_html(<<255>>, sanitize: :clean, extension: [table: 1])
+  end
 
+  test "to_html/2 returns NimbleOptions.ValidationError for an invalid option before it refuses sanitize:" do
+    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.to_html(<<255>>, sanitize: :clean, extension: [table: 1])
+  end
+
+  test "mdex_native does not sanitize the HTML with sanitize: nil" do
     options = [render: [unsafe: true], sanitize: nil]
-    assert Reference.to_html(markdown, options) == {:ok, "<script>attack()</script>"}
+    assert Reference.to_html(@unsafe_markdown, options) == {:ok, "<script>attack()</script>"}
+  end
+
+  test "to_html/2 does not sanitize the HTML with sanitize: off" do
+    {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
 
     for sanitize <- [nil, false] do
       options = [render: [unsafe: true], sanitize: sanitize]
-      assert MDExPure.to_html(markdown, options) == {:ok, "<script>attack()</script>"}
+      assert MDExPure.to_html(@unsafe_markdown, options) == {:ok, "<script>attack()</script>"}
       assert MDExPure.to_html(document, options) == {:ok, "<script>attack()</script>"}
     end
   end
 
-  test "an option of the wrong type is refused, as mdex_native refuses it" do
+  test "an option of the wrong type is refused by every function, as mdex_native refuses it" do
     {:ok, document} = MDExPure.parse_document("[a](u)")
 
     for options <- [
@@ -1239,7 +1301,9 @@ defmodule MDExPure.DifferentialTest do
         assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, result}
       end
     end
+  end
 
+  test "an option value out of mdex_native's range is refused by to_html/2, as mdex_native refuses it" do
     for options <- [
           [render: [width: 2 ** 64]],
           [render: [ol_width: 2 ** 70]],
@@ -1249,7 +1313,9 @@ defmodule MDExPure.DifferentialTest do
       assert catch_error(Reference.to_html("x", options))
       assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.to_html("x", options)}
     end
+  end
 
+  test "a malformed option is refused by to_html/2" do
     for options <- [
           [extension: [tabel: true]],
           [extension: [table: nil]],
@@ -1284,25 +1350,38 @@ defmodule MDExPure.DifferentialTest do
       assert {markdown, function, options, {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: markdown)}} ==
                {markdown, function, options, apply(MDExPure, function, [markdown, options])}
     end
+  end
 
-    for function <- functions do
+  test "an invalid option is refused before Markdown that is not valid UTF-8, as mdex_native refuses it" do
+    for function <- [:parse_document, :to_html, :to_xml] do
       assert catch_error(apply(Reference, function, [<<255>>, [extension: [table: 1]]]))
       assert {:error, %NimbleOptions.ValidationError{}} = apply(MDExPure, function, [<<255>>, [extension: [table: 1]]])
     end
+  end
 
+  test "Markdown of noncharacters, a byte order mark and NUL renders, as in mdex_native" do
     for markdown <- ["\uFFFF", "\u{10FFFF}", "\uFEFF", <<0>>] do
       assert {:ok, _html} = Reference.to_html(markdown, [])
       assert {:ok, _html} = MDExPure.to_html(markdown, [])
     end
   end
 
-  test "a key given twice takes its last value and a nil group is left out, as in mdex_native" do
+  test "a key given twice takes its last value, as in mdex_native" do
     markdown = "~~s~~ | a |\n|-|\n"
 
     for options <- [
           [extension: [strikethrough: true, strikethrough: false]],
           [extension: [strikethrough: false, strikethrough: true]],
-          [extension: [table: true], extension: [strikethrough: true]],
+          [extension: [table: true], extension: [strikethrough: true]]
+        ] do
+      assert {options, MDExPure.to_html(markdown, options)} == {options, Reference.to_html(markdown, options)}
+    end
+  end
+
+  test "a nil group is left out, as in mdex_native" do
+    markdown = "~~s~~ | a |\n|-|\n"
+
+    for options <- [
           [extension: nil],
           [extension: nil, parse: nil, render: nil],
           %{extension: nil, parse: %{smart: true}, render: nil}
@@ -1343,13 +1422,17 @@ defmodule MDExPure.DifferentialTest do
     for html <- ["<code>{a}</code>/'", ""], {option, ammonia} <- options do
       assert {html, option, MDExPure.safe_html(html, option)} == {html, option, Reference.safe_html(html, ammonia)}
     end
+  end
 
+  test "safe_html/2 refuses a sanitizer until the sanitizer is ported" do
     for sanitize <- [nil, :clean, :default, [rm_tags: ["a"]], {:custom, %{}}] do
       assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
     end
 
     assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>") end
+  end
 
+  test "safe_html/2 raises NimbleOptions.ValidationError for an invalid option" do
     for {options, key, message} <- [
           {[bogus: 1], :bogus, "unknown option :bogus"},
           {[sanitize: false, escape: [nope: 1]], :nope, "unknown option :nope"},
@@ -1362,24 +1445,35 @@ defmodule MDExPure.DifferentialTest do
       assert {error.key, Exception.message(error)} == {key, message}
     end
 
+    for options <- [[escape_content: false], [escape: [bogus: true]], [escape: [:curly_braces_in_code]]] do
+      assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", [{:sanitize, false} | options]) end
+    end
+  end
+
+  test "mdex_native's safe_html/2 raises for an unknown option" do
+    assert catch_error(Reference.safe_html("x", bogus: 1))
+  end
+
+  test "safe_html/2 raises ArgumentError for HTML that is not valid UTF-8, as mdex_native raises" do
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>, sanitize: false) end
     assert_raise ArgumentError, fn -> MDExPure.safe_html(<<255>>) end
     assert catch_error(Reference.safe_html(<<255>>, sanitize: nil))
     assert catch_error(Reference.safe_html(<<255>>, []))
-    assert catch_error(Reference.safe_html("x", bogus: 1))
+  end
 
+  test "safe_html/2 raises ArgumentError for an escape flag that is not a boolean, as mdex_native raises" do
     for {flag, ammonia} <- [content: :escape_content, curly_braces_in_code: :escape_curly_braces_in_code], value <- [1, "true"] do
       assert_raise ArgumentError, fn -> MDExPure.safe_html("<code>{a}</code>", sanitize: false, escape: [{flag, value}]) end
       assert catch_error(Reference.safe_html("<code>{a}</code>", [{:sanitize, nil}, {ammonia, value}]))
     end
+  end
 
-    for options <- [[escape_content: false], [escape: [bogus: true]], [escape: [:curly_braces_in_code]]] do
-      assert_raise NimbleOptions.ValidationError, fn -> MDExPure.safe_html("x", [{:sanitize, false} | options]) end
-    end
-
+  test "safe_html/2 escapes the content by default, as mdex_native does with escape_content: true" do
     assert MDExPure.safe_html("<code>{a}</code>/'", sanitize: false) ==
              Reference.safe_html("<code>{a}</code>/'", sanitize: nil, escape_content: true)
+  end
 
+  test "safe_html/2 takes the default of an escape setting given as nil" do
     for {escape, same_as} <- [
           {nil, []},
           {[content: nil], [content: true]},
@@ -1391,19 +1485,29 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "a nested MDEx.Document renders in place of it, and a nested bare map returns DecodeError" do
-    paragraph = %MDEx.Paragraph{nodes: [%MDEx.Text{literal: "inner"}]}
-    heading = %MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "t"}]}
-    nested = %{__struct__: MDEx.Document, nodes: [paragraph], sourcepos: %MDEx.Sourcepos{}}
-    document = %{nodes: [heading, nested], sourcepos: %MDEx.Sourcepos{}}
-    bare = %{document | nodes: [heading, %{nodes: [paragraph], sourcepos: %MDEx.Sourcepos{}}]}
+  @inner_paragraph %MDEx.Paragraph{nodes: [%MDEx.Text{literal: "inner"}]}
+  @outer_heading %MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "t"}]}
+  @nested_document %{
+    nodes: [@outer_heading, %{__struct__: MDEx.Document, nodes: [@inner_paragraph], sourcepos: %MDEx.Sourcepos{}}],
+    sourcepos: %MDEx.Sourcepos{}
+  }
 
-    assert MDExPure.to_html(document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>"}
-    assert MDExPure.to_markdown(document, []) == {:ok, "# t\n\ninner"}
+  test "to_html/2 writes a nested MDEx.Document in place of it" do
+    assert MDExPure.to_html(@nested_document, []) == {:ok, "<h1>t</h1>\n<p>inner</p>"}
+  end
 
-    assert MDExPure.to_xml(document, []) ==
+  test "to_markdown/2 writes a nested MDEx.Document in place of it" do
+    assert MDExPure.to_markdown(@nested_document, []) == {:ok, "# t\n\ninner"}
+  end
+
+  test "to_xml/2 writes a nested MDEx.Document as a document element" do
+    assert MDExPure.to_xml(@nested_document, []) ==
              {:ok,
               "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <heading level=\"1\">\n    <text xml:space=\"preserve\">t</text>\n  </heading>\n  <document xmlns=\"http://commonmark.org/xml/1.0\">\n    <paragraph>\n      <text xml:space=\"preserve\">inner</text>\n    </paragraph>\n  </document>\n</document>"}
+  end
+
+  test "a nested bare map returns DecodeError" do
+    bare = %{@nested_document | nodes: [@outer_heading, %{nodes: [@inner_paragraph], sourcepos: %MDEx.Sourcepos{}}]}
 
     for function <- [:to_html, :to_xml, :to_markdown] do
       assert {:error, %MDEx.DecodeError{}} = apply(MDExPure, function, [bare, []])
@@ -1686,29 +1790,55 @@ defmodule MDExPure.DifferentialTest do
     assert differ == []
   end
 
-  test "nodes that are an improper list are a document that is not valid, where mdex_native raises" do
-    sourcepos = %MDEx.Sourcepos{start: {1, 1}, end: {1, 1}}
-    text = %MDEx.Text{literal: "a", sourcepos: sourcepos}
+  @improper_sourcepos %MDEx.Sourcepos{start: {1, 1}, end: {1, 1}}
+  @improper_text %MDEx.Text{literal: "a", sourcepos: @improper_sourcepos}
+  @improper_documents [
+    %MDExPure.Document{nodes: [@improper_text | :x], sourcepos: @improper_sourcepos},
+    %MDExPure.Document{
+      nodes: [%MDEx.Paragraph{nodes: [@improper_text | @improper_text], sourcepos: @improper_sourcepos}],
+      sourcepos: @improper_sourcepos
+    }
+  ]
 
-    for nodes <- [[text | :x], [%MDEx.Paragraph{nodes: [text | text], sourcepos: sourcepos}]],
-        function <- [:to_html, :to_xml, :to_markdown] do
-      document = %MDExPure.Document{nodes: nodes, sourcepos: sourcepos}
-      assert Reference.invalid_documents(function, [[document, []]]) == [:raised]
+  test "nodes that are an improper list return DecodeError" do
+    for document <- @improper_documents, function <- [:to_html, :to_xml, :to_markdown] do
       assert apply(MDExPure, function, [document, []]) == {:error, %MDEx.DecodeError{document: document}}
     end
   end
 
-  test "syntax_highlight: is refused by the HTML functions until highlighting is ported" do
-    markdown = "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
-    refused = {:error, %MDEx.UnsupportedOptionError{option: :syntax_highlight, parser: MDExPure}}
-    {:ok, document} = MDExPure.parse_document(markdown)
-    {:ok, plain} = Reference.to_html(markdown, [])
+  test "mdex_native raises for nodes that are an improper list" do
+    for document <- @improper_documents, function <- [:to_html, :to_xml, :to_markdown] do
+      assert Reference.invalid_documents(function, [[document, []]]) == [:raised]
+    end
+  end
 
-    for syntax_highlight <- [[], [engine: :lumis], %{engine: :lumis}, [formatter: {:html_inline, theme: "github_light"}]] do
+  @highlighted_markdown "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
+  @refused_syntax_highlight {:error, %MDEx.UnsupportedOptionError{option: :syntax_highlight, parser: MDExPure}}
+  @syntax_highlights [[], [engine: :lumis], %{engine: :lumis}, [formatter: {:html_inline, theme: "github_light"}]]
+
+  test "syntax_highlight: is refused by the HTML functions until highlighting is ported" do
+    {:ok, document} = MDExPure.parse_document(@highlighted_markdown)
+
+    for syntax_highlight <- @syntax_highlights do
       options = [syntax_highlight: syntax_highlight]
-      assert {options, MDExPure.to_html(markdown, options)} == {options, refused}
-      assert {options, MDExPure.to_html(document, options)} == {options, refused}
-      assert {:error, %{__struct__: MDExNative.SyntaxHighlightError}} = Reference.to_html(markdown, options)
+      assert {options, MDExPure.to_html(@highlighted_markdown, options)} == {options, @refused_syntax_highlight}
+      assert {options, MDExPure.to_html(document, options)} == {options, @refused_syntax_highlight}
+    end
+  end
+
+  test "mdex_native returns SyntaxHighlightError for every syntax_highlight: that is refused" do
+    for syntax_highlight <- @syntax_highlights do
+      options = [syntax_highlight: syntax_highlight]
+      assert {:error, %{__struct__: MDExNative.SyntaxHighlightError}} = Reference.to_html(@highlighted_markdown, options)
+    end
+  end
+
+  test "the functions that write no HTML take syntax_highlight: as mdex_native does" do
+    markdown = @highlighted_markdown
+    {:ok, document} = MDExPure.parse_document(markdown)
+
+    for syntax_highlight <- @syntax_highlights do
+      options = [syntax_highlight: syntax_highlight]
       assert {options, MDExPure.parse_document(markdown, options)} == {options, Reference.parse_document(markdown, options)}
 
       for function <- [:to_xml] do
@@ -1719,17 +1849,28 @@ defmodule MDExPure.DifferentialTest do
         assert {function, options, apply(MDExPure, function, [document, options])} == {function, options, apply(Reference, function, [document, []])}
       end
     end
+  end
+
+  test "to_html/2 writes plain code blocks with syntax_highlight: off" do
+    {:ok, document} = MDExPure.parse_document(@highlighted_markdown)
+    {:ok, plain} = Reference.to_html(@highlighted_markdown, [])
 
     for syntax_highlight <- [nil, false] do
-      assert MDExPure.to_html(markdown, syntax_highlight: syntax_highlight) == {:ok, plain}
+      assert MDExPure.to_html(@highlighted_markdown, syntax_highlight: syntax_highlight) == {:ok, plain}
       assert MDExPure.to_html(document, syntax_highlight: syntax_highlight) == {:ok, plain}
     end
+  end
 
-    assert MDExPure.to_html(markdown, sanitize: :clean, syntax_highlight: []) ==
+  test "to_html/2 refuses sanitize: before syntax_highlight:" do
+    assert MDExPure.to_html(@highlighted_markdown, sanitize: :clean, syntax_highlight: []) ==
              {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
+  end
 
-    assert MDExPure.to_html(markdown, syntax_highlight: [], budget: [parse_time: 5]) == refused
+  test "to_html/2 refuses syntax_highlight: before budget:" do
+    assert MDExPure.to_html(@highlighted_markdown, syntax_highlight: [], budget: [parse_time: 5]) == @refused_syntax_highlight
+  end
 
+  test "to_html/2 returns InvalidInputError for Markdown that is not valid UTF-8 before it refuses syntax_highlight:" do
     assert MDExPure.to_html(<<255>>, syntax_highlight: []) ==
              {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
   end
@@ -1742,20 +1883,26 @@ defmodule MDExPure.DifferentialTest do
       assert MDExPure.to_html("x", budget: budget) == refused
       assert MDExPure.to_xml("x", budget: budget) == refused
     end
+  end
 
+  test "budget: without a limit is accepted" do
     for budget <- [nil, [], [parse_time: 0, parse_memory: nil], %{parse_time: 0}] do
       assert {:ok, _html} = MDExPure.to_html("x", budget: budget)
     end
   end
 
-  test "options left out take comrak's defaults, also when given as maps" do
+  test "options left out take comrak's defaults" do
     markdown = "a www.b.c `d`{.e}\n\n1. f\n"
 
     for options <- [[], %{}, [extension: [], parse: [], render: []], %{extension: %{}, parse: %{}, render: %{}}] do
       assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, [])
     end
+  end
 
+  test "options given as maps take effect, as in mdex_native" do
+    markdown = "a www.b.c `d`{.e}\n\n1. f\n"
     options = %{extension: %{table: true, autolink: true}, render: %{sourcepos: true}}
+
     assert MDExPure.to_html(markdown, options) == Reference.to_html(markdown, options)
   end
 
@@ -1808,7 +1955,7 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "to_html/2 writes no comment and looks past a block comment for a paragraph without tags" do
+  test "to_html/2 writes a tree with comments as if the comments were not there" do
     nodes = fn namespace ->
       text = &struct!(Module.concat(namespace, Text), literal: &1)
       paragraph = &struct!(Module.concat(namespace, Paragraph), nodes: [text.(&1)])
@@ -1963,83 +2110,17 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "to_xml/2 and to_markdown/2 write every node, also in trees the parser does not build" do
-    nodes = fn namespace ->
-      node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
-      text = &node.(:Text, literal: &1)
-      paragraph = &node.(:Paragraph, nodes: &1)
-      deep = Enum.reduce(1..25, paragraph.([text.("deep")]), fn _, inner -> node.(:BlockQuote, nodes: [inner]) end)
-
-      [
-        paragraph.([
-          node.(:Link, url: "u<&\"", title: "t\tq", nodes: [text.("a")]),
-          node.(:Image, url: "i", title: "", nodes: [text.("b")]),
-          node.(:Escaped, nodes: [text.("*")]),
-          node.(:Math, display_math: true, dollar_math: true, literal: "x<y"),
-          node.(:ShortCode, code: "smile", emoji: "x"),
-          node.(:WikiLink, url: "w", embed: true, nodes: [text.("w")]),
-          node.(:EscapedTag, literal: "|", nodes: [text.("e")]),
-          node.(:FootnoteReference, name: "f<", ref_num: 1, ix: 1),
-          node.(:BlockId, name: "id"),
-          node.(:CommentInline, literal: "c"),
-          node.(:HeexInline, literal: "{@x}"),
-          node.(:Raw, literal: "<b>"),
-          node.(:Code, literal: "c\td", num_backticks: 1)
-        ]),
-        node.(:CodeBlock, info: "math\tx <", literal: "m", nodes: [paragraph.([text.("inside")])]),
-        node.(:CodeBlock, info: "", literal: "plain"),
-        node.(:Alert, alert_type: :caution, title: "T&", multiline: true, nodes: [paragraph.([text.("a")])]),
-        node.(:Callout, callout_type: "my\ttype", metadata: "m\t<", fold: :collapsed, nodes: [node.(:CalloutTitle, nodes: [text.("t")])]),
-        node.(:Table,
-          alignments: [:left, :none, :right],
-          num_columns: 3,
-          nodes: [
-            node.(:TableRow,
-              header: true,
-              nodes: [node.(:TableCell, nodes: []), node.(:TableCell, nodes: []), node.(:TableCell, nodes: [text.("r")])]
-            ),
-            node.(:TableRow, header: false, nodes: [node.(:TableCell, nodes: [text.("x")])])
-          ]
-        ),
-        node.(:TableRow, header: true, nodes: [node.(:TableCell, nodes: [text.("loose")])]),
-        node.(:GridTable,
-          columns: [node.(:GridTableColumn, alignment: :center, width: 4), node.(:GridTableColumn, width: 2)],
-          nodes: [node.(:GridTableRow, section: :foot, nodes: [node.(:GridTableCell, column: 1, colspan: 2, rowspan: 3, nodes: [])])]
-        ),
-        node.(:List,
-          list_type: :ordered,
-          start: 7,
-          delimiter: :paren,
-          tight: false,
-          is_task_list: true,
-          nodes: [node.(:TaskItem, checked: true, marker: "x", nodes: [])]
-        ),
-        node.(:TaskItem, checked: true, marker: "", nodes: []),
-        node.(:TaskItem, checked: false, marker: "x", nodes: []),
-        node.(:TaskItem, checked: false, marker: " ", nodes: []),
-        node.(:DescriptionList,
-          nodes: [node.(:DescriptionItem, tight: true, nodes: [node.(:DescriptionTerm, nodes: []), node.(:DescriptionDetails, nodes: [])])]
-        ),
-        node.(:FootnoteDefinition, name: "f<", nodes: [paragraph.([text.("n")])]),
-        node.(:LinkReferenceDefinition, label: "l", url: "u", title: "t"),
-        node.(:MathBlock, literal: "m"),
-        node.(:MultilineComment, literal: "c", closed: true),
-        node.(:BlockDirective, info: "a\"b", nodes: [node.(:Subtext, nodes: [text.("s")])]),
-        node.(:HeexBlock, literal: "<.a />", node: "a"),
-        node.(:FrontMatter, literal: "---\n---"),
-        node.(:ThematicBreak, []),
-        deep
-      ]
-    end
-
+  test "to_xml/2 writes every node, also in trees the parser does not build" do
     for options <- [[], [render: [sourcepos: true, escaped_char_spans: true]], [extension: [math_code: true]]] do
-      reference = Reference.to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
+      reference = Reference.to_xml(%MDExPure.Document{nodes: every_node(MDEx)}, options)
 
-      assert {options, MDExPure.to_xml(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}
+      assert {options, MDExPure.to_xml(%MDExPure.Document{nodes: every_node(MDEx)}, options)} == {options, reference}
     end
+  end
 
+  test "to_markdown/2 writes every node that can stand alone as a document of its own" do
     for options <- [[], [extension: [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]]],
-        %module{} = node <- nodes.(MDEx),
+        %module{} = node <- every_node(MDEx),
         module not in [MDEx.TableRow, MDEx.GridTable] do
       reference = Reference.to_markdown(%MDExPure.Document{nodes: [node]}, options)
 
@@ -2164,5 +2245,80 @@ defmodule MDExPure.DifferentialTest do
     test "documents of #{file}" do
       Fixtures.check(@fixture, :ast, @known_failures, &Fixtures.ast_result/2)
     end
+  end
+
+  @spec shortcodes() :: [String.t()]
+  defp shortcodes, do: for(line <- File.stream!(Path.expand("../priv/emoji_shortcodes.tsv", __DIR__)), do: line |> String.split("\t") |> hd())
+
+  @spec shortcode_markdown() :: String.t()
+  defp shortcode_markdown, do: Enum.map_join(shortcodes(), &"a :#{&1}: ![:#{&1}:](/u) :#{&1}x: :#{String.upcase(&1)}:\n\n")
+
+  @spec every_node(module()) :: [struct()]
+  defp every_node(namespace) do
+    node = fn name, fields -> struct!(Module.concat(namespace, name), fields) end
+    text = &node.(:Text, literal: &1)
+    paragraph = &node.(:Paragraph, nodes: &1)
+    deep = Enum.reduce(1..25, paragraph.([text.("deep")]), fn _, inner -> node.(:BlockQuote, nodes: [inner]) end)
+
+    [
+      paragraph.([
+        node.(:Link, url: "u<&\"", title: "t\tq", nodes: [text.("a")]),
+        node.(:Image, url: "i", title: "", nodes: [text.("b")]),
+        node.(:Escaped, nodes: [text.("*")]),
+        node.(:Math, display_math: true, dollar_math: true, literal: "x<y"),
+        node.(:ShortCode, code: "smile", emoji: "x"),
+        node.(:WikiLink, url: "w", embed: true, nodes: [text.("w")]),
+        node.(:EscapedTag, literal: "|", nodes: [text.("e")]),
+        node.(:FootnoteReference, name: "f<", ref_num: 1, ix: 1),
+        node.(:BlockId, name: "id"),
+        node.(:CommentInline, literal: "c"),
+        node.(:HeexInline, literal: "{@x}"),
+        node.(:Raw, literal: "<b>"),
+        node.(:Code, literal: "c\td", num_backticks: 1)
+      ]),
+      node.(:CodeBlock, info: "math\tx <", literal: "m", nodes: [paragraph.([text.("inside")])]),
+      node.(:CodeBlock, info: "", literal: "plain"),
+      node.(:Alert, alert_type: :caution, title: "T&", multiline: true, nodes: [paragraph.([text.("a")])]),
+      node.(:Callout, callout_type: "my\ttype", metadata: "m\t<", fold: :collapsed, nodes: [node.(:CalloutTitle, nodes: [text.("t")])]),
+      node.(:Table,
+        alignments: [:left, :none, :right],
+        num_columns: 3,
+        nodes: [
+          node.(:TableRow,
+            header: true,
+            nodes: [node.(:TableCell, nodes: []), node.(:TableCell, nodes: []), node.(:TableCell, nodes: [text.("r")])]
+          ),
+          node.(:TableRow, header: false, nodes: [node.(:TableCell, nodes: [text.("x")])])
+        ]
+      ),
+      node.(:TableRow, header: true, nodes: [node.(:TableCell, nodes: [text.("loose")])]),
+      node.(:GridTable,
+        columns: [node.(:GridTableColumn, alignment: :center, width: 4), node.(:GridTableColumn, width: 2)],
+        nodes: [node.(:GridTableRow, section: :foot, nodes: [node.(:GridTableCell, column: 1, colspan: 2, rowspan: 3, nodes: [])])]
+      ),
+      node.(:List,
+        list_type: :ordered,
+        start: 7,
+        delimiter: :paren,
+        tight: false,
+        is_task_list: true,
+        nodes: [node.(:TaskItem, checked: true, marker: "x", nodes: [])]
+      ),
+      node.(:TaskItem, checked: true, marker: "", nodes: []),
+      node.(:TaskItem, checked: false, marker: "x", nodes: []),
+      node.(:TaskItem, checked: false, marker: " ", nodes: []),
+      node.(:DescriptionList,
+        nodes: [node.(:DescriptionItem, tight: true, nodes: [node.(:DescriptionTerm, nodes: []), node.(:DescriptionDetails, nodes: [])])]
+      ),
+      node.(:FootnoteDefinition, name: "f<", nodes: [paragraph.([text.("n")])]),
+      node.(:LinkReferenceDefinition, label: "l", url: "u", title: "t"),
+      node.(:MathBlock, literal: "m"),
+      node.(:MultilineComment, literal: "c", closed: true),
+      node.(:BlockDirective, info: "a\"b", nodes: [node.(:Subtext, nodes: [text.("s")])]),
+      node.(:HeexBlock, literal: "<.a />", node: "a"),
+      node.(:FrontMatter, literal: "---\n---"),
+      node.(:ThematicBreak, []),
+      deep
+    ]
   end
 end

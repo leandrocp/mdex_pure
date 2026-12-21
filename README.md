@@ -12,7 +12,7 @@ Add it to your `mix.exs`:
 ```elixir
 def deps do
   [
-    {:mdex_pure, "~> 0.1.0"}
+    {:mdex_pure, "~> 0.1"}
   ]
 end
 ```
@@ -37,7 +37,7 @@ Add it next to `mdex` in your dependencies and MDEx uses it:
 def deps do
   [
     {:mdex, "~> 0.16"},
-    {:mdex_pure, "~> 0.1.0"}
+    {:mdex_pure, "~> 0.1"}
   ]
 end
 ```

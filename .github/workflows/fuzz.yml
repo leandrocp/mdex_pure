@@ -36,7 +36,9 @@ jobs:
           otp-version: "28"
 
       - name: Install dependencies
-        run: mix deps.get
+        run: |
+          mix deps.get
+          mix deps.update mdex_core
 
       - name: Restore corpus
         uses: actions/cache/restore@v6.1.0

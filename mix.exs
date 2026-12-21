@@ -17,7 +17,7 @@ defmodule MDExPure.MixProject do
       aliases: aliases(),
       name: "MDExPure",
       homepage_url: @source_url,
-      description: "A port of comrak for MDEx."
+      description: "A port of comrak for MDEx in pure Elixir."
     ]
   end
 

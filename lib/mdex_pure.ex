@@ -1,6 +1,6 @@
 defmodule MDExPure do
   @moduledoc """
-  A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex).
+  A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex) in pure Elixir.
 
   Ported so far: CommonMark, with the parse and render options that apply to it,
   the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`),

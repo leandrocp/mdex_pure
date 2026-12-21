@@ -3,7 +3,7 @@
 > [!WARNING]
 > MDExPure is experimental. Its API may change in any release.
 
-A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex).
+A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex) in pure Elixir.
 
 ## Installation
 

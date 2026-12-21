@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 45
 
     env:
-      MDEX_PURE_E2E_MDEX_REF: test-mdex-pure
+      MDEX_PURE_E2E_MDEX_REF: main
       MDEX_PURE_E2E_MDEX_NATIVE_REF: main
       MIX_ENV: test
       MDEX_PARSER: pure

@@ -2,7 +2,8 @@ defmodule MDExPure.Test.SanitizerCases do
   @moduledoc """
   The HTML and the options the sanitizer tests clean with `MDExPure.safe_html/2` and with ammonia.
 
-  `inputs/0` holds the 186 HTML strings of the tests in `src/lib.rs` of ammonia 4.2.6, each with the name of its test.
+  `inputs/0` holds 200 HTML strings of the tests in `src/lib.rs` of ammonia 4.2.6, each with the name of its test: the
+  186 pieces its string literals give when they are cut at their quotes, and the 14 whole fragments of its SVG animation tests.
   `option_sets/0` holds the `sanitize:` values every one of them is cleaned with, and `option_cases/0` one HTML string,
   its options and ammonia's result for each sanitize option the sets do not cover.
 
@@ -17,7 +18,7 @@ defmodule MDExPure.Test.SanitizerCases do
     xyz custom-el h7 picture canvas fieldset legend datalist output progress meter address search slot portal
     semantics mrow mfrac msup mglyph malignmark animateMotion animateTransform animateColor switch symbol defs
     linearGradient clipPath mask filter feBlend style2 bgsound basefont nextid rtc ruby rp rt noindex)
-  @svg_tags ~w(svg math g path animate set animateTransform foreignObject desc title mi mo mtext annotation-xml iframe style script image use text a)
+  @svg_tags ~w(svg math g path animate set animateTransform animateMotion animateColor foreignObject desc title mi mo mtext annotation-xml iframe style script image use text a)
   @style [add_generic_attributes: ["style"], filter_style_properties: ~w(background-image background color), add_tags: ~w(svg animate)]
 
   @type option_set ::
@@ -109,7 +110,16 @@ defmodule MDExPure.Test.SanitizerCases do
        [add_generic_attributes: ["style"], filter_style_properties: ["color"]], "<p style=\"\">t</p>"},
       {"filter_style_properties: nil keeps the style attribute as written", "<p style=\"position: fixed\">t</p>",
        [add_generic_attributes: ["style"], filter_style_properties: nil], "<p style=\"position: fixed\">t</p>"},
-      {"rm_clean_content_tags unwraps the tag and keeps its text", "<style>p{}</style><script>x</script>", [rm_clean_content_tags: ["style"]], "p{}"}
+      {"rm_clean_content_tags unwraps the tag and keeps its text", "<style>p{}</style><script>x</script>", [rm_clean_content_tags: ["style"]], "p{}"},
+      {"a fourth formatting element with the attributes of three open ones in another order replaces the first of them",
+       "<p><b x=1 y=2><b y=2 x=1><b x=1 y=2><b y=2 x=1></p>z", [add_generic_attributes: ["x", "y"]],
+       "<p><b x=\"1\" y=\"2\"><b y=\"2\" x=\"1\"><b x=\"1\" y=\"2\"><b y=\"2\" x=\"1\"></b></b></b></b></p><b y=\"2\" x=\"1\"><b x=\"1\" y=\"2\"><b y=\"2\" x=\"1\">z</b></b></b>"},
+      {"a form end tag is ignored after one that a table kept from closing the form", "<form><table></form></table></form><input>",
+       [add_tags: ["form", "input"]], "<form><table></table><input></form>"},
+      {"url_relative: :deny removes an SVG animation that gives a URL attribute a relative URL",
+       "<svg><a><animate attributeName=\"href\" values=\"http://a;/b\"></animate><animate attributeName=\"href\" from=\"/b\" to=\"http://a\"></animate><animate attributeName=\"href\" from=\"http://a\" to=\"c\"></animate><animate attributeName=\"href\" from=\"http://a\" to=\"http://b\"></animate></a></svg>",
+       [add_tags: ["svg", "animate"], add_tag_attributes: %{"animate" => ~w(attributeName values from to)}, url_relative: :deny],
+       "<svg><a><animate attributeName=\"href\" from=\"http://a\" to=\"http://b\"></animate></a></svg>"}
     ]
   end
 
@@ -324,7 +334,35 @@ defmodule MDExPure.Test.SanitizerCases do
       {"turbofish_is_html_sadly", "Vec::<u8>::new()"},
       {"stop_grinning", "did you really believe me? <g>"},
       {"rewrite_with_root", "<a href=\"{url}\">test</a>"},
-      {"rewrite_with_root", "<a href=\"{result}\" rel=\"noopener noreferrer\">test</a>"}
+      {"rewrite_with_root", "<a href=\"{result}\" rel=\"noopener noreferrer\">test</a>"},
+      {"ns_svg_animate_url_attr",
+       "\n            <svg>\n                <a>\n                    <animate attributeName=\"xss\" values=\"http://example.com\"></animate>\n                    <animate attributeName=\"href\" values=\"http://example.com\"></animate>\n                    <animate attributeName=\"href\" values=\"http://example.com;/test\"></animate>\n                    <animate attributeName=\"href\" values=\"http://example.com;/test;javascript:xss\"></animate>\n                    <animate attributeName=\"href\" from=\"http://example.com\" to=\"http://example.com\"></animate>\n                    <animate attributeName=\"href\" from=\"javascript:xss\" to=\"http://example.com\"></animate>\n                    <animate attributeName=\"href\" from=\"http://example.com\" to=\"javascript:xss\"></animate>\n                    <animate attributeName=\"href\" from=\"http://example.com\" to=\"./test2\"></animate>\n                    <animate attributeName=\"href\" from=\"./test2\" to=\"http://example.com\"></animate>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_animatetransformmotioncolor_url_attr",
+       "\n            <svg>\n                <a>\n                    <animateTransform attributeName=\"href\" to=\"./test2\"></animateTransform>\n                    <animateMotion attributeName=\"href\" to=\"./test2\"></animateMotion>\n                    <animateColor attributeName=\"href\" to=\"./test2\"></animateColor>\n                    <animateTransform attributeName=\"href\" to=\"javascript:xss\"></animateTransform>\n                    <animateMotion attributeName=\"href\" to=\"javascript:xss\"></animateMotion>\n                    <animateColor attributeName=\"href\" to=\"javascript:xss\"></animateColor>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_set_url_attr",
+       "\n            <svg>\n                <a>\n                    <set attributeName=\"href\" to=\"./test2\"></set>\n                    <set attributeName=\"href\" to=\"http://example.com\"></set>\n                    <set attributeName=\"href\" to=\"javascript:xss\"></set>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_set_url_xlink_attr",
+       "\n            <svg>\n                <a>\n                    <set attributeName=\"xlink:href\" to=\"./test2\"></set>\n                    <set attributeName=\"xlink:href\" to=\"http://example.com\"></set>\n                    <set attributeName=\"xlink:href\" to=\"javascript:xss\"></set>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_set_url_attr_non_path",
+       "\n            <svg>\n                <a>\n                    <set attributeName=\"href\" to=\"./test2\"></set>\n                    <set attributeName=\"href\" to=\"http://example.com\"></set>\n                    <set attributeName=\"href\" to=\"javascript:xss\"></set>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_animate_set_attr",
+       "\n            <svg>\n                <a>\n                    <animate attributeName=\"x\" values=\"1;2;3\"></animate>\n                    <animate attributeName=\"x\" from=\"1\" to=\"2\"></animate>\n                    <animate attributeName=\"x\" from=\"1\"></animate>\n                    <animate attributeName=\"x\" to=\"2\"></animate>\n                    <animate attributeName=\"y\" values=\"1;2;3\"></animate>\n                    <animate attributeName=\"y\" from=\"1\" to=\"2\"></animate>\n                    <animate attributeName=\"y\" from=\"1\"></animate>\n                    <animate attributeName=\"y\" to=\"2\"></animate>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_animate_attr_filter",
+       "\n            <svg>\n                <a>\n                    <animate attributeName=\"x\" values=\"1;2;3\"></animate>\n                    <animate attributeName=\"x\" from=\"1\" to=\"2\"></animate>\n                    <animate attributeName=\"x\" from=\"1\"></animate>\n                    <animate attributeName=\"x\" to=\"2\"></animate>\n                    <animate attributeName=\"y\" values=\"1;2;3\"></animate>\n                    <animate attributeName=\"y\" from=\"1\" to=\"2\"></animate>\n                    <animate attributeName=\"y\" from=\"1\"></animate>\n                    <animate attributeName=\"y\" to=\"2\"></animate>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_animate_allowed_classes",
+       "\n            <svg>\n                <a>\n                    <animate attributeName=\"class\" values=\"a b c;a b c d;a b\"></animate>\n                    <animate attributeName=\"class\" from=\"a b c\" to=\"a b c d\"></animate>\n                    <animate attributeName=\"class\" from=\"a b c d\"></animate>\n                    <animate attributeName=\"class\" to=\"a d c\"></animate>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_animate_allowed_styles",
+       "\n            <svg>\n                <a>\n                    <animate attributeName=\"style\" values=\"background:red;color:blue\"></animate>\n                    <animate attributeName=\"style\" from=\"background:red;text-decoration:none\" to=\"color: blue;background:red\"></animate>\n                    <animate attributeName=\"style\" from=\"background:red;text-decoration:none\"></animate>\n                    <animate attributeName=\"style\" to=\"text-decoration:none\"></animate>\n                </a>\n            </svg>\n        "},
+      {"ns_svg_animate_url_attr_href",
+       "\n            <svg>\n                <a id=\"x1\">\n                </a>\n                <animate href=\"#x1\" attributeName=\"xss\" values=\"http://example.com\"></animate>\n                <animate href=\"#x1\" attributeName=\"href\" values=\"http://example.com\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" values=\"http://example.com;/test\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" values=\"http://example.com;/test;javascript:xss\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" from=\"http://example.com\" to=\"http://example.com\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" from=\"javascript:xss\" to=\"http://example.com\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" from=\"http://example.com\" to=\"javascript:xss\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" from=\"http://example.com\" to=\"./test2\"></animate>\n                <animate href=\"#x2\" attributeName=\"href\" from=\"./test2\" to=\"http://example.com\"></animate>\n            </svg>\n        "},
+      {"ns_svg_animate_url_attr_href_depends_on_tag_name",
+       "\n            <object id=\"x2\"></object>\n            <svg>\n                <g id=\"x1\">\n                </g>\n                <animate href=\"#x1\" attributeName=\"data\" values=\"javascript:xss\"></animate>\n                <animate href=\"#x2\" attributeName=\"data\" values=\"javascript:xss\"></animate>\n            </svg>\n        "},
+      {"ns_svg_animate_set_attr_href",
+       "\n            <svg>\n                <a id=\"x1\">\n                </a>\n                <animate href=\"#x1\" attributeName=\"x\" values=\"1;2;3\"></animate>\n                <animate href=\"#x1\" attributeName=\"x\" from=\"1\" to=\"2\"></animate>\n                <animate href=\"#x1\" attributeName=\"x\" from=\"1\"></animate>\n                <animate href=\"#x1\" attributeName=\"x\" to=\"2\"></animate>\n                <animate href=\"#x1\" attributeName=\"y\" values=\"1;2;3\"></animate>\n                <animate href=\"#x1\" attributeName=\"y\" from=\"1\" to=\"2\"></animate>\n                <animate href=\"#x1\" attributeName=\"y\" from=\"1\"></animate>\n                <animate href=\"#x2\" attributeName=\"y\" to=\"2\"></animate>\n            </svg>\n        "},
+      {"ns_svg_animate_attr_filter_href",
+       "\n            <svg>\n                <a id=\"x1\">\n                </a>\n                <animate href=\"#x1\" attributeName=\"x\" values=\"1;2;3\"></animate>\n                <animate href=\"#x1\" attributeName=\"x\" from=\"1\" to=\"2\"></animate>\n                <animate href=\"#x1\" attributeName=\"x\" from=\"1\"></animate>\n                <animate href=\"#x1\" attributeName=\"x\" to=\"2\"></animate>\n                <animate href=\"#x1\" attributeName=\"y\" values=\"1;2;3\"></animate>\n                <animate href=\"#x1\" attributeName=\"y\" from=\"1\" to=\"2\"></animate>\n                <animate href=\"x1\" attributeName=\"y\" from=\"1\"></animate>\n                <animate href=\"#x2\" attributeName=\"y\" to=\"2\"></animate>\n            </svg>\n        "},
+      {"ns_svg_animate_id_conflict",
+       "\n            <svg>\n                <a id=\"x1\">\n                </a>\n                <a id=\"x2\">\n                </a>\n                <a id=\"x2\">\n                </a>\n                <animate href=\"#x1\" attributeName=\"x\" values=\"1;2;3\"></animate>\n                <animate href=\"#x2\" attributeName=\"x\" values=\"1;2;3\"></animate>\n                <animate href=\"#x3\" attributeName=\"x\" values=\"1;2;3\"></animate>\n            </svg>\n        "}
     ]
   end
 end

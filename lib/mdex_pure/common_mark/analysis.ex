@@ -347,19 +347,17 @@ defmodule MDExPure.CommonMark.Analysis do
         {holds or child_holds, holding, encoded}
       end)
 
-    cond do
-      not link ->
-        {holds, holding, encoded}
+    if link do
+      holding = if holds, do: MapSet.put(holding, id), else: holding
 
-      true ->
-        holding = if holds, do: MapSet.put(holding, id), else: holding
-
-        if inside_link do
-          {autolink, encoded} = nested_autolink(tree, id, extension, encoded)
-          {holds or not autolink, holding, encoded}
-        else
-          {false, holding, encoded}
-        end
+      if inside_link do
+        {autolink, encoded} = nested_autolink(tree, id, extension, encoded)
+        {holds or not autolink, holding, encoded}
+      else
+        {false, holding, encoded}
+      end
+    else
+      {holds, holding, encoded}
     end
   end
 

@@ -1429,7 +1429,9 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec handle_atx_subtext(parser()) :: parser() | nil
   defp handle_atx_subtext(p) do
-    if matched = option(p, :extension, :subtext) && Scanners.atx_subtext_start(rest(p.line, p.first_nonspace)) do
+    matched = option(p, :extension, :subtext) && Scanners.atx_subtext_start(rest(p.line, p.first_nonspace))
+
+    if matched do
       startpos = p.first_nonspace
       p |> advance_offset(startpos + matched - p.offset, false) |> add_child(:subtext, startpos + 1)
     end
@@ -1516,7 +1518,9 @@ defmodule MDExPure.Parser.Blocks do
   defp handle_html_block(p, container) do
     line = rest(p.line, p.first_nonspace)
 
-    if matched = Scanners.html_block_start(line) || (container.type != :paragraph && Scanners.html_block_start_7(line)) do
+    matched = Scanners.html_block_start(line) || (container.type != :paragraph && Scanners.html_block_start_7(line))
+
+    if matched do
       add_child(p, :html_block, p.first_nonspace + 1, %{block_type: matched, literal: ""})
     end
   end

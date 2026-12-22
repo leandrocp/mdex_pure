@@ -376,13 +376,15 @@ defmodule MDExPure.Scanners do
   """
   @spec link_title(binary()) :: pos_integer() | nil
   def link_title(s) do
-    with {:ok, closers, _rest, _context, _line, offset} <- scan_link_title(s) do
-      case List.last(closers) do
-        :closed -> offset
-        escaped_closer -> escaped_closer
-      end
-    else
-      _ -> nil
+    case scan_link_title(s) do
+      {:ok, closers, _rest, _context, _line, offset} ->
+        case List.last(closers) do
+          :closed -> offset
+          escaped_closer -> escaped_closer
+        end
+
+      _ ->
+        nil
     end
   end
 

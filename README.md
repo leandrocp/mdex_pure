@@ -50,7 +50,21 @@ config :mdex, parser: MDExPure
 
 ## Syntax highlighting
 
-Add [makeup](https://hex.pm/packages/makeup) and a lexer for every language you highlight:
+[Lumis](https://hex.pm/packages/lumis) writes the same HTML as `mdex_native`. It is a precompiled NIF, so the
+application is no longer only Elixir. Add it and a parser for every language you highlight:
+
+```elixir
+{:lumis, "~> 0.10.14"},
+{:lumis_wasm_elixir, "~> 0.26"}
+```
+
+Then set `syntax_highlight:`:
+
+```elixir
+MDExPure.to_html!(markdown, syntax_highlight: [engine: :lumis, opts: [formatter: {:html_inline, theme: "dracula"}]])
+```
+
+Or add [makeup](https://hex.pm/packages/makeup) and a lexer for every language you highlight:
 
 ```elixir
 {:makeup, "~> 1.2"},
@@ -91,7 +105,7 @@ The `MDExPure` module documents the options.
 
 ## What is missing
 
-- Syntax highlighting with Lumis or Syntect
+- Syntax highlighting with Syntect
 - Sanitizing with `url_relative: {:rewrite_with_base, url}` or `url_relative: {:rewrite_with_root, {root, path}}`
 - Differences from ammonia in the sanitized HTML
 - Budget limits

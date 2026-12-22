@@ -3,6 +3,7 @@ defmodule MDExPure.Html do
 
   alias MDExPure.Anchorizer
   alias MDExPure.CodeBraces
+  alias MDExPure.Lumis
   alias MDExPure.Makeup
   alias MDExPure.Parser.Callouts
   alias MDExPure.Sanitizer
@@ -46,8 +47,8 @@ defmodule MDExPure.Html do
   @typedoc "The comrak options."
   @type options :: MDEx.Options.t()
 
-  @typedoc "The makeup highlighter, and whether it highlights inline code."
-  @type highlighter :: %{makeup: Makeup.t(), inline_code: boolean()}
+  @typedoc "The makeup or Lumis highlighter, and whether it highlights inline code."
+  @type highlighter :: %{makeup: Makeup.t(), inline_code: boolean()} | %{lumis: Lumis.t(), inline_code: boolean()}
 
   @typedoc "The unit of the column widths of a grid table."
   @type width_unit :: :percent | :ch
@@ -123,9 +124,9 @@ defmodule MDExPure.Html do
   @doc """
   Renders an `MDExPure.Document` to HTML.
   """
-  @spec format_document(MDExPure.Document.t(), options(), highlighter() | nil) :: MDExPure.html()
+  @spec format_document(MDExPure.Document.t(), options(), highlighter() | nil) :: {:ok, MDExPure.html()} | {:error, MDEx.SyntaxHighlightError.t()}
   def format_document(%MDExPure.Document{nodes: nodes}, options, highlighter) do
-    if highlighter, do: Makeup.start()
+    if match?(%{makeup: _makeup}, highlighter), do: Makeup.start()
     render = options.render
 
     context = %{
@@ -159,10 +160,16 @@ defmodule MDExPure.Html do
     anchorizer = if context.header_id_prefix, do: reserve_written_ids(nodes, context)
     {html, _lf, _state} = nodes |> render_nodes({[], true, {0, 0, anchorizer}}, context, false, nil) |> finish(context)
     html = IO.iodata_to_binary(html)
-    html = if options.sanitize in [nil, false], do: html, else: Sanitizer.clean(html, options.sanitize)
+    html = if options.sanitize in [nil, false], do: html, else: Sanitizer.clean(html, sanitize_options(options.sanitize, highlighter))
     html = if Map.get(options.extension, :phoenix_heex, false), do: CodeBraces.escape(html), else: html
-    CodeBraces.unescape_entities(html)
+    {:ok, CodeBraces.unescape_entities(html)}
+  catch
+    {:lumis_error, reason} -> {:error, %MDEx.SyntaxHighlightError{message: "Lumis failed to highlight a code block.\n\n#{reason}\n\n"}}
   end
+
+  @spec sanitize_options(:clean | map(), highlighter() | nil) :: :clean | map()
+  defp sanitize_options(sanitize, %{lumis: lumis}), do: Lumis.sanitize_options(sanitize, lumis)
+  defp sanitize_options(sanitize, _highlighter), do: sanitize
 
   @spec render_nodes([MDExPure.ast_node()], out(), context(), boolean(), module() | nil) :: out()
   defp render_nodes(nodes, out, context, tight, parent), do: render_nodes(nodes, out, context, tight, parent, nil, nil)
@@ -442,6 +449,23 @@ defmodule MDExPure.Html do
     node.nodes |> render_nodes(out, context, false, MDEx.Subtext) |> write("</sub></p>") |> lf(context)
   end
 
+  defp format_node(%MDEx.CodeBlock{} = node, out, %{highlighter: %{lumis: lumis}} = context, env) do
+    {pre_attributes, _code_attributes} = code_block_attributes(node, context)
+    {lang, meta} = split_info_string(node.info)
+
+    if context.math_code and lang == "math" do
+      format_node(node, out, %{context | highlighter: nil}, env)
+    else
+      meta = if context.full_info_string, do: meta, else: ""
+
+      case Lumis.highlight_block(node.literal, lang, meta, pre_attributes, lumis) do
+        {:ok, {html, nil}} -> out |> cr(context) |> write(html) |> lf(context)
+        {:ok, {html, close_tag}} -> out |> cr(context) |> write(html) |> lf(context) |> write(close_tag) |> lf(context)
+        {:error, reason} -> throw({:lumis_error, reason})
+      end
+    end
+  end
+
   defp format_node(%MDEx.CodeBlock{} = node, out, context, _env) do
     {pre_attributes, code_attributes} = code_block_attributes(node, context)
     {lang, _meta} = split_info_string(node.info)
@@ -529,6 +553,19 @@ defmodule MDExPure.Html do
 
   defp format_node(%MDEx.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
   defp format_node(%MDEx.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
+
+  defp format_node(%MDEx.Code{literal: literal} = node, out, %{highlighter: %{lumis: lumis, inline_code: true}} = context, env) do
+    case inline_code_language(literal, node.attrs) do
+      {code, lang} ->
+        case Lumis.highlight_inline(code, lang, inline_code_attributes(node, context), lumis) do
+          {:ok, html} -> write(out, html)
+          {:error, reason} -> throw({:lumis_error, reason})
+        end
+
+      nil ->
+        format_node(node, out, %{context | highlighter: nil}, env)
+    end
+  end
 
   defp format_node(%MDEx.Code{literal: literal} = node, out, %{highlighter: %{inline_code: true} = highlighter} = context, env) do
     case inline_code_language(literal, node.attrs) do

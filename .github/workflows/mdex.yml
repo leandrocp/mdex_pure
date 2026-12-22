@@ -63,6 +63,17 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Restore build cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mdex/deps
+            mdex/_build
+          key: mdex-${{ runner.os }}-${{ hashFiles('mdex/mix.lock', 'mdex_native/native/mdex_native_nif/Cargo.lock') }}
+          restore-keys: mdex-${{ runner.os }}-
+
       - name: Install dependencies
         run: mix deps.get
 

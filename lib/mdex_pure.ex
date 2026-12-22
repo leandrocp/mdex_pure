@@ -479,6 +479,10 @@ defmodule MDExPure do
   @spec highlighter(MDEx.Options.t()) :: {:ok, Html.highlighter() | nil} | {:error, NimbleOptions.ValidationError.t()}
   defp highlighter(%MDEx.Options{syntax_highlight: syntax_highlight} = options) do
     case engine(options) do
+      nil when syntax_highlight not in [nil, false] ->
+        {:error,
+         %NimbleOptions.ValidationError{key: :syntax_highlight, message: "invalid value for :syntax_highlight option: unknown option :engine"}}
+
       :makeup ->
         syntax_highlight = Map.new(syntax_highlight)
 
@@ -504,7 +508,7 @@ defmodule MDExPure do
 
   @spec engine(MDEx.Options.t()) :: :lumis | :syntect | :makeup | nil
   defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}) when syntax_highlight in [nil, false], do: nil
-  defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}), do: Map.new(syntax_highlight)[:engine] || :lumis
+  defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight |> Map.new() |> Map.get(:engine, :lumis)
 
   @spec options(
           MDExPure.options(),

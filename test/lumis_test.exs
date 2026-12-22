@@ -1,18 +1,17 @@
 defmodule MDExPure.LumisTest do
   use ExUnit.Case, async: true
 
-  @cases :mdex_core |> Application.app_dir("priv/lumis.exs") |> Code.eval_file() |> elem(0)
+  for {{markdown, options, html}, index} <- :mdex_core |> Application.app_dir("priv/lumis.exs") |> Code.eval_file() |> elem(0) |> Enum.with_index() do
+    @markdown markdown
+    @options options
+    @html html
 
-  test "to_html/2 returns the HTML of every entry of priv/lumis.exs" do
-    for {markdown, options, html} <- @cases do
-      assert {markdown, options, MDExPure.to_html!(markdown, options)} == {markdown, options, html}
+    test "to_html/2 returns the HTML of entry #{index} of priv/lumis.exs" do
+      assert MDExPure.to_html!(@markdown, @options) == @html
     end
-  end
 
-  test "to_html/2 returns the HTML of every entry of priv/lumis.exs for its document" do
-    for {markdown, options, html} <- @cases do
-      document = MDExPure.parse_document!(markdown, options)
-      assert {markdown, options, MDExPure.to_html!(document, options)} == {markdown, options, html}
+    test "to_html/2 returns the HTML of entry #{index} of priv/lumis.exs for its document" do
+      assert @markdown |> MDExPure.parse_document!(@options) |> MDExPure.to_html!(@options) == @html
     end
   end
 
@@ -23,13 +22,27 @@ defmodule MDExPure.LumisTest do
              Lumis.highlight!(source, formatter: {:html_inline, theme: "onedark", language: "elixir"})
   end
 
-  test "to_html/2 returns unknown Lumis options as a NimbleOptions.ValidationError" do
-    assert {:error,
-            %NimbleOptions.ValidationError{
-              key: :syntax_highlight,
-              message: "invalid value for :syntax_highlight option: invalid value for :opts option: " <> _
-            }} =
-             MDExPure.to_html("```rust\nx\n```", syntax_highlight: [engine: :lumis, opts: [nope: 1]])
+  for opts <- [[nope: 1], 1, "x", [formatter: MDExPure.LumisTest], [formatter: {MDExPure.LumisTest, []}], [formatter: "html_inline"]] do
+    @opts opts
+
+    test "to_html/2 returns opts: #{inspect(opts)} as a NimbleOptions.ValidationError" do
+      assert {:error,
+              %NimbleOptions.ValidationError{
+                key: :syntax_highlight,
+                message: "invalid value for :syntax_highlight option: invalid value for :opts option: " <> _
+              }} =
+               MDExPure.to_html("```rust\nx\n```", syntax_highlight: [engine: :lumis, opts: @opts])
+    end
+  end
+
+  test "to_html/2 returns engine: nil as a NimbleOptions.ValidationError" do
+    assert {:error, %NimbleOptions.ValidationError{key: :syntax_highlight}} = MDExPure.to_html("```rust\nx\n```", syntax_highlight: [engine: nil])
+  end
+
+  test "to_html/2 prints no warning for a deprecated Lumis option" do
+    assert ExUnit.CaptureIO.capture_io(:stderr, fn ->
+             MDExPure.to_html!("```rust\nx\n```", syntax_highlight: [engine: :lumis, opts: [theme: "dracula"]])
+           end) == ""
   end
 
   test "to_html/2 names no atom after a fence attribute" do

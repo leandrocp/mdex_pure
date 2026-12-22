@@ -5,7 +5,13 @@ defmodule MDExPure.CommonMark do
 
   alias MDExPure.CommonMark.Analysis
   alias MDExPure.CommonMark.Tree
+  alias MDExPure.Parser.Attributes
+  alias MDExPure.Parser.BlockIds
+  alias MDExPure.Parser.Blocks
+  alias MDExPure.Parser.Cjk
+  alias MDExPure.Parser.GridTable.Layout
   alias MDExPure.Parser.PhoenixHeex
+  alias MDExPure.Parser.Shortcodes
   alias MDExPure.Scanners
 
   @lazy_prefix_threshold 64
@@ -116,7 +122,7 @@ defmodule MDExPure.CommonMark do
     parent = Tree.parent(tree, id)
 
     Tree.previous_sibling(tree, id) == nil and parent != nil and Tree.is?(tree, parent, [MDExPure.Document, MDEx.Document]) and
-      MDExPure.Parser.Blocks.split_off_front_matter(literal, options.extension.front_matter_delimiter) == {literal, byte_size(literal)}
+      Blocks.split_off_front_matter(literal, options.extension.front_matter_delimiter) == {literal, byte_size(literal)}
   end
 
   @spec opens_front_matter?(binary(), binary()) :: boolean()
@@ -538,8 +544,8 @@ defmodule MDExPure.CommonMark do
   @spec colon_begins_shortcode?(state(), binary()) :: boolean()
   defp colon_begins_shortcode?(st, rest) do
     if st.options.extension.shortcodes do
-      len = MDExPure.Parser.Shortcodes.name_len(rest, 0)
-      named = fn -> MDExPure.Parser.Shortcodes.emoji(binary_part(rest, 0, len)) != nil end
+      len = Shortcodes.name_len(rest, 0)
+      named = fn -> Shortcodes.emoji(binary_part(rest, 0, len)) != nil end
 
       case rest do
         <<_::binary-size(^len), byte, _::binary>> ->
@@ -1465,7 +1471,7 @@ defmodule MDExPure.CommonMark do
 
   @spec trailing_marker_caret(binary()) :: non_neg_integer() | nil
   defp trailing_marker_caret(literal) do
-    start = MDExPure.Parser.BlockIds.name_start(literal, byte_size(literal))
+    start = BlockIds.name_start(literal, byte_size(literal))
 
     with true <- start > 0 and start < byte_size(literal),
          caret = start - 1,
@@ -1769,7 +1775,7 @@ defmodule MDExPure.CommonMark do
   end
 
   @spec block_id?(binary()) :: boolean()
-  defp block_id?(name), do: name != "" and MDExPure.Parser.BlockIds.name_start(name, byte_size(name)) == 0
+  defp block_id?(name), do: name != "" and BlockIds.name_start(name, byte_size(name)) == 0
 
   @spec write_indented(state(), binary()) :: state()
   defp write_indented(st, literal) do
@@ -1814,7 +1820,7 @@ defmodule MDExPure.CommonMark do
   @spec reads_as_attributes?(state(), Tree.id(), binary()) :: boolean()
   defp reads_as_attributes?(st, id, literal) do
     previous = previous_content(st, id)
-    previous != nil and takes_inline_attributes?(st, previous) and MDExPure.Parser.Attributes.parse(literal) != nil
+    previous != nil and takes_inline_attributes?(st, previous) and Attributes.parse(literal) != nil
   end
 
   @spec heex_tag_stays_inline?(state(), Tree.id(), binary(), binary()) :: boolean()
@@ -2042,7 +2048,7 @@ defmodule MDExPure.CommonMark do
         nil
 
       c ->
-        if side == :last and st.options.extension.cjk_friendly_emphasis and MDExPure.Parser.Cjk.non_emoji_general_purpose_vs?(c) do
+        if side == :last and st.options.extension.cjk_friendly_emphasis and Cjk.non_emoji_general_purpose_vs?(c) do
           size = byte_size(<<c::utf8>>)
           last_char(binary_part(literal, 0, byte_size(literal) - size)) || ?*
         else
@@ -2633,7 +2639,7 @@ defmodule MDExPure.CommonMark do
           end
       end
 
-    st.options.extension.shortcodes and not follows_reference and MDExPure.Parser.Shortcodes.emoji(shortcode.code) == shortcode.emoji
+    st.options.extension.shortcodes and not follows_reference and Shortcodes.emoji(shortcode.code) == shortcode.emoji
   end
 
   @spec footnote_reference_label(state(), binary()) :: binary() | nil
@@ -3051,7 +3057,7 @@ defmodule MDExPure.CommonMark do
             %MDEx.GridTableCell{} = spec = value(st, cell)
             sub = %{new(st.tree, st.analysis, cell, st.options) | width: 0, allow_wrap: false, grid_area: st.grid_area}
             sub = format(sub, cell)
-            lines = sub |> rendered() |> rust_lines() |> Enum.map(&MDExPure.Parser.GridTable.Layout.trim_end/1) |> drop_trailing_empty()
+            lines = sub |> rendered() |> rust_lines() |> Enum.map(&Layout.trim_end/1) |> drop_trailing_empty()
             rect = %{top: r, left: spec.column, bottom: r + spec.rowspan, right: spec.column + spec.colspan, lines: lines}
             {%{st | grid_area: sub.grid_area}, [rect | cells]}
           end)
@@ -3529,7 +3535,7 @@ defmodule MDExPure.CommonMark do
         Enum.reduce(ixs, {text, 0}, fn ix, {current, adjust} ->
           at = ix - adjust
           candidate = binary_part(current, 0, at) <> binary_part(current, at + 1, byte_size(current) - at - 1)
-          out = candidate |> MDExPure.Parser.Blocks.parse(options) |> format_document(options)
+          out = candidate |> Blocks.parse(options) |> format_document(options)
           if out == text, do: {candidate, adjust + 1}, else: {current, adjust}
         end)
 

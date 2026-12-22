@@ -13,13 +13,14 @@ defmodule Mix.Tasks.MdexPure.KnownFailures do
   use Mix.Task
 
   alias MDExPure.Test.Fixtures
+  alias MDExPure.Test.Reference
 
   @path "test/fixtures/known_failures.exs"
 
   @impl true
   def run(_args) do
     Mix.Task.run("app.start")
-    MDExPure.Test.Reference.start()
+    Reference.start()
 
     [header, _lists] = @path |> File.read!() |> String.split("%{\n", parts: 2)
     html = section(:html, &Fixtures.html_result/2)

@@ -3,6 +3,8 @@ defmodule MDExPure.Test.Fixtures do
 
   import ExUnit.Assertions
 
+  alias MDExPure.Test.Reference
+
   @root Path.expand("../fixtures", __DIR__)
   @fence String.duplicate("`", 32)
 
@@ -122,7 +124,7 @@ defmodule MDExPure.Test.Fixtures do
   def expected_html(%{expect: :reference} = example, options), do: html(example, reference_html(example, options))
 
   def reference_html(example, options) do
-    {:ok, html} = MDExPure.Test.Reference.to_html(example.markdown, options)
+    {:ok, html} = Reference.to_html(example.markdown, options)
     html
   end
 
@@ -194,14 +196,14 @@ defmodule MDExPure.Test.Fixtures do
   """
   def html_result(example, options) do
     actual = with {:ok, html} <- MDExPure.to_html(example.markdown, options), do: html
-    {actual, MDExPure.Test.Reference.trim_line_ending(expected_html(example, options))}
+    {actual, Reference.trim_line_ending(expected_html(example, options))}
   end
 
   @doc """
   mdex_pure's document for an example and mdex_native's, for `check/4`.
   """
   def ast_result(example, options) do
-    {:ok, reference} = MDExPure.Test.Reference.parse_document(example.markdown, options)
+    {:ok, reference} = Reference.parse_document(example.markdown, options)
     actual = with {:ok, document} <- MDExPure.parse_document(example.markdown, options), do: document
     {actual, reference}
   end

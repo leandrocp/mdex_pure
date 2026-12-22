@@ -24,10 +24,13 @@ jobs:
         include:
           - name: markdown
             target: mdex_pure matches mdex_native
+            corpus: fuzz-corpus
           - name: sanitize
             target: safe_html/2 sanitizes as ammonia
+            corpus: fuzz-sanitize-corpus
           - name: style
             target: "filter_style_properties: filters as ammonia"
+            corpus: fuzz-style-corpus
 
     name: fuzz (${{ matrix.name }})
 
@@ -57,8 +60,8 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: fuzz/_build/ex_fuzz/corpus
-          key: fuzz-corpus-${{ matrix.name }}-${{ github.run_id }}
-          restore-keys: fuzz-corpus-${{ matrix.name }}-
+          key: ${{ matrix.corpus }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.corpus }}-
 
       - name: Fuzz
         id: fuzz
@@ -72,7 +75,7 @@ jobs:
         uses: actions/cache/save@v6.1.0
         with:
           path: fuzz/_build/ex_fuzz/corpus
-          key: fuzz-corpus-${{ matrix.name }}-${{ github.run_id }}
+          key: ${{ matrix.corpus }}-${{ github.run_id }}
 
       - name: Report the failing input
         if: failure() && steps.fuzz.conclusion == 'failure'

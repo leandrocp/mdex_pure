@@ -16,6 +16,19 @@ defmodule MDExPure.MakeupTest do
     def lex(_source, options), do: [{:text, %{}, options |> Enum.sort() |> inspect()}]
   end
 
+  defmodule FailingApp do
+    use Application
+
+    def start(_type, _args) do
+      if :persistent_term.get(__MODULE__) do
+        Registry.register_lexer(Makeup.Lexers.ElixirLexer, names: ["failing"])
+        Supervisor.start_link([], strategy: :one_for_one)
+      else
+        {:error, :not_yet}
+      end
+    end
+  end
+
   test "to_html/2 returns the HTML of every entry of priv/makeup.exs" do
     for {markdown, options, html} <- @cases do
       assert {markdown, options, MDExPure.to_html!(markdown, options)} == {markdown, options, html}
@@ -74,6 +87,23 @@ defmodule MDExPure.MakeupTest do
     :persistent_term.erase({MDExPure.Makeup, :started})
 
     assert MDExPure.to_html!(@markdown, @makeup) =~ ~s(<span class="ss">:ok</span>)
+  end
+
+  test "a lexer application that fails to start is started again by the next render" do
+    ebin = Path.join([System.tmp_dir!(), "mdex_pure_makeup_test", "makeup_failing", "ebin"])
+    File.mkdir_p!(ebin)
+    app = ~s({application, makeup_failing, [{vsn, "0.1.0"}, {modules, []}, {applications, [kernel, stdlib]}, {mod, {'#{FailingApp}', []}}]}.\n)
+    File.write!(Path.join(ebin, "makeup_failing.app"), app)
+    on_exit(fn -> :code.del_path(String.to_charlist(ebin)) end)
+    on_exit(fn -> Application.stop(:makeup_failing) end)
+    :code.add_pathz(String.to_charlist(ebin))
+    :persistent_term.put(FailingApp, false)
+    markdown = "```failing\n:ok\n```"
+    refute MDExPure.to_html!(markdown, @makeup) =~ "<span"
+
+    :persistent_term.put(FailingApp, true)
+
+    assert MDExPure.to_html!(markdown, @makeup) =~ ~s(<span class="ss">:ok</span>)
   end
 
   test "a lexer added to the code path after the first lookup is found" do

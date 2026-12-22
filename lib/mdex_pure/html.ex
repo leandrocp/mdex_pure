@@ -125,6 +125,7 @@ defmodule MDExPure.Html do
   """
   @spec format_document(MDExPure.Document.t(), options(), highlighter() | nil) :: MDExPure.html()
   def format_document(%MDExPure.Document{nodes: nodes}, options, highlighter) do
+    if highlighter, do: Makeup.start()
     render = options.render
 
     context = %{

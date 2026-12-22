@@ -2,7 +2,7 @@ defmodule MDExPure.MixProject do
   use Mix.Project
 
   @source_url "https://github.com/leandrocp/mdex_pure"
-  @version "0.1.0-dev"
+  @version "0.1.0"
 
   def project do
     [
@@ -35,7 +35,7 @@ defmodule MDExPure.MixProject do
       maintainers: ["Leandro Pereira"],
       licenses: ["Apache-2.0"],
       links: %{GitHub: @source_url, Site: "https://mdelixir.dev"},
-      files: ~w[lib/mdex_pure.ex lib/mdex_pure priv mix.exs docs.exs README.md MISSING.md CONTRIBUTING.md LICENSE.md NOTICE]
+      files: ~w[lib/mdex_pure.ex lib/mdex_pure priv mix.exs docs.exs README.md CHANGELOG.md MISSING.md CONTRIBUTING.md LICENSE.md NOTICE]
     ]
   end
 
@@ -43,7 +43,7 @@ defmodule MDExPure.MixProject do
     if path = System.get_env("MDEX_CORE_PATH") do
       {:mdex_core, path: path}
     else
-      {:mdex_core, github: "leandrocp/mdex_core"}
+      {:mdex_core, "~> 0.1"}
     end
   end
 

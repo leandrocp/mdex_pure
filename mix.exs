@@ -52,6 +52,7 @@ defmodule MDExPure.MixProject do
       mdex_core_dep(),
       {:nimble_options, "~> 1.0"},
       {:nimble_parsec, "~> 1.0"},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:stream_data, "~> 1.0", only: :test}
     ]
   end

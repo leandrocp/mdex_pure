@@ -3096,7 +3096,12 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
 
   # Single-pass newline normalization: CRLF → LF, CR → LF
   # More efficient than two String.replace calls
-  defp normalize_newlines(input), do: normalize_newlines(input, [])
+  defp normalize_newlines(input) do
+    case :binary.match(input, "\r") do
+      :nomatch -> input
+      _found -> normalize_newlines(input, [])
+    end
+  end
 
   # 8-byte fast path for ASCII without CR
   defp normalize_newlines(<<a, b, c, d, e, f, g, h, rest::binary>>, acc)

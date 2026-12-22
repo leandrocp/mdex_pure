@@ -18,6 +18,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
 
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: markdown
+            target: mdex_pure matches mdex_native
+          - name: sanitize
+            target: safe_html/2 sanitizes as ammonia
+          - name: style
+            target: "filter_style_properties: filters as ammonia"
+
+    name: fuzz (${{ matrix.name }})
+
     env:
       MIX_ENV: test
 
@@ -44,20 +57,22 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: fuzz/_build/ex_fuzz/corpus
-          key: fuzz-corpus-${{ github.run_id }}
-          restore-keys: fuzz-corpus-
+          key: fuzz-corpus-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.name }}-
 
       - name: Fuzz
         id: fuzz
         shell: bash
-        run: mix fuzz "test/fuzz_test.exs:fuzz mdex_pure matches mdex_native" --max-time $((MINUTES * 60 * 1000)) | tee fuzz.log
+        env:
+          TARGET: ${{ matrix.target }}
+        run: mix fuzz "test/fuzz_test.exs:fuzz $TARGET" --max-time $((MINUTES * 60 * 1000)) | tee fuzz.log
 
       - name: Save corpus
         if: always()
         uses: actions/cache/save@v6.1.0
         with:
           path: fuzz/_build/ex_fuzz/corpus
-          key: fuzz-corpus-${{ github.run_id }}
+          key: fuzz-corpus-${{ matrix.name }}-${{ github.run_id }}
 
       - name: Report the failing input
         if: failure() && steps.fuzz.conclusion == 'failure'
@@ -72,7 +87,7 @@ jobs:
         if: failure() && steps.fuzz.conclusion == 'failure'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: fuzz-failure
+          name: fuzz-failure-${{ matrix.name }}
           path: |
             fuzz/test/fixtures/fuzz
             fuzz/fuzz.log

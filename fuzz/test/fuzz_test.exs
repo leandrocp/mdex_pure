@@ -2,7 +2,7 @@ defmodule MDExPure.FuzzTest do
   use ExUnit.Case, async: true
   use ExFuzz
 
-  alias MDExPure.Test.{Fixtures, Reference}
+  alias MDExPure.Test.{Fixtures, Reference, SanitizerCases}
 
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
                  [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
@@ -101,5 +101,77 @@ defmodule MDExPure.FuzzTest do
     assert MDExPure.to_html(document, options) == {:ok, Reference.trim_line_ending(reference_html)}
     assert MDExPure.to_xml(document, options) == {:ok, Reference.trim_line_ending(reference_document_xml)}
     assert MDExPure.to_markdown(document, options) == {:ok, Reference.trim_line_ending(reference_markdown)}
+  end
+
+  @url_attributes %{"a" => ["href"], "img" => ["src"], "blockquote" => ["cite"], "del" => ["cite"], "ins" => ["cite"], "q" => ["cite"]}
+  @html5ever_trees ~r/isindex|dialog|<\?|<(math|svg)\b.*(mi|mo|mn|ms|mtext|annotation-xml|foreignobject|desc|title)/is
+  @sanitize_sets [
+    SanitizerCases.clean(rm_tag_attributes: @url_attributes),
+    SanitizerCases.clean(
+      rm_tag_attributes: @url_attributes,
+      add_tags: ~w(section form input select option tfoot font nobr),
+      add_generic_attributes: ~w(id),
+      id_prefix: "u-"
+    ),
+    SanitizerCases.clean(
+      rm_tag_attributes: @url_attributes,
+      add_tags: ~w(svg math g path mi mtext),
+      allowed_classes: %{"p" => ["a", "b"], "span" => ["x"]},
+      generic_attribute_prefixes: ["data-"],
+      set_tag_attribute_values: %{"a" => %{"target" => "_blank"}}
+    ),
+    [rm_tag_attributes: @url_attributes, strip_comments: false]
+  ]
+
+  @tag timeout: 5_000
+  fuzz "safe_html/2 sanitizes as ammonia",
+       html <- string(),
+       sanitize <- member_of(@sanitize_sets),
+       seeds: [
+         {~s|<p onclick="x()" title="t">Hi <script>alert(1)</script><a href="javascript:x">there</a></p>|, Enum.at(@sanitize_sets, 0)},
+         {~s|<table><tr><td>a<th>b</table><ul><li>c<li>d</ul><b><i>e</b>f</i><!-- g -->|, Enum.at(@sanitize_sets, 0)},
+         {~s|<form><select><option id=a>x<selectedcontent></select><input id="b" value=1><font size=2><nobr>y<nobr>z|, Enum.at(@sanitize_sets, 1)},
+         {~s|<svg><g class="a"><path d="M0"/></g><p class="a x">t</svg><span class="x y" data-k="v">u</span><math><mi>v</mi><b>w|,
+          Enum.at(@sanitize_sets, 2)},
+         {~s|<p class=" b  c\ta ">x</p><a name=n target=_top>y</a><img srcset="a 2x, b 100w" alt="&amp;&lt;">|, Enum.at(@sanitize_sets, 2)},
+         {~s|<div class="a" style="color: red; position: fixed"><pre lang="x"><code class="language-x">{y}</code></pre><!-- z --></div>|,
+          Enum.at(@sanitize_sets, 3)}
+       ] do
+    if String.valid?(html) and not Regex.match?(@html5ever_trees, html) do
+      native = [sanitize: Reference.native_sanitize(sanitize), escape_content: false, escape_curly_braces_in_code: false]
+
+      try do
+        MDExNative.Ammonia.safe_html(html, native)
+      rescue
+        ErlangError -> :ammonia_panicked
+      else
+        cleaned -> assert SanitizerCases.sanitize(html, sanitize) == cleaned
+      end
+    end
+  end
+
+  @style_sanitize SanitizerCases.clean(add_generic_attributes: ["style"], filter_style_properties: ~w(foo color --x), url_schemes: [])
+
+  @tag timeout: 5_000
+  fuzz "filter_style_properties: filters as ammonia",
+       style <- string(),
+       seeds: [
+         ~s|foo: no-repeat center/80% url("../img/image.png"); color: #fff|,
+         ~s|@media screen { color: red }; color: rgb(1, 2 , 3) calc(1px + (2 * 3em)) !important|,
+         ~s|foo: 10.5px -0 +.5e-2 33.3333333% 1e39 12345678901234567890 1e-x; --x: \\31 23 'a\\\nb' "c\\22 d"|,
+         ~s|foo: image-set(url(x) 1x, url( 'y' ) 2x) [a] {b}; color{;color:maroon}; color: é /* c */ green|
+       ] do
+    if String.valid?(style) do
+      html = ~s|<p style="#{style |> String.replace("&", "&amp;") |> String.replace("\"", "&quot;")}">x</p>|
+      native = [sanitize: Reference.native_sanitize(@style_sanitize), escape_content: false, escape_curly_braces_in_code: false]
+
+      try do
+        MDExNative.Ammonia.safe_html(html, native)
+      rescue
+        ErlangError -> :ammonia_panicked
+      else
+        cleaned -> assert SanitizerCases.sanitize(html, @style_sanitize) == cleaned
+      end
+    end
   end
 end

@@ -1429,11 +1429,17 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "safe_html/2 refuses a sanitizer until the sanitizer is ported" do
-    for sanitize <- [nil, :clean, :default, [rm_tags: ["a"]]] do
+    for sanitize <- [:clean, :default, [], [rm_tags: ["a"]]] do
       assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
     end
+  end
 
+  test "safe_html/2 refuses a missing sanitize: until the sanitizer is ported" do
     assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>") end
+  end
+
+  test "safe_html/2 escapes without sanitizing with sanitize: nil" do
+    assert MDExPure.safe_html("<b>x</b>", sanitize: nil) == "&lt;b&gt;x&lt;&#x2f;b&gt;"
   end
 
   test "safe_html/2 raises NimbleOptions.ValidationError for an invalid option" do

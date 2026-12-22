@@ -328,9 +328,9 @@ defmodule MDExPure do
   @doc """
   Escapes HTML with the options and defaults of `MDEx.safe_html/2`, as `MDExNative.safe_html/2` does without a sanitizer.
 
-  With `sanitize: false`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
+  With `sanitize: false` or `sanitize: nil`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
   unless `escape: [curly_braces_in_code: false]`, and unless `escape: [content: false]` the whole string is then
-  escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `:clean` by default or with `nil`, raises
+  escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `MDEx.Options.default_sanitize_options/0` by default, raises
   `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option, at the top level or
   inside `:escape`, and options that are not a keyword list raise `NimbleOptions.ValidationError`, as in
   `MDEx.safe_html/2`. As there, `escape: nil` gives the defaults and an `escape:` value of `nil` means `true`.
@@ -351,7 +351,7 @@ defmodule MDExPure do
         ) ::
           html()
   def safe_html(html, options \\ []) when is_binary(html) do
-    options = validate_safe_html_keys!(options, sanitize: :clean, escape: [])
+    options = validate_safe_html_keys!(options, [:sanitize, escape: []])
 
     escape =
       if(options[:escape] == nil, do: [], else: options[:escape])
@@ -359,7 +359,7 @@ defmodule MDExPure do
       |> Enum.map(fn {key, value} -> {key, if(value == nil, do: true, else: value)} end)
 
     sanitize =
-      case MDEx.Options.validate_sanitize(Keyword.fetch!(options, :sanitize)) do
+      case MDEx.Options.validate_sanitize(Keyword.get(options, :sanitize, MDEx.Options.default_sanitize_options())) do
         {:ok, sanitize} -> sanitize
         {:error, error} -> raise error
       end
@@ -368,12 +368,12 @@ defmodule MDExPure do
       not String.valid?(html) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :content)) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :curly_braces_in_code)) -> raise ArgumentError, "argument error"
-      sanitize != false -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
+      sanitize not in [nil, false] -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
       true -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
     end
   end
 
-  @spec validate_safe_html_keys!(MDEx.InvalidInputError.input(), keyword()) :: keyword()
+  @spec validate_safe_html_keys!(MDEx.InvalidInputError.input(), [atom() | {atom(), [] | boolean()}]) :: keyword()
   defp validate_safe_html_keys!(options, defaults) do
     unless Keyword.keyword?(options) do
       raise NimbleOptions.ValidationError, value: options, message: "expected options to be a keyword list, got: #{inspect(options)}"

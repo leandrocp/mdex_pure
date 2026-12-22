@@ -5,6 +5,7 @@ defmodule MDExPure.Html do
   alias MDExPure.CodeBraces
   alias MDExPure.Makeup
   alias MDExPure.Parser.Callouts
+  alias MDExPure.Sanitizer
   alias MDExPure.Scanners
   alias MDExPure.Strings
 
@@ -157,6 +158,7 @@ defmodule MDExPure.Html do
     anchorizer = if context.header_id_prefix, do: reserve_written_ids(nodes, context)
     {html, _lf, _state} = nodes |> render_nodes({[], true, {0, 0, anchorizer}}, context, false, nil) |> finish(context)
     html = IO.iodata_to_binary(html)
+    html = if options.sanitize in [nil, false], do: html, else: Sanitizer.clean(html, options.sanitize)
     html = if Map.get(options.extension, :phoenix_heex, false), do: CodeBraces.escape(html), else: html
     CodeBraces.unescape_entities(html)
   end

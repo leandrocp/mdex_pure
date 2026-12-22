@@ -1208,31 +1208,30 @@ defmodule MDExPure.DifferentialTest do
   end
 
   @unsafe_markdown "<script>attack()</script>"
-  @refused_sanitize [[], [rm_tags: ["a"]], :default, :clean]
+  @sanitize [[], [rm_tags: ["a"]], :default, :clean]
+  @rewrite [[url_relative: {:rewrite_with_base, "https://example.com"}], [url_relative: {:rewrite_with_root, {"https://example.com", "a/b"}}]]
 
-  test "sanitize: is refused by to_html/2 until the sanitizer is ported" do
+  test "to_html/2 returns MDEx.UnsupportedOptionError for the url_relative: options that rewrite relative URLs" do
     refused = {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
     {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
 
-    for sanitize <- @refused_sanitize do
+    for sanitize <- @rewrite do
       assert MDExPure.to_html(@unsafe_markdown, render: [unsafe: true], sanitize: sanitize) == refused
       assert MDExPure.to_html(document, %{render: %{unsafe: true}, sanitize: sanitize}) == refused
     end
   end
 
-  test "mdex_native sanitizes the HTML for every sanitize: that is refused" do
-    {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
-
-    for sanitize <- @refused_sanitize do
-      assert Reference.to_html(@unsafe_markdown, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
-      assert Reference.to_html(document, render: [unsafe: true], sanitize: sanitize) != {:ok, "<script>attack()</script>"}
+  test "mdex_native rewrites relative URLs with the url_relative: options that to_html/2 refuses" do
+    for {sanitize, href} <- Enum.zip(@rewrite, ["https://example.com/b", "https://example.com/a/b"]) do
+      assert Reference.to_html("[a](b)", sanitize: Reference.native_sanitize(sanitize)) ==
+               {:ok, ~s|<p><a href="#{href}" rel="noopener noreferrer">a</a></p>|}
     end
   end
 
   test "the functions that write no HTML take sanitize: as mdex_native does" do
     {:ok, document} = MDExPure.parse_document(@unsafe_markdown)
 
-    for sanitize <- @refused_sanitize do
+    for sanitize <- @sanitize ++ @rewrite do
       for function <- [:parse_document, :to_xml] do
         options = [render: [unsafe: true], sanitize: sanitize]
 
@@ -1248,11 +1247,11 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "to_html/2 returns InvalidInputError for Markdown that is not valid UTF-8 before it refuses sanitize:" do
-    assert MDExPure.to_html(<<255>>, sanitize: :clean) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
+    assert MDExPure.to_html(<<255>>, sanitize: hd(@rewrite)) == {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
   end
 
   test "to_html/2 returns NimbleOptions.ValidationError for an invalid option before it refuses sanitize:" do
-    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.to_html(<<255>>, sanitize: :clean, extension: [table: 1])
+    assert {:error, %NimbleOptions.ValidationError{}} = MDExPure.to_html(<<255>>, sanitize: hd(@rewrite), extension: [table: 1])
   end
 
   test "mdex_native does not sanitize the HTML with sanitize: nil" do
@@ -1428,14 +1427,11 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "safe_html/2 refuses a sanitizer until the sanitizer is ported" do
-    for sanitize <- [:clean, :default, [], [rm_tags: ["a"]]] do
-      assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
+  test "safe_html/2 raises MDEx.UnsupportedOptionError for the url_relative: options that rewrite relative URLs" do
+    for sanitize <- @rewrite do
+      error = assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>", sanitize: sanitize) end
+      assert {error.option, error.parser} == {:sanitize, MDExPure}
     end
-  end
-
-  test "safe_html/2 refuses a missing sanitize: until the sanitizer is ported" do
-    assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>") end
   end
 
   test "safe_html/2 escapes without sanitizing with sanitize: nil" do
@@ -1877,7 +1873,7 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "to_html/2 refuses sanitize: before syntax_highlight:" do
-    assert MDExPure.to_html(@highlighted_markdown, sanitize: :clean, syntax_highlight: []) ==
+    assert MDExPure.to_html(@highlighted_markdown, sanitize: hd(@rewrite), syntax_highlight: []) ==
              {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
   end
 

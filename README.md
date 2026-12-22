@@ -92,7 +92,8 @@ The `MDExPure` module documents the options.
 ## What is missing
 
 - Syntax highlighting with Lumis or Syntect
-- Sanitizing
+- Sanitizing with `url_relative: {:rewrite_with_base, url}` or `url_relative: {:rewrite_with_root, {root, path}}`
+- Differences from ammonia in the sanitized HTML
 - Budget limits
 - Checks of hand-built documents
 - Differences from `mdex_native`
@@ -102,7 +103,7 @@ The `MDExPure` module documents the options.
 
 ## Credits
 
-mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, and it would not exist without comrak and its contributors. [NOTICE](NOTICE) keeps comrak's copyright notices and license.
+mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, and it would not exist without comrak and its contributors. Its sanitizer is a port of [ammonia](https://github.com/rust-ammonia/ammonia), with the CSS tokenizer of [cssparser](https://github.com/servo/rust-cssparser), and parses HTML with a copy of [pure_html](https://github.com/mdepolli/pure_html). [NOTICE](NOTICE) keeps their copyright notices and licenses.
 
 ## License
 

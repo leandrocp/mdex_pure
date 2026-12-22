@@ -19,6 +19,6 @@ mise run fuzz --minutes 10 --target "safe_html/2 sanitizes as ammonia"
 The two sanitizer targets leave out what [MISSING.md](../MISSING.md) lists as different from ammonia, so that a failure is a new difference:
 
 - The option sets remove the URL attributes (`href`, `src`, `cite`), because mdex_pure checks a URL by its scheme alone.
-- An input is skipped when it has `isindex`, `dialog` or `<?`, or `<math` or `<svg` followed by the name of a MathML or SVG integration point, because html5ever builds a different tree for them.
+- An input is skipped when it has `isindex`, `dialog` or `<?`, or `<math` or `<svg` followed by the name of a MathML or SVG integration point, because html5ever builds a different tree for them. It is also skipped when it has more than 12 start tags of formatting elements, such as `<b>` and `<a>`, because mdex_pure opens at most 12 of them again at once.
 - The `style` target allows no URL scheme, because mdex_pure keeps an allowed absolute URL in `url()` as written and ammonia writes it as the `url` crate serializes it.
 - An input ammonia panics on is skipped. It panics on a `style` declaration with more than 75 nested functions.

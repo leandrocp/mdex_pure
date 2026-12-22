@@ -3,6 +3,11 @@
 ### Bug Fixes
 
 - Start a makeup lexer application again after it fails to start
+- Reopen at most 12 closed formatting elements at once when sanitizing in [\#13](https://github.com/leandrocp/mdex_pure/pull/13)
+
+### Performance Improvements
+
+- Sanitize without copying the rest of the HTML at each tag in [\#13](https://github.com/leandrocp/mdex_pure/pull/13)
 
 ## [0.1.2](https://github.com/leandrocp/mdex_pure/compare/v0.1.1...v0.1.2) (2026-12-22)
 

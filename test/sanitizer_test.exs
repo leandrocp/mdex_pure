@@ -63,6 +63,25 @@ defmodule MDExPure.SanitizerTest do
     assert SanitizerCases.sanitize("a<?php x ?>b<!-- c -->", sanitize) == "ab<!-- c -->"
   end
 
+  test "twelve formatting elements that a paragraph closed are opened again around the next text, as in ammonia" do
+    html = "<p>" <> Enum.map_join(1..12, &"<b title=#{&1}>") <> "</p>x"
+    reopened = formatting(1..12, "x")
+    assert Reference.sanitized(html, :clean) == "<p>" <> formatting(1..12, "") <> "</p>" <> reopened
+    assert SanitizerCases.sanitize(html, :clean) == "<p>" <> formatting(1..12, "") <> "</p>" <> reopened
+  end
+
+  test "of thirteen formatting elements that a paragraph closed, the last twelve are opened again, where ammonia opens them all" do
+    html = "<p>" <> Enum.map_join(1..13, &"<b title=#{&1}>") <> "</p>x"
+    assert Reference.sanitized(html, :clean) == "<p>" <> formatting(1..13, "") <> "</p>" <> formatting(1..13, "x")
+    assert SanitizerCases.sanitize(html, :clean) == "<p>" <> formatting(1..13, "") <> "</p>" <> formatting(2..13, "x")
+  end
+
+  test "2,000 paragraphs, each after one more formatting element, hold at most its own and 12 opened again" do
+    html = Enum.map_join(1..2_000, &"<b title=#{&1}><p>")
+    elements = html |> SanitizerCases.sanitize(:clean) |> String.split("<b ") |> length()
+    assert elements - 1 <= 13 * 2_000
+  end
+
   test "a byte order mark at the start of the HTML is removed, as ammonia removes it" do
     assert Reference.sanitized("\uFEFF<b>a</b>", :clean) == "<b>a</b>"
     assert SanitizerCases.sanitize("\uFEFF<b>a</b>", :clean) == "<b>a</b>"
@@ -173,4 +192,7 @@ defmodule MDExPure.SanitizerTest do
 
     Task.await(task, 60_000)
   end
+
+  @spec formatting(Range.t(), MDExPure.html()) :: MDExPure.html()
+  defp formatting(titles, content), do: Enum.map_join(titles, &~s|<b title="#{&1}">|) <> content <> String.duplicate("</b>", Enum.count(titles))
 end

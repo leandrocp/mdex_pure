@@ -72,8 +72,8 @@ jobs:
             mdex/deps
             mdex/_build
             mdex_native/native/mdex_native_nif/target
-          key: mdex-${{ runner.os }}-${{ hashFiles('mdex/mix.lock', 'mdex_native/native/mdex_native_nif/Cargo.lock') }}
-          restore-keys: mdex-${{ runner.os }}-
+          key: mdex-nif-${{ runner.os }}-${{ hashFiles('mdex/mix.lock', 'mdex_native/native/mdex_native_nif/Cargo.lock') }}
+          restore-keys: mdex-nif-${{ runner.os }}-
 
       - name: Install dependencies
         run: mix deps.get

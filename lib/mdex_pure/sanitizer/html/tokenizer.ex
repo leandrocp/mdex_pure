@@ -364,13 +364,12 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     emit_char(state, "<", state: :rawtext)
   end
 
-  defp step(%{state: :rawtext_end_tag_open, input: <<c, rest::binary>>} = state)
+  defp step(%{state: :rawtext_end_tag_open, input: <<c, _rest::binary>>} = state)
        when is_ascii_alpha(c) do
     continue(state,
       state: :rawtext_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: %{},
-      input: <<c, rest::binary>>
+      attr_names: %{}
     )
   end
 
@@ -455,13 +454,12 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     emit_char(state, "<", state: :rcdata)
   end
 
-  defp step(%{state: :rcdata_end_tag_open, input: <<c, rest::binary>>} = state)
+  defp step(%{state: :rcdata_end_tag_open, input: <<c, _rest::binary>>} = state)
        when is_ascii_alpha(c) do
     continue(state,
       state: :rcdata_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: %{},
-      input: <<c, rest::binary>>
+      attr_names: %{}
     )
   end
 
@@ -546,13 +544,12 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     emit_char(state, "<", state: :script_data)
   end
 
-  defp step(%{state: :script_data_end_tag_open, input: <<c, rest::binary>>} = state)
+  defp step(%{state: :script_data_end_tag_open, input: <<c, _rest::binary>>} = state)
        when is_ascii_alpha(c) do
     continue(state,
       state: :script_data_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: %{},
-      input: <<c, rest::binary>>
+      attr_names: %{}
     )
   end
 
@@ -722,13 +719,12 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     emit_char(state, "<", state: :script_data_escaped)
   end
 
-  defp step(%{state: :script_data_escaped_end_tag_open, input: <<c, rest::binary>>} = state)
+  defp step(%{state: :script_data_escaped_end_tag_open, input: <<c, _rest::binary>>} = state)
        when is_ascii_alpha(c) do
     continue(state,
       state: :script_data_escaped_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: %{},
-      input: <<c, rest::binary>>
+      attr_names: %{}
     )
   end
 
@@ -920,10 +916,9 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     continue(state, state: :end_tag_open, input: rest)
   end
 
-  defp step(%{state: :tag_open, input: <<c, rest::binary>>} = state) when is_ascii_alpha(c) do
+  defp step(%{state: :tag_open, input: <<c, _rest::binary>>} = state) when is_ascii_alpha(c) do
     continue(state,
       state: :tag_name,
-      input: <<c, rest::binary>>,
       token: {:start_tag, "", [], false},
       attr_names: %{}
     )
@@ -1038,10 +1033,9 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
   end
 
   # End tag open state - saw '</'
-  defp step(%{state: :end_tag_open, input: <<c, rest::binary>>} = state) when is_ascii_alpha(c) do
+  defp step(%{state: :end_tag_open, input: <<c, _rest::binary>>} = state) when is_ascii_alpha(c) do
     continue(state,
       state: :tag_name,
-      input: <<c, rest::binary>>,
       token: {:end_tag, ""},
       attr_names: %{}
     )

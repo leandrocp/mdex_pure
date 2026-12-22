@@ -202,17 +202,24 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
 
   # </form> has special handling when no template is on the stack of open elements
   # Per HTML5 spec: only REMOVE form from stack, don't pop until it
-  def process({:end_tag, "form"}, %{form_element: form_ref} = state)
-      when not is_nil(form_ref) do
-    if has_template_on_stack?(state) do
+  def process({:end_tag, "form"}, %{form_element: form_ref} = state) do
+    cond do
       # Template case: use standard "in scope" handling
-      state
-      |> close_form_with_template()
-      |> ok()
-    else
-      state
-      |> close_form_special(form_ref)
-      |> ok()
+      has_template_on_stack?(state) ->
+        state
+        |> close_form_with_template()
+        |> ok()
+
+      # Per spec: "If node is null ..., then this is a parse error; return and ignore the token."
+      is_nil(form_ref) ->
+        state
+        |> parse_error()
+        |> ok()
+
+      true ->
+        state
+        |> close_form_special(form_ref)
+        |> ok()
     end
   end
 

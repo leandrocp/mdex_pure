@@ -10,6 +10,10 @@ defmodule MDExPure.SanitizerHtmlTest do
     end
   end
 
+  test "text with a space in it after the end tag of html goes into the body in parse/1" do
+    assert Html.parse("<body></body></html>a b") == [{"html", [], [{"head", [], []}, {"body", [], ["a b"]}]}]
+  end
+
   @size 2_000
   @max_growth 2.6
   @max_square_growth 5.2

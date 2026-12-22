@@ -5,19 +5,22 @@ defmodule MDExPure.Lumis do
 
   @compile {:no_warn_undefined, [Lumis, HTML, Lumis.Languages, Lumis.Theme]}
 
+  @formatters [:html_inline, :html_linked, :html_multi_themes, :terminal, :bbcode_scoped]
+  @inline_settings [:structure, :theme, :pre_class, :pre_attrs, :code_attrs, :italic, :include_highlights, :highlight_lines, :line_numbers, :header]
+  @linked_settings [:structure, :pre_class, :pre_attrs, :code_attrs, :highlight_lines, :line_numbers, :header]
   @generated_pre_attributes ~w(lang data-meta data-sourcepos data-math-style)
   @default_theme "onedark"
   @dark_line_background "background-color: #3b4252;"
   @light_line_background "background-color: #e7eaf0;"
 
-  @typedoc "The options of `Lumis.highlight/2`, as the caller wrote them and `Lumis.validate_options!/1` accepted them."
+  @typedoc "The options of `Lumis.highlight/2` as `mdex_native` reads them: keyword lists, the deprecated top-level options applied to the formatter, and theme names resolved."
   @type t :: keyword()
 
   @typedoc "An HTML attribute, named by a string."
   @type attribute :: {name :: String.t(), value :: String.t()}
 
-  @typedoc "A `Lumis.highlight/2` formatter."
-  @type formatter :: :html_inline | :html_linked | :html_multi_themes | :terminal | :bbcode_scoped | {atom(), keyword()} | nil
+  @typedoc "A built-in `Lumis.highlight/2` formatter and its options."
+  @type formatter :: {:html_inline | :html_linked | :html_multi_themes | :terminal | :bbcode_scoped, keyword()}
 
   @typedoc "The HTML of a fence up to and including its `</code></pre>`, and the close tag of its `header:`, if it has one."
   @type block :: {html :: String.t(), close_tag :: String.t() | nil}
@@ -29,19 +32,105 @@ defmodule MDExPure.Lumis do
   def available?, do: Code.ensure_loaded?(Lumis)
 
   @doc """
-  Validates the `opts:` of `syntax_highlight: [engine: :lumis, opts: opts]` with `Lumis.validate_options!/1`.
+  Reads the `opts:` of `syntax_highlight: [engine: :lumis, opts: opts]` as `mdex_native` does, and validates them with
+  `Lumis.validate_options!/1`.
   """
-  @spec validate(keyword() | nil) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
-  def validate(nil), do: validate([])
-
+  @spec validate(keyword() | map() | term()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(opts) do
-    Lumis.validate_options!(opts)
-    {:ok, opts}
+    with {:ok, opts} <- keyword(opts, "expected a keyword list or a map"),
+         {:ok, formatter} <- formatter(Keyword.get(opts, :formatter)) do
+      formatter = with_deprecated(formatter, opts[:inline_style], theme(opts[:theme]), opts[:pre_class])
+      opts = opts |> Keyword.drop([:theme, :pre_class, :inline_style, :language, :annotations]) |> Keyword.put(:formatter, formatter)
+      opts = Keyword.replace_lazy(opts, :budget, &(&1 |> keyword("") |> elem(1)))
+      Lumis.validate_options!(opts)
+      {:ok, opts}
+    end
   rescue
-    error in NimbleOptions.ValidationError ->
-      message = "invalid value for :syntax_highlight option: invalid value for :opts option: " <> Exception.message(error)
-      {:error, %NimbleOptions.ValidationError{key: :syntax_highlight, message: message}}
+    error in NimbleOptions.ValidationError -> invalid(Exception.message(error))
   end
+
+  @spec keyword(term(), String.t()) :: {:ok, keyword()} | {:error, NimbleOptions.ValidationError.t()}
+  defp keyword(nil, _message), do: {:ok, []}
+  defp keyword(map, message) when is_map(map) and not is_struct(map), do: map |> Map.to_list() |> keyword(message)
+
+  defp keyword(list, message) when is_list(list) do
+    if Keyword.keyword?(list), do: {:ok, list}, else: invalid("#{message}, got: #{inspect(list)}")
+  end
+
+  defp keyword(value, message), do: invalid("#{message}, got: #{inspect(value)}")
+
+  @spec formatter(term()) :: {:ok, formatter()} | {:error, NimbleOptions.ValidationError.t()}
+  defp formatter(nil), do: {:ok, {:html_inline, []}}
+  defp formatter(name) when is_atom(name), do: formatter({name, []})
+
+  defp formatter({name, options}) when name in @formatters do
+    with {:ok, options} <- keyword(options, "invalid value for :formatter option: invalid options given to #{name}") do
+      {:ok, {name, Enum.map(options, &formatter_option/1)}}
+    end
+  end
+
+  defp formatter({name, _options}) when is_atom(name),
+    do: invalid("invalid value for :formatter option: unknown formatter #{inspect(name)}, expected one of #{inspect(@formatters)}")
+
+  defp formatter(other),
+    do: invalid("invalid value for :formatter option: expected a formatter such as :html_inline or {:html_inline, options}, got: #{inspect(other)}")
+
+  @spec formatter_option({atom(), term()}) :: {atom(), term()}
+  defp formatter_option({:theme, theme}), do: {:theme, theme(theme)}
+
+  defp formatter_option({:themes, themes}) when is_map(themes) or is_list(themes),
+    do: {:themes, Enum.map(themes, fn {name, theme} -> {name, theme(theme)} end)}
+
+  defp formatter_option({key, value}) when key in [:header, :highlight_lines] and is_list(value), do: {key, Map.new(value)}
+  defp formatter_option(option), do: option
+
+  @spec theme(term()) :: term()
+  defp theme({:string, name}), do: theme(name)
+  defp theme({:theme, theme}), do: theme
+  defp theme(name) when is_binary(name), do: Lumis.Theme.get(name) || name
+  defp theme(theme), do: theme
+
+  @spec with_deprecated(formatter(), boolean() | nil, term(), String.t() | nil) :: formatter()
+  defp with_deprecated({name, options}, inline_style, theme, pre_class) do
+    {name, options} =
+      case {inline_style, name} do
+        {true, :html_inline} -> {name, options}
+        {false, :html_linked} -> {name, options}
+        {nil, _name} -> {name, options}
+        {true, _name} -> {:html_inline, settings(options, @inline_settings)}
+        {false, _name} -> {:html_linked, linked_settings(settings(options, @linked_settings))}
+      end
+
+    options = if theme && name in [:html_inline, :terminal], do: Keyword.put(options, :theme, theme), else: options
+    options = if pre_class && name in [:html_inline, :html_linked, :html_multi_themes], do: Keyword.put(options, :pre_class, pre_class), else: options
+    {name, options}
+  end
+
+  @spec settings(keyword(), [atom()]) :: keyword()
+  defp settings(options, keys) do
+    case options[:highlight_lines] do
+      %{lines: lines} = highlight_lines -> Keyword.put(options, :highlight_lines, %{lines: lines, style: :theme, class: highlight_lines[:class]})
+      _highlight_lines -> options
+    end
+    |> Keyword.take(keys)
+  end
+
+  @spec linked_settings(keyword()) :: keyword()
+  defp linked_settings(options) do
+    case options[:highlight_lines] do
+      %{lines: lines, class: class} -> Keyword.put(options, :highlight_lines, %{lines: lines, class: class || "l-highlighted"})
+      _highlight_lines -> options
+    end
+  end
+
+  @spec invalid(String.t()) :: {:error, NimbleOptions.ValidationError.t()}
+  defp invalid(message),
+    do:
+      {:error,
+       %NimbleOptions.ValidationError{
+         key: :syntax_highlight,
+         message: "invalid value for :syntax_highlight option: invalid value for :opts option: " <> message
+       }}
 
   @doc """
   The HTML Lumis writes for a fence of `lang` with the decorators in `meta`, its `<pre>` carrying `pre_attributes`.
@@ -118,8 +207,6 @@ defmodule MDExPure.Lumis do
   defp code_attributes(:html_linked, _options, attributes), do: HTML.pre_attrs(attrs: attributes)
 
   @spec block_formatter(formatter(), Lumis.CodeFenceMeta.t()) :: {:html_inline | :html_linked | :html_multi_themes, keyword()}
-  defp block_formatter(nil, meta), do: block_formatter(:html_inline, meta)
-  defp block_formatter(name, meta) when is_atom(name), do: block_formatter({name, []}, meta)
   defp block_formatter({:html_inline, options}, meta), do: {:html_inline, html_inline(options, meta)}
 
   defp block_formatter({:html_linked, options}, meta) do
@@ -164,7 +251,7 @@ defmodule MDExPure.Lumis do
       theme: theme,
       pre_class: meta.pre_class || options[:pre_class],
       include_highlights: include_highlights(meta, options),
-      highlight_lines: inline_highlight_lines(meta, line_background(theme)) || options[:highlight_lines]
+      highlight_lines: (meta.highlight_lines && inline_highlight_lines(meta, line_background(theme))) || options[:highlight_lines]
     )
   end
 
@@ -184,13 +271,12 @@ defmodule MDExPure.Lumis do
   defp linked_highlight_lines(meta), do: %{lines: meta.highlight_lines, class: meta.highlight_lines_class || "highlighted"}
 
   @spec multi_themes_highlight_lines(map() | nil, Lumis.CodeFenceMeta.t()) :: map() | nil
+  defp multi_themes_highlight_lines(nil, %{highlight_lines: nil}), do: nil
+
   defp multi_themes_highlight_lines(highlight_lines, meta) do
     background = line_background(meta.theme)
-
-    case inline_highlight_lines(meta, background) || highlight_lines do
-      nil -> nil
-      lines -> if Map.get(lines, :style, :theme) == :theme, do: Map.put(lines, :style, background), else: lines
-    end
+    lines = inline_highlight_lines(meta, background) || highlight_lines
+    if Map.get(lines, :style, :theme) == :theme, do: Map.put(lines, :style, background), else: lines
   end
 
   @spec line_background(String.t() | struct() | nil) :: String.t()

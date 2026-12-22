@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.2](https://github.com/leandrocp/mdex_pure/compare/v0.1.1...v0.1.2) (2026-12-22)
+
+### Bug Fixes
+
+- Return the unhighlighted code when makeup does not start
+- Sanitizer slow inputs and ammonia differences in [\#11](https://github.com/leandrocp/mdex_pure/pull/11)
+
+### Performance Improvements
+
+- Look up the makeup lexers once per render
+
 ## [0.1.1](https://github.com/leandrocp/mdex_pure/compare/v0.1.0...v0.1.1) (2026-12-22)
 
 ### Features

@@ -46,14 +46,16 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.AfterAfterBody do
     |> reprocess()
   end
 
-  defp handle_characters("", _text, state) do
+  # Whitespace: "Process the token using the rules for the in body insertion
+  # mode", which reconstructs the active formatting elements before inserting.
+  defp handle_characters(text, text, state), do: process_in_body(state, {:character, text})
+
+  # Text with a character that is not whitespace: "Parse error. Switch the
+  # insertion mode to "in body" and reprocess the token."
+  defp handle_characters(_whitespace, _text, state) do
     state
     |> parse_error()
     |> set_mode(:in_body)
     |> reprocess()
   end
-
-  # Whitespace: "Process the token using the rules for the in body insertion
-  # mode", which reconstructs the active formatting elements before inserting.
-  defp handle_characters(text, text, state), do: process_in_body(state, {:character, text})
 end

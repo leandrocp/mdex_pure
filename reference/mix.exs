@@ -21,6 +21,8 @@ defmodule MDExPureReference.MixProject do
     [
       {:mdex_pure, path: ".."},
       {:mdex_native, "== 0.3.8"},
+      {:makeup, "~> 1.2"},
+      {:makeup_elixir, "~> 1.0", only: :test},
       {:stream_data, "~> 1.0", only: :test}
     ]
   end

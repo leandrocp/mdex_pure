@@ -32,17 +32,11 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.AdoptionAgency do
   # Steps 4.1 and 4.2: at most eight iterations
   defp outer_loop(state, _subject, _any_other_end_tag, counter) when counter > 8, do: state
 
-  defp outer_loop(%{af: af} = state, subject, any_other_end_tag, counter) do
-    af
-    |> formatting_element(subject)
+  defp outer_loop(state, subject, any_other_end_tag, counter) do
+    # Step 4.3: the last entry with the subject's tag name after the last marker
+    state
+    |> af_entry_after_last_marker(subject)
     |> adopt(state, subject, any_other_end_tag, counter)
-  end
-
-  # Step 4.3: the last entry with the subject's tag name after the last marker
-  defp formatting_element(af, subject) do
-    af
-    |> Enum.take_while(&(&1 != :marker))
-    |> Enum.find(&match?({_ref, ^subject, _attrs}, &1))
   end
 
   # Step 4.3: no such element
@@ -214,10 +208,6 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.AdoptionAgency do
 
   defp af_entry(af, ref), do: Enum.find(af, &match?({^ref, _, _}, &1))
 
-  defp remove_af_entry(%{af: af} = state, ref) do
-    %{state | af: Enum.reject(af, &match?({^ref, _, _}, &1))}
-  end
-
   defp replace_af_entry(%{af: af} = state, ref, entry) do
     %{state | af: update_af_entry(af, ref, entry)}
   end
@@ -229,7 +219,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.AdoptionAgency do
     do: replace_af_entry(state, fe_ref, entry)
 
   defp place_af_entry(%{af: af} = state, fe_ref, entry, {:after, ref}) do
-    af = Enum.reject(af, &match?({^fe_ref, _, _}, &1))
+    af = delete_af_entry(af, fe_ref)
     index = Enum.find_index(af, &match?({^ref, _, _}, &1))
     %{state | af: List.insert_at(af, index, entry)}
   end

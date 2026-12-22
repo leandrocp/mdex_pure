@@ -474,23 +474,109 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Helpers do
   @doc """
   Clears active formatting elements up to and including the last marker.
   """
-  def clear_af_to_marker(%{af: af} = state) do
-    %{state | af: do_clear_af_to_marker(af)}
+  def clear_af_to_marker(%{af: af, af_counts: counts} = state) do
+    {af, counts} = do_clear_af_to_marker(af, counts)
+    %{state | af: af, af_counts: counts}
   end
 
-  defp do_clear_af_to_marker([]), do: []
-  defp do_clear_af_to_marker([:marker | rest]), do: rest
-  defp do_clear_af_to_marker([_ | rest]), do: do_clear_af_to_marker(rest)
+  defp do_clear_af_to_marker([], counts), do: {[], counts}
+  defp do_clear_af_to_marker([:marker | rest], counts), do: {rest, counts}
+  defp do_clear_af_to_marker([entry | rest], counts), do: do_clear_af_to_marker(rest, count_af_entry(counts, entry, -1))
+
+  @doc """
+  Adds an entry for the current node to the end of the active formatting
+  elements list, after the Noah's Ark clause: "If there are already three
+  elements in the list of active formatting elements after the last marker ...
+  that have the same tag name, namespace, and attributes as element, then
+  remove the earliest such element", with the attributes "compared as they
+  were when the element was created by the parser; ... the order of the
+  attributes does not matter".
+
+  `af_counts` holds how many entries of the whole list have a tag, and how
+  many have a tag with a set of attributes, so the list is walked only when
+  it holds three entries like the new one.
+  """
+  def add_af_entry(%{stack: [ref | _], af: af, af_counts: counts} = state, tag, attrs) do
+    entry = {ref, tag, attrs}
+    {af, counts} = apply_noahs_ark(af, counts, af_key(entry))
+    %{state | af: [entry | af], af_counts: count_af_entry(counts, entry, 1)}
+  end
+
+  defp apply_noahs_ark(af, counts, key) when is_map_key(counts, key) and :erlang.map_get(key, counts) >= 3 do
+    case third_match(af, key, 0, 0) do
+      nil -> {af, counts}
+      index -> {List.delete_at(af, index), count_af_entry(counts, Enum.at(af, index), -1)}
+    end
+  end
+
+  defp apply_noahs_ark(af, counts, _key), do: {af, counts}
+
+  # The list head is its end, so the earliest of three is the third one found.
+  defp third_match([{_ref, tag, attrs} | rest], {tag, sorted} = key, index, found) do
+    cond do
+      Enum.sort(attrs) != sorted -> third_match(rest, key, index + 1, found)
+      found == 2 -> index
+      true -> third_match(rest, key, index + 1, found + 1)
+    end
+  end
+
+  defp third_match([:marker | _], _key, _index, _found), do: nil
+  defp third_match([], _key, _index, _found), do: nil
+  defp third_match([_entry | rest], key, index, found), do: third_match(rest, key, index + 1, found)
+
+  @doc """
+  Removes the entry of `ref` from the active formatting elements list, when
+  it has one.
+  """
+  def remove_af_entry(%{af: af, af_counts: counts} = state, ref) do
+    case List.keyfind(af, ref, 0) do
+      nil -> state
+      entry -> %{state | af: delete_af_entry(af, ref), af_counts: count_af_entry(counts, entry, -1)}
+    end
+  end
+
+  @doc """
+  The last entry with `tag` after the last marker of the active formatting
+  elements list, or nil. The list head is its end.
+  """
+  def af_entry_after_last_marker(%{af_counts: counts}, tag) when not is_map_key(counts, tag), do: nil
+  def af_entry_after_last_marker(%{af: af}, tag), do: do_af_entry_after_last_marker(af, tag)
+
+  defp do_af_entry_after_last_marker([{_ref, tag, _attrs} = entry | _rest], tag), do: entry
+  defp do_af_entry_after_last_marker([:marker | _rest], _tag), do: nil
+  defp do_af_entry_after_last_marker([_entry | rest], tag), do: do_af_entry_after_last_marker(rest, tag)
+  defp do_af_entry_after_last_marker([], _tag), do: nil
+
+  defp af_key({_ref, tag, attrs}), do: {tag, Enum.sort(attrs)}
+
+  defp count_af_entry(counts, {_ref, tag, _attrs} = entry, by) do
+    counts
+    |> count_af_key(tag, by)
+    |> count_af_key(af_key(entry), by)
+  end
+
+  defp count_af_key(counts, key, by) do
+    case Map.get(counts, key, 0) + by do
+      0 -> Map.delete(counts, key)
+      count -> Map.put(counts, key, count)
+    end
+  end
 
   @doc """
   Updates an entry in the active formatting elements list by ref.
   """
-  def update_af_entry(af, old_ref, new_entry) do
-    Enum.map(af, fn
-      {^old_ref, _, _} -> new_entry
-      entry -> entry
-    end)
-  end
+  def update_af_entry([{old_ref, _, _} | rest], old_ref, new_entry), do: [new_entry | rest]
+  def update_af_entry([entry | rest], old_ref, new_entry), do: [entry | update_af_entry(rest, old_ref, new_entry)]
+  def update_af_entry([], _old_ref, _new_entry), do: []
+
+  @doc """
+  The active formatting elements list without the entry of `ref`. A ref has
+  at most one entry, so the walk ends at it. `remove_af_entry/2` also counts
+  the removal; this one is for an entry that is put back at another place.
+  """
+  def delete_af_entry([{ref, _, _} | rest], ref), do: rest
+  def delete_af_entry([entry | rest], ref), do: [entry | delete_af_entry(rest, ref)]
+  def delete_af_entry([], _ref), do: []
 
   # --------------------------------------------------------------------------
   # Stack Queries (ref-only stack + elements map)
@@ -1055,20 +1141,32 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Helpers do
 
   defp merge_html_attrs_at(nil, state, _new_attrs), do: state
 
-  defp merge_html_attrs_at(html_ref, %{elements: elements} = state, new_attrs) do
-    html_elem = elements[html_ref]
-    merged = merge_attr_lists(new_attrs, html_elem.attrs)
-    %{state | elements: Map.put(elements, html_ref, %{html_elem | attrs: merged})}
-  end
+  defp merge_html_attrs_at(html_ref, state, new_attrs), do: merge_attrs(state, html_ref, new_attrs)
 
   @doc """
-  Merges new attrs into existing attrs, preserving existing values.
-  New attrs are only added if the key doesn't already exist.
+  Adds to the element of `ref` the attributes of `new_attrs` it does not have
+  yet, after the ones it has: "for each attribute on the token, check to see
+  if the attribute is already present on the element. If it is not, add the
+  attribute and its corresponding value to that element."
+
+  `attr_names` holds the attribute names of an element that was merged into,
+  so a tag is not compared with every attribute the element already has.
   """
-  def merge_attr_lists(new_attrs, existing_attrs) do
-    Enum.reduce(new_attrs, existing_attrs, fn {k, v}, acc ->
-      if List.keymember?(acc, k, 0), do: acc, else: acc ++ [{k, v}]
-    end)
+  def merge_attrs(%{elements: elements, attr_names: attr_names} = state, ref, new_attrs) do
+    element = elements[ref]
+    names = Map.get_lazy(attr_names, ref, fn -> Map.new(element.attrs, fn {name, _value} -> {name, true} end) end)
+
+    {added, names} =
+      Enum.reduce(new_attrs, {[], names}, fn {name, _value} = attr, {added, names} ->
+        if is_map_key(names, name), do: {added, names}, else: {[attr | added], Map.put(names, name, true)}
+      end)
+
+    state = %{state | attr_names: Map.put(attr_names, ref, names)}
+
+    case added do
+      [] -> state
+      _ -> %{state | elements: Map.put(elements, ref, %{element | attrs: element.attrs ++ Enum.reverse(added)})}
+    end
   end
 
   @doc """

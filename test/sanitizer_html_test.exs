@@ -10,8 +10,13 @@ defmodule MDExPure.SanitizerHtmlTest do
     end
   end
 
+  test "text with a space in it after the end tag of html goes into the body in parse/1" do
+    assert Html.parse("<body></body></html>a b") == [{"html", [], [{"head", [], []}, {"body", [], ["a b"]}]}]
+  end
+
   @size 2_000
   @max_growth 2.6
+  @max_square_growth 5.2
 
   for input <- [
         :nested_block_quotes,
@@ -24,6 +29,9 @@ defmodule MDExPure.SanitizerHtmlTest do
         :links_without_end_tags,
         :misnested_formatting,
         :misnested_formatting_in_nested_divs,
+        :formatting_with_distinct_attributes,
+        :links_after_formatting_with_distinct_attributes,
+        :closed_formatting_after_formatting_with_distinct_attributes,
         :attributes_of_one_tag,
         :elements_of_distinct_names,
         :text_in_a_table,
@@ -35,6 +43,14 @@ defmodule MDExPure.SanitizerHtmlTest do
 
       assert doubled / work < @max_growth, "#{unquote(input)}: #{work} reductions at #{@size}, #{doubled} at #{2 * @size}"
     end
+  end
+
+  test "paragraphs in formatting elements of distinct attributes take work in proportion to the tree parse/2 builds" do
+    input = fn n -> Enum.map_join(1..n, &"<b class=#{&1}><p>") end
+    work = work(input.(100))
+    doubled = work(input.(200))
+
+    assert doubled / work < @max_square_growth, "#{work} reductions at 100, #{doubled} at 200"
   end
 
   defp work(html) do
@@ -59,6 +75,14 @@ defmodule MDExPure.SanitizerHtmlTest do
   defp input(:links_without_end_tags, n), do: String.duplicate("<a href=x>y", n)
   defp input(:misnested_formatting, n), do: String.duplicate("<b><i></b></i>", n)
   defp input(:misnested_formatting_in_nested_divs, n), do: String.duplicate("<div>", n) <> String.duplicate("<b><p></b>", n)
+  defp input(:formatting_with_distinct_attributes, n), do: Enum.map_join(1..n, &"<b a=#{&1}>")
+
+  defp input(:links_after_formatting_with_distinct_attributes, n),
+    do: input(:formatting_with_distinct_attributes, n) <> String.duplicate("<a href=x>y", n)
+
+  defp input(:closed_formatting_after_formatting_with_distinct_attributes, n),
+    do: input(:formatting_with_distinct_attributes, n) <> String.duplicate("<i>x</i>", n)
+
   defp input(:attributes_of_one_tag, n), do: "<p " <> Enum.map_join(1..n, " ", &"a#{&1}=1") <> ">"
   defp input(:elements_of_distinct_names, n), do: Enum.map_join(1..n, &"<t#{&1}>")
   defp input(:text_in_a_table, n), do: "<table>" <> String.duplicate("x<tr>", n)

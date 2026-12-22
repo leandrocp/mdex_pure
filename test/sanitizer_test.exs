@@ -63,6 +63,16 @@ defmodule MDExPure.SanitizerTest do
     assert SanitizerCases.sanitize("a<?php x ?>b<!-- c -->", sanitize) == "ab<!-- c -->"
   end
 
+  test "a byte order mark at the start of the HTML is removed, as ammonia removes it" do
+    assert Reference.sanitized("\uFEFF<b>a</b>", :clean) == "<b>a</b>"
+    assert SanitizerCases.sanitize("\uFEFF<b>a</b>", :clean) == "<b>a</b>"
+  end
+
+  test "a second byte order mark at the start of the HTML is kept, as ammonia keeps it" do
+    assert Reference.sanitized("\uFEFF\uFEFFa", :clean) == "\uFEFFa"
+    assert SanitizerCases.sanitize("\uFEFF\uFEFFa", :clean) == "\uFEFFa"
+  end
+
   test "safe_html/2 without sanitize: sanitizes with MDEx's default sanitize options, as sanitize: [] does" do
     assert MDExPure.safe_html(@unsafe_html) == MDExPure.safe_html(@unsafe_html, sanitize: [])
   end

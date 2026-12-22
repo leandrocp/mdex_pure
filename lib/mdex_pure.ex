@@ -346,15 +346,12 @@ defmodule MDExPure do
 
   @spec document_source(MDEx.Root.t() | MDEx.Fragment.t() | MDEx.InvalidInputError.input()) ::
           {:ok, MDEx.Root.t()} | :error
-  defp document_source(source) do
-    cond do
-      is_fragment(source) -> {:ok, %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}}
-      is_struct(source, MDEx.Document) or is_struct(source, MDExPure.Document) -> {:ok, source}
-      is_struct(source) -> :error
-      is_map(source) -> {:ok, source}
-      true -> :error
-    end
-  end
+  defp document_source(source) when is_fragment(source), do: {:ok, %{nodes: List.wrap(source), sourcepos: %MDEx.Sourcepos{}}}
+  defp document_source(%{__struct__: MDEx.Document} = source), do: {:ok, source}
+  defp document_source(%MDExPure.Document{} = source), do: {:ok, source}
+  defp document_source(%_{}), do: :error
+  defp document_source(source) when is_map(source), do: {:ok, source}
+  defp document_source(_source), do: :error
 
   @spec invalid_type(MDEx.InvalidInputError.input(), MDExPure.options()) ::
           {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t()}

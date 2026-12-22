@@ -612,8 +612,8 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec empty?(Tree.t(), blanks(), Tree.id()) :: boolean()
   def empty?(tree, blanks, id), do: breaks(tree, blanks, id) == false
 
-  @spec is_line_break?(Tree.t(), blanks(), Tree.id()) :: boolean()
-  def is_line_break?(tree, blanks, id), do: breaks(tree, blanks, id) == true
+  @spec breaks?(Tree.t(), blanks(), Tree.id()) :: boolean()
+  def breaks?(tree, blanks, id), do: breaks(tree, blanks, id) == true
 
   @spec writes_nothing?(Tree.t(), blanks(), Tree.id()) :: boolean()
   def writes_nothing?(tree, blanks, id), do: Tree.find_child(tree, id, :next, &(breaks(tree, blanks, &1) == nil)) == nil
@@ -713,7 +713,7 @@ defmodule MDExPure.CommonMark.Analysis do
 
   defp line_start_breaks(tree, blanks, previous, writes_line_ending, written) do
     cond do
-      not is_line_break?(tree, blanks, previous) -> previous
+      not breaks?(tree, blanks, previous) -> previous
       writes_line_ending.(previous) -> :ends_line
       true -> line_start_breaks(tree, blanks, Tree.find_sibling(tree, previous, :previous, written), writes_line_ending, written)
     end
@@ -727,7 +727,7 @@ defmodule MDExPure.CommonMark.Analysis do
         parent != nil and Tree.block?(tree, parent)
 
       next ->
-        is_line_break?(tree, blanks, next)
+        breaks?(tree, blanks, next)
     end
   end
 end

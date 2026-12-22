@@ -4,8 +4,8 @@ defmodule MDExPure.Parser.Autolink do
   import MDExPure.Strings, only: [isalnum: 1, isalpha: 1, ispunct: 1, isspace: 1, is_whitespace: 1]
 
   alias MDEx.{Link, Sourcepos, Text}
-  alias MDExPure.Unicode
   alias MDExPure.Parser.Spx
+  alias MDExPure.Unicode
 
   @max_domain_dots 10
   @schemes ~w(http https ftp)

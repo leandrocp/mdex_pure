@@ -31,9 +31,9 @@ defmodule MDExPure.Parser.Inlines do
   alias MDExPure.{Entity, Scanners, Strings}
 
   alias MDEx.{Math, ShortCode, Text}
-  alias MDExPure.Unicode
   alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
+  alias MDExPure.Unicode
 
   @maxbackticks 80
   @max_inline_footnote_depth 5

@@ -1,8 +1,8 @@
 defmodule MDExPure.Parser.Table do
   @moduledoc false
 
-  alias MDExPure.Scanners
   alias MDEx.Sourcepos
+  alias MDExPure.Scanners
 
   @max_cells 65_535
 

@@ -689,7 +689,7 @@ defmodule MDExPure.Html do
   defp percent(_width, 0), do: "NaN"
 
   defp percent(width, total) do
-    percent = round(width * 10000.0 / total) / 100.0
+    percent = round(width * 10_000.0 / total) / 100.0
     if percent == trunc(percent), do: Integer.to_string(trunc(percent)), else: Float.to_string(percent)
   end
 

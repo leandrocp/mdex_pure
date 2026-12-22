@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.1.1](https://github.com/leandrocp/mdex_pure/compare/v0.1.0...v0.1.1) (2026-12-22)
+
 ### Features
 
 - Highlight code with makeup in [\#3](https://github.com/leandrocp/mdex_pure/pull/3)

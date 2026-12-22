@@ -65,4 +65,4 @@ mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, a
 
 ## License
 
-Copyright 2026 Leandro Pereira. mdex_pure is licensed under the Apache License, Version 2.0: see [LICENSE.md](LICENSE.md). [priv/README.md](priv/README.md) lists the sources and licenses of the data files it vendors, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the tests and laws.
+Copyright 2026 Leandro Pereira. mdex_pure is licensed under the Apache License, Version 2.0: see [LICENSE.md](LICENSE.md). [priv/README.md](https://github.com/leandrocp/mdex_pure/blob/main/priv/README.md) lists the sources and licenses of the data files it vendors, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the tests and laws.

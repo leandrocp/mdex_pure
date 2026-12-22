@@ -85,7 +85,7 @@ defmodule MDExPure.Lumis do
 
   defp formatter_option({:themes, themes}) when not is_nil(themes) do
     case keyword(themes, "") do
-      {:ok, themes} -> {:themes, Enum.map(themes, fn {name, theme} -> {name, theme(theme)} end)}
+      {:ok, themes} -> {:themes, Enum.map(themes, fn {name, theme} -> {name, named_theme(theme)} end)}
       {:error, _error} -> {:themes, themes}
     end
   end
@@ -101,6 +101,10 @@ defmodule MDExPure.Lumis do
   defp theme({:theme, theme}), do: theme
   defp theme(name) when is_binary(name), do: Lumis.Theme.get(name |> String.downcase() |> String.replace(" ", "")) || name
   defp theme(theme), do: theme
+
+  @spec named_theme(term()) :: term()
+  defp named_theme(name) when is_binary(name), do: Lumis.Theme.get(name) || name
+  defp named_theme(theme), do: theme(theme)
 
   @spec with_deprecated(formatter(), boolean() | nil, term(), String.t() | nil) :: formatter()
   defp with_deprecated({name, options}, inline_style, theme, pre_class) do
@@ -122,13 +126,21 @@ defmodule MDExPure.Lumis do
   defp settings(name, options, keys) do
     case options[:highlight_lines] do
       %{lines: lines} = highlight_lines ->
-        Keyword.put(options, :highlight_lines, %{lines: lines, style: :theme, class: line_class(name, highlight_lines[:class])})
+        Keyword.put(options, :highlight_lines, %{
+          lines: lines,
+          style: line_style(name, highlight_lines),
+          class: line_class(name, highlight_lines[:class])
+        })
 
       _highlight_lines ->
         options
     end
     |> Keyword.take(keys)
   end
+
+  @spec line_style(atom(), map()) :: :theme | String.t() | nil
+  defp line_style(:html_multi_themes, highlight_lines), do: Map.get(highlight_lines, :style, :theme)
+  defp line_style(_name, _highlight_lines), do: :theme
 
   @spec line_class(atom(), String.t() | nil) :: String.t() | nil
   defp line_class(:html_linked, nil), do: "l-highlighted"
@@ -247,8 +259,10 @@ defmodule MDExPure.Lumis do
      )}
   end
 
-  defp block_formatter({:terminal, options}, meta),
-    do: {:html_inline, html_inline([theme: options[:theme], line_numbers: options[:line_numbers] || false], meta)}
+  defp block_formatter({:terminal, options}, meta) do
+    options = html_inline([theme: options[:theme], line_numbers: options[:line_numbers] || false], meta)
+    {:html_inline, Keyword.update!(options, :theme, &upright/1)}
+  end
 
   defp block_formatter({:bbcode_scoped, _options}, meta) do
     {:html_inline,
@@ -273,6 +287,10 @@ defmodule MDExPure.Lumis do
       highlight_lines: (meta.highlight_lines && inline_highlight_lines(meta, line_background(theme))) || options[:highlight_lines]
     )
   end
+
+  @spec upright(String.t() | struct()) :: struct() | String.t()
+  defp upright(name) when is_binary(name), do: if(theme = Lumis.Theme.get(name), do: upright(theme), else: name)
+  defp upright(theme), do: Lumis.Theme.map_styles(theme, fn _scope, style -> %{style | italic: false} end)
 
   @spec include_highlights(Lumis.CodeFenceMeta.t(), keyword()) :: boolean()
   defp include_highlights(%{include_highlights: nil}, options), do: options[:include_highlights] || false

@@ -1,18 +1,5 @@
 defmodule MDExPure.ShapeCheck do
-  @moduledoc """
-  Whether comrak's formatter for one format can render a document whose nodes mdex_native reads: a port of
-  mdex_native's `shape.rs`, which makes the render return `MDEx.DecodeError` where the formatter would stop on
-  a node it finds outside the parent it needs.
-
-  HTML needs a `MDEx.TableCell` in a `MDEx.TableRow` of a `MDEx.Table`, and a `MDEx.GridTableCell` in a
-  `MDEx.GridTableRow` of a `MDEx.GridTable`. It does not look inside a `MDEx.Image`,
-  `MDEx.LinkReferenceDefinition`, `MDEx.CommentInline`, `MDEx.MultilineComment` or `MDEx.BlockId`, whose
-  children the formatter does not render. XML needs a grandparent for every `MDEx.TableCell`. CommonMark needs a
-  `MDEx.ListItem` in a `MDEx.List`, a `MDEx.DescriptionDetails`, and a `MDEx.DescriptionItem` that holds a
-  `MDEx.DescriptionTerm`, in a `MDEx.DescriptionList`, the table nodes in their table when the `:table` or
-  `:grid_table` extension is on, and it does not look inside a `MDEx.Escaped`, or a `MDEx.WikiLink` when a
-  wikilinks extension is on.
-  """
+  @moduledoc false
 
   @typedoc "The format a document renders to."
   @type format :: :html | :xml | :commonmark

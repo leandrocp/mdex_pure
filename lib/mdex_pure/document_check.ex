@@ -1,18 +1,5 @@
 defmodule MDExPure.DocumentCheck do
-  @moduledoc """
-  Whether mdex_native can read a document: a port of the decoders Rustler derives for the structs of
-  mdex_native's `types/document.rs`, which `document_term_to_comrak_ast` runs before it renders and which
-  make it return `MDEx.DecodeError` when any of them fails.
-
-  Each node is a struct of one of the 58 node modules, with every field of that module present. A string is
-  a binary that is valid UTF-8, an `usize` an integer from 0 to 2⁶⁴ − 1, an `u32` and an `u8` an integer from 0
-  to 2³² − 1 (Rustler's `u8` decoder reads an `u32` and keeps its low byte), a heading level an integer from 1
-  to 6, a boolean `true` or `false`, an enumeration one of its atoms, an option also `nil`, a pair a tuple of
-  two, and a list a proper list. Extra keys are read past, and the children of a node are the proper list under
-  its `:nodes` key, also when its struct has no such field, which is how `decode_document_node` finds them.
-  Which node may hold which is not checked, as in mdex_native. One case differs on purpose: an improper list
-  under `:nodes` makes mdex_native's Rustler `ListIterator` panic, and here it is a document that is not valid.
-  """
+  @moduledoc false
 
   @typedoc "A value as a hand-built document may hold it, of any shape."
   @type value :: atom() | number() | bitstring() | list() | tuple() | map() | pid() | port() | reference() | fun()

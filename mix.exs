@@ -47,16 +47,32 @@ defmodule MDExPure.MixProject do
     end
   end
 
+  defp lumis_deps do
+    if path = System.get_env("LUMIS_PATH") do
+      [{:lumis, path: path, optional: true}, {:rustler, "~> 0.38", optional: true}]
+    else
+      [{:lumis, "~> 0.10.14", optional: true}]
+    end
+  end
+
   defp deps do
-    [
-      mdex_core_dep(),
-      {:nimble_options, "~> 1.0"},
-      {:nimble_parsec, "~> 1.0"},
-      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:makeup, "~> 1.2", optional: true},
-      {:makeup_elixir, "~> 1.0", only: :test},
-      {:stream_data, "~> 1.0", only: :test}
-    ]
+    lumis_deps() ++
+      [
+        mdex_core_dep(),
+        {:nimble_options, "~> 1.0"},
+        {:nimble_parsec, "~> 1.0"},
+        {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+        {:makeup, "~> 1.2", optional: true},
+        {:makeup_elixir, "~> 1.0", only: :test},
+        {:lumis_wasm_elixir, "~> 0.26", only: :test},
+        {:lumis_wasm_rust, "~> 0.26", only: :test},
+        {:lumis_wasm_json, "~> 0.26", only: :test},
+        {:lumis_wasm_html, "~> 0.26", only: :test},
+        {:lumis_wasm_javascript, "~> 0.26", only: :test},
+        {:lumis_wasm_css, "~> 0.26", only: :test},
+        {:lumis_wasm_diff, "~> 0.26", only: :test},
+        {:stream_data, "~> 1.0", only: :test}
+      ]
   end
 
   @spec aliases() :: [docs: ([String.t()] -> :ok)]

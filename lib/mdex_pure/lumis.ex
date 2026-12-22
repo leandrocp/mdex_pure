@@ -1,0 +1,207 @@
+defmodule MDExPure.Lumis do
+  @moduledoc false
+
+  alias Lumis.Formatter.HTML
+
+  @compile {:no_warn_undefined, [Lumis, HTML, Lumis.Languages, Lumis.Theme]}
+
+  @generated_pre_attributes ~w(lang data-meta data-sourcepos data-math-style)
+  @default_theme "onedark"
+  @dark_line_background "background-color: #3b4252;"
+  @light_line_background "background-color: #e7eaf0;"
+
+  @typedoc "The options of `Lumis.highlight/2`, as the caller wrote them and `Lumis.validate_options!/1` accepted them."
+  @type t :: keyword()
+
+  @typedoc "An HTML attribute, named by a string."
+  @type attribute :: {name :: String.t(), value :: String.t()}
+
+  @typedoc "A `Lumis.highlight/2` formatter."
+  @type formatter :: :html_inline | :html_linked | :html_multi_themes | :terminal | :bbcode_scoped | {atom(), keyword()} | nil
+
+  @typedoc "The HTML of a fence up to and including its `</code></pre>`, and the close tag of its `header:`, if it has one."
+  @type block :: {html :: String.t(), close_tag :: String.t() | nil}
+
+  @doc """
+  Whether lumis is installed.
+  """
+  @spec available?() :: boolean()
+  def available?, do: Code.ensure_loaded?(Lumis)
+
+  @doc """
+  Validates the `opts:` of `syntax_highlight: [engine: :lumis, opts: opts]` with `Lumis.validate_options!/1`.
+  """
+  @spec validate(keyword() | nil) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  def validate(nil), do: validate([])
+
+  def validate(opts) do
+    Lumis.validate_options!(opts)
+    {:ok, opts}
+  rescue
+    error in NimbleOptions.ValidationError ->
+      message = "invalid value for :syntax_highlight option: invalid value for :opts option: " <> Exception.message(error)
+      {:error, %NimbleOptions.ValidationError{key: :syntax_highlight, message: message}}
+  end
+
+  @doc """
+  The HTML Lumis writes for a fence of `lang` with the decorators in `meta`, its `<pre>` carrying `pre_attributes`.
+  """
+  @spec highlight_block(code :: String.t(), lang :: String.t(), meta :: String.t(), [attribute()], t()) ::
+          {:ok, block()} | {:error, String.t()}
+  def highlight_block(code, lang, meta, pre_attributes, options) do
+    source = String.replace_suffix(code, "\n", "")
+    meta = Lumis.parse_code_fence_meta(meta)
+    authored = Enum.reject(pre_attributes, fn {name, _value} -> name in @generated_pre_attributes end)
+    {name, formatter_options} = block_formatter(options[:formatter], meta)
+    formatter_options = Keyword.update(formatter_options, :pre_attrs, authored, &(&1 ++ authored))
+    close_tag = with %{close_tag: close_tag} <- formatter_options[:header], do: close_tag
+    language = Lumis.Languages.guess(lang, source)
+
+    with {:ok, html} <- render(source, name, formatter_options, language, options),
+         do: {:ok, {String.replace_suffix(html, close_tag || "", ""), close_tag}}
+  end
+
+  @doc """
+  The `<code>` element Lumis writes for inline code of `lang`, carrying `attributes`.
+  """
+  @spec highlight_inline(code :: String.t(), lang :: String.t(), [attribute()], t()) :: {:ok, String.t()} | {:error, String.t()}
+  def highlight_inline(code, lang, attributes, options) do
+    {name, formatter_options} = block_formatter(options[:formatter], %Lumis.CodeFenceMeta{})
+    formatter_options = Keyword.merge(formatter_options, structure: :inline, header: nil)
+    code_attributes = code_attributes(name, formatter_options, attributes)
+    language = if Lumis.Languages.get(lang), do: lang, else: "plaintext"
+
+    with {:ok, html} <- render(code, name, formatter_options, language, options),
+         do: {:ok, HTML.open_tag("code", code_attributes) <> html <> "</code>"}
+  end
+
+  @doc """
+  Adds the CSS variables `:html_multi_themes` writes to the `filter_style_properties:` of `sanitize`, when it lists them.
+  """
+  @spec sanitize_options(:clean | map(), t()) :: :clean | map()
+  def sanitize_options(%{filter_style_properties: properties} = sanitize, options) when is_list(properties) do
+    case options[:formatter] do
+      {:html_multi_themes, formatter_options} ->
+        prefix = formatter_options[:css_variable_prefix] || "--lumis"
+        names = for {theme, _value} <- formatter_options[:themes], name <- HTML.css_variable_names(prefix, to_string(theme)), do: name
+        %{sanitize | filter_style_properties: properties ++ names}
+
+      _formatter ->
+        sanitize
+    end
+  end
+
+  def sanitize_options(sanitize, _options), do: sanitize
+
+  @spec render(String.t(), atom(), keyword(), String.t(), t()) :: {:ok, String.t()} | {:error, String.t()}
+  defp render(source, name, formatter_options, language, options) do
+    options = Keyword.merge(options, formatter: {name, Keyword.put(formatter_options, :language, language)}, annotations: [])
+
+    case Lumis.highlight(source, options) do
+      {:ok, html} -> {:ok, html}
+      {:error, error} -> {:error, Exception.message(error)}
+    end
+  end
+
+  @spec code_attributes(atom(), keyword(), [attribute()]) :: [{atom() | String.t(), String.t()}]
+  defp code_attributes(:html_inline, options, attributes), do: HTML.pre_attrs(theme: options[:theme], attrs: attributes)
+
+  defp code_attributes(:html_multi_themes, options, attributes) do
+    HTML.multi_themes_pre_attrs(
+      themes: options[:themes],
+      default_theme: options[:default_theme],
+      css_variable_prefix: options[:css_variable_prefix],
+      attrs: attributes
+    )
+  end
+
+  defp code_attributes(:html_linked, _options, attributes), do: HTML.pre_attrs(attrs: attributes)
+
+  @spec block_formatter(formatter(), Lumis.CodeFenceMeta.t()) :: {:html_inline | :html_linked | :html_multi_themes, keyword()}
+  defp block_formatter(nil, meta), do: block_formatter(:html_inline, meta)
+  defp block_formatter(name, meta) when is_atom(name), do: block_formatter({name, []}, meta)
+  defp block_formatter({:html_inline, options}, meta), do: {:html_inline, html_inline(options, meta)}
+
+  defp block_formatter({:html_linked, options}, meta) do
+    {:html_linked,
+     Keyword.merge(options,
+       structure: :block,
+       pre_class: meta.pre_class || options[:pre_class],
+       highlight_lines: linked_highlight_lines(meta) || options[:highlight_lines]
+     )}
+  end
+
+  defp block_formatter({:html_multi_themes, options}, meta) do
+    {:html_multi_themes,
+     Keyword.merge(options,
+       structure: :block,
+       pre_class: meta.pre_class || options[:pre_class],
+       include_highlights: include_highlights(meta, options),
+       highlight_lines: multi_themes_highlight_lines(options[:highlight_lines], meta)
+     )}
+  end
+
+  defp block_formatter({:terminal, options}, meta),
+    do: {:html_inline, html_inline([theme: options[:theme], line_numbers: options[:line_numbers] || false], meta)}
+
+  defp block_formatter({:bbcode_scoped, _options}, meta) do
+    {:html_inline,
+     [
+       structure: :block,
+       theme: nil,
+       pre_class: meta.pre_class,
+       include_highlights: meta.include_highlights || false,
+       highlight_lines: inline_highlight_lines(meta, nil)
+     ]}
+  end
+
+  @spec html_inline(keyword(), Lumis.CodeFenceMeta.t()) :: keyword()
+  defp html_inline(options, meta) do
+    theme = meta.theme || options[:theme] || @default_theme
+
+    Keyword.merge(options,
+      structure: :block,
+      theme: theme,
+      pre_class: meta.pre_class || options[:pre_class],
+      include_highlights: include_highlights(meta, options),
+      highlight_lines: inline_highlight_lines(meta, line_background(theme)) || options[:highlight_lines]
+    )
+  end
+
+  @spec include_highlights(Lumis.CodeFenceMeta.t(), keyword()) :: boolean()
+  defp include_highlights(%{include_highlights: nil}, options), do: options[:include_highlights] || false
+  defp include_highlights(%{include_highlights: include_highlights}, _options), do: include_highlights
+
+  @spec inline_highlight_lines(Lumis.CodeFenceMeta.t(), String.t() | nil) ::
+          %{lines: [Range.t()], style: :theme | String.t() | nil, class: String.t() | nil} | nil
+  defp inline_highlight_lines(%{highlight_lines: nil}, _default_style), do: nil
+
+  defp inline_highlight_lines(meta, default_style),
+    do: %{lines: meta.highlight_lines, style: meta.highlight_lines_style || default_style, class: meta.highlight_lines_class}
+
+  @spec linked_highlight_lines(Lumis.CodeFenceMeta.t()) :: %{lines: [Range.t()], class: String.t()} | nil
+  defp linked_highlight_lines(%{highlight_lines: nil}), do: nil
+  defp linked_highlight_lines(meta), do: %{lines: meta.highlight_lines, class: meta.highlight_lines_class || "highlighted"}
+
+  @spec multi_themes_highlight_lines(map() | nil, Lumis.CodeFenceMeta.t()) :: map() | nil
+  defp multi_themes_highlight_lines(highlight_lines, meta) do
+    background = line_background(meta.theme)
+
+    case inline_highlight_lines(meta, background) || highlight_lines do
+      nil -> nil
+      lines -> if Map.get(lines, :style, :theme) == :theme, do: Map.put(lines, :style, background), else: lines
+    end
+  end
+
+  @spec line_background(String.t() | struct() | nil) :: String.t()
+  defp line_background(%{appearance: :light}), do: @light_line_background
+  defp line_background(%{appearance: _appearance}), do: @dark_line_background
+  defp line_background(nil), do: @dark_line_background
+
+  defp line_background(name) when is_binary(name) do
+    case Lumis.Theme.get(name) do
+      nil -> if String.contains?(String.downcase(name), "light"), do: @light_line_background, else: @dark_line_background
+      theme -> line_background(theme)
+    end
+  end
+end

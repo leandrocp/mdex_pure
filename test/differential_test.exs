@@ -150,7 +150,11 @@ defmodule MDExPure.DifferentialTest do
      extension: [shortcodes: true, autolink: true], render: [sourcepos: true]},
     {"[a:tada:](/u) [http://a.b:tada:c](/u)\n", extension: [shortcodes: true, autolink: true], parse: [relaxed_autolinks: true]},
     {"| :tada: | a\\|:x: |\n|-|-|\n| ~~:+1:~~ | \":x:\" -- :x:... |\n\n- [ ] :x:\n\n:x:[^a]\n\n[^a]: :x:\n",
-     extension: [shortcodes: true, table: true, strikethrough: true, tasklist: true, footnotes: true], parse: [smart: true], render: [sourcepos: true]},
+     [
+       extension: [shortcodes: true, table: true, strikethrough: true, tasklist: true, footnotes: true],
+       parse: [smart: true],
+       render: [sourcepos: true]
+     ]},
     {"a :tada: b ![:x:](/u)\n", []},
     {"# h {#a .b k=v}\n\n## h2 ## {.c}  \n\nt {#p}\n===\n\nu\nv {.w}\n---\n\n# x{#no}\n\n# {#only}\n\n#\t{#tab}\n\n# y {#a} z\n\n# q\u00A0{#nbsp}\n",
      extension: [header_attributes: true], render: [attributes: true, unsafe: true, sourcepos: true]},
@@ -2126,7 +2130,9 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "to_markdown/2 writes every node that can stand alone as a document of its own" do
-    for options <- [[], [extension: [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]]],
+    extension = [math_code: true, ofm_callouts: true, block_directive: true, footnotes: true, alerts: true, ofm_block_ids: true]
+
+    for options <- [[], [extension: extension]],
         %module{} = node <- every_node(MDEx),
         module not in [MDEx.TableRow, MDEx.GridTable] do
       reference = Reference.to_markdown(%MDExPure.Document{nodes: [node]}, options)
@@ -2234,7 +2240,9 @@ defmodule MDExPure.DifferentialTest do
       ]
     end
 
-    for options <- [[], [parse: [relaxed_autolinks: true]], [parse: [relaxed_autolinks: true], render: [sourcepos: true, ignore_empty_links: true]]] do
+    relaxed = [relaxed_autolinks: true]
+
+    for options <- [[], [parse: relaxed], [parse: relaxed, render: [sourcepos: true, ignore_empty_links: true]]] do
       reference = Reference.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)
 
       assert {options, MDExPure.to_html(%MDExPure.Document{nodes: nodes.(MDEx)}, options)} == {options, reference}

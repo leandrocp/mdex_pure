@@ -1,5 +1,9 @@
 # Changelog
 
+### Bug Fixes
+
+- Start a makeup lexer application again after it fails to start
+
 ## [0.1.2](https://github.com/leandrocp/mdex_pure/compare/v0.1.1...v0.1.2) (2026-12-22)
 
 ### Bug Fixes

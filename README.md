@@ -48,9 +48,50 @@ Then add to `config/config.exs`:
 config :mdex, parser: MDExPure
 ```
 
+## Syntax highlighting
+
+Add [makeup](https://hex.pm/packages/makeup) and a lexer for every language you highlight:
+
+```elixir
+{:makeup, "~> 1.2"},
+{:makeup_elixir, "~> 1.0"}
+```
+
+[makeup_syntect](https://hex.pm/packages/makeup_syntect) adds over 200 languages in one package, such as Bash,
+Python, Rust, TOML and YAML:
+
+```elixir
+{:makeup_syntect, "~> 0.2"}
+```
+
+It is a precompiled NIF of the Rust library syntect, so the application is no longer only Elixir. It leaves Elixir, Erlang and
+HTML with EEx to `makeup_elixir`, `makeup_erlang` and `makeup_eex`. When another language has its own lexer package
+too, such as `makeup_json`, the lexer that registers last highlights it. To always use the dedicated one, exclude
+the language:
+
+```elixir
+config :makeup_syntect, excluded_languages: ["elixir", "erlang", "html_eex", "json"]
+```
+
+A two-line block takes 2 to 4 ms, against less than 0.2 ms for Elixir with `makeup_elixir`.
+
+Then set `syntax_highlight:`:
+
+```elixir
+MDExPure.to_html!(markdown, syntax_highlight: [engine: :makeup])
+```
+
+Makeup writes CSS classes, so add the CSS of one of its styles to the page:
+
+```elixir
+File.write!("priv/static/assets/makeup.css", Makeup.stylesheet(:tango_style))
+```
+
+The `MDExPure` module documents the options.
+
 ## What is missing
 
-- Syntax highlighting
+- Syntax highlighting with Lumis or Syntect
 - Sanitizing with `url_relative: {:rewrite_with_base, url}` or `url_relative: {:rewrite_with_root, {root, path}}`
 - Differences from ammonia in the sanitized HTML
 - Budget limits

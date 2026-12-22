@@ -12,12 +12,56 @@ defmodule MDExPure do
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDEx.Options{}` that `MDEx.Options.validate/1` returns without checking it again.
   Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
-  `anchorize/1` and `dangerous_url?/1` work. `to_html/2` and `safe_html/2` sanitize with a port of
-  ammonia to Elixir. `to_html/2` returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when
-  `syntax_highlight:` is set, because it is not ported yet, and when `sanitize:` has one of the two
-  `url_relative:` values that rewrite relative URLs, `{:rewrite_with_base, url}` and
-  `{:rewrite_with_root, {root, path}}`. `safe_html/2` raises it for those two values. `parse_document/2`,
-  `to_html/2` and `to_xml/2` return it for Markdown when `budget:` sets a limit to anything but `0` or `nil`.
+  `anchorize/1` and `dangerous_url?/1` work. `to_html/2` highlights code with `syntax_highlight: [engine: :makeup]`,
+  see [Syntax highlighting](#module-syntax-highlighting). `to_html/2` and `safe_html/2` sanitize with a port of
+  ammonia to Elixir. `to_html/2` returns `{:error, %MDEx.UnsupportedOptionError{option: :sanitize}}` when
+  `sanitize:` has one of the two `url_relative:` values that rewrite relative URLs, `{:rewrite_with_base, url}` and
+  `{:rewrite_with_root, {root, path}}`, and `safe_html/2` raises it for those two values. `parse_document/2`,
+  `to_html/2` and `to_xml/2` return that error with `option: :budget` for Markdown when `budget:` sets a limit to
+  anything but `0` or `nil`.
+
+  ## Syntax highlighting
+
+  `to_html/2` highlights fenced code blocks, and inline code that names a language, with
+  [makeup](https://hex.pm/packages/makeup). Add makeup and a lexer package for every language you highlight:
+
+      {:makeup, "~> 1.2"},
+      {:makeup_elixir, "~> 1.0"}
+
+  [makeup_syntect](https://hex.pm/packages/makeup_syntect) adds over 200 languages in one package, such as Bash,
+  Python, Rust, TOML and YAML:
+
+      {:makeup_syntect, "~> 0.2"}
+
+  It is a precompiled NIF of the Rust library syntect, so the application is no longer only Elixir. It leaves Elixir, Erlang and
+  HTML with EEx to `makeup_elixir`, `makeup_erlang` and `makeup_eex`. When another language has its own lexer package
+  too, such as `makeup_json`, the lexer that registers last highlights it. To always use the dedicated one, exclude
+  the language:
+
+      config :makeup_syntect, excluded_languages: ["elixir", "erlang", "html_eex", "json"]
+
+  A two-line block takes 2 to 4 ms, against less than 0.2 ms for Elixir with `makeup_elixir`.
+
+  Then set `syntax_highlight:`:
+
+      MDExPure.to_html!(markdown, syntax_highlight: [engine: :makeup])
+
+  `opts:` takes the two options of `Makeup.highlight/2`, and their defaults are makeup's:
+
+    * `formatter_options: [css_class: "highlight", highlight_tag: "span"]` - the class of `<pre>`, or of `<code>` for
+      inline code, and the tag around each token.
+    * `lexer_options: []` - the options of the lexer. Makeup marks matching brackets with `data-group-id` and a random
+      prefix, so two renders of the same code differ. `lexer_options: [group_prefix: "group"]` makes them equal.
+
+  Makeup writes CSS classes and no colors. Serve the CSS of one of its styles, from a file or in a `<style>` tag:
+
+      File.write!("priv/static/assets/makeup.css", Makeup.stylesheet(:tango_style))
+
+  28 of makeup's 32 styles set no text color, so a token that the style does not color takes the text color of the page.
+  For a dark style on a light page, add a rule such as `.highlight {color: #abb2bf}`.
+
+  A language without a lexer renders as it does without `syntax_highlight:`. `inline_code: false` leaves inline code plain. Without makeup
+  installed, and with `engine: :lumis` or `engine: :syntect`, `to_html/2` returns `{:error, %MDEx.SyntaxHighlightError{}}`.
   """
 
   import MDEx.Fragment, only: [is_fragment: 1]
@@ -25,6 +69,7 @@ defmodule MDExPure do
   @behaviour MDEx.Parser
 
   alias MDExPure.Html
+  alias MDExPure.Makeup
   alias MDExPure.Parser.Blocks
   alias MDExPure.Sanitizer
   alias MDExPure.Xml
@@ -161,8 +206,8 @@ defmodule MDExPure do
   def to_html(source, options \\ [])
 
   def to_html(markdown, options) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options) |> trim_line_ending()}
+    with {:ok, options, highlighter} <- html_options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
+         do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options, highlighter) |> trim_line_ending()}
   end
 
   def to_html(source, options) do
@@ -170,8 +215,8 @@ defmodule MDExPure do
       {:ok, root} ->
         document = MDExPure.Document.from_root(root)
 
-        with {:ok, options} <- options(options, [:sanitize, :syntax_highlight], {:document, root, document, :html}),
-             do: {:ok, document |> Html.format_document(options) |> trim_line_ending()}
+        with {:ok, options, highlighter} <- html_options(options, [:sanitize, :syntax_highlight], {:document, root, document, :html}),
+             do: {:ok, document |> Html.format_document(options, highlighter) |> trim_line_ending()}
 
       :error ->
         invalid_type(source, options)
@@ -396,21 +441,51 @@ defmodule MDExPure do
     MDExPure.CodeBraces.unescape_entities(html)
   end
 
+  @spec html_options(
+          MDExPure.options(),
+          [:sanitize | :syntax_highlight | :budget],
+          {:markdown, markdown()} | {:document, MDEx.Root.t(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
+        ) ::
+          {:ok, MDEx.Options.t(), Html.highlighter() | nil}
+          | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
+  defp html_options(options, unported, input) do
+    with {:ok, options} <- MDEx.Options.validate(options),
+         {:ok, highlighter} <- highlighter(options),
+         {:ok, options} <- options(options, unported, input),
+         do: {:ok, options, highlighter}
+  end
+
+  @spec highlighter(MDEx.Options.t()) :: {:ok, Html.highlighter() | nil} | {:error, NimbleOptions.ValidationError.t()}
+  defp highlighter(%MDEx.Options{syntax_highlight: syntax_highlight} = options) do
+    if engine(options) == :makeup do
+      syntax_highlight = Map.new(syntax_highlight)
+
+      with {:ok, makeup} <- Makeup.validate(syntax_highlight[:opts]),
+           do: {:ok, %{makeup: makeup, inline_code: syntax_highlight[:inline_code] != false}}
+    else
+      {:ok, nil}
+    end
+  end
+
+  @spec engine(MDEx.Options.t()) :: :lumis | :syntect | :makeup | nil
+  defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}) when syntax_highlight in [nil, false], do: nil
+  defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}), do: Map.new(syntax_highlight)[:engine] || :lumis
+
   @spec options(
           MDExPure.options(),
           [:sanitize | :syntax_highlight | :budget],
           {:markdown, markdown()} | {:document, MDEx.Root.t(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
         ) ::
           {:ok, MDEx.Options.t()}
-          | {:error, NimbleOptions.ValidationError.t() | MDEx.InvalidInputError.t() | MDEx.DecodeError.t() | MDEx.UnsupportedOptionError.t()}
+          | {:error, NimbleOptions.ValidationError.t() | MDEx.Parser.markdown_error() | MDEx.Parser.document_error()}
   defp options(options, unported, input) do
-    with {:ok, validated} <- MDEx.Options.validate(options),
-         :ok <- check_input(input, validated),
-         nil <- Enum.find(unported, &set?(&1, validated)) do
-      {:ok, validated}
-    else
-      option when option in [:sanitize, :syntax_highlight, :budget] -> {:error, %MDEx.UnsupportedOptionError{option: option, parser: __MODULE__}}
-      {:error, _error} = error -> error
+    with {:ok, options} <- MDEx.Options.validate(options),
+         :ok <- check_input(input, options) do
+      case Enum.find(unported, &set?(&1, options)) do
+        nil -> {:ok, options}
+        :syntax_highlight -> {:error, %MDEx.SyntaxHighlightError{message: syntax_highlight_message(engine(options))}}
+        option -> {:error, %MDEx.UnsupportedOptionError{option: option, parser: __MODULE__}}
+      end
     end
   end
 
@@ -431,8 +506,40 @@ defmodule MDExPure do
     end
   end
 
+  @spec syntax_highlight_message(:lumis | :syntect | :makeup) :: String.t()
+  defp syntax_highlight_message(:makeup) do
+    """
+    makeup is not installed.
+
+    Add it to your deps, with a lexer package for every language you highlight:
+
+        {:makeup, "~> 1.2"},
+        {:makeup_elixir, "~> 1.0"}
+
+    """
+  end
+
+  defp syntax_highlight_message(engine) do
+    """
+    MDExPure does not highlight with #{inspect(engine)}.
+
+    It highlights only with makeup:
+
+        syntax_highlight: [engine: :makeup]
+
+    """
+  end
+
   @spec set?(:sanitize | :syntax_highlight | :budget, MDEx.Options.t()) :: boolean()
   defp set?(:sanitize, %MDEx.Options{sanitize: sanitize}), do: not Sanitizer.ported?(sanitize)
-  defp set?(:syntax_highlight, %MDEx.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight not in [nil, false]
+
+  defp set?(:syntax_highlight, options) do
+    case engine(options) do
+      nil -> false
+      :makeup -> not Makeup.available?()
+      _engine -> true
+    end
+  end
+
   defp set?(:budget, %MDEx.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
 end

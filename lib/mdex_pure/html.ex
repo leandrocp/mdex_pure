@@ -3,6 +3,7 @@ defmodule MDExPure.Html do
 
   alias MDExPure.Anchorizer
   alias MDExPure.CodeBraces
+  alias MDExPure.Makeup
   alias MDExPure.Parser.Callouts
   alias MDExPure.Sanitizer
   alias MDExPure.Scanners
@@ -45,6 +46,9 @@ defmodule MDExPure.Html do
   @typedoc "The comrak options."
   @type options :: MDEx.Options.t()
 
+  @typedoc "The makeup highlighter, and whether it highlights inline code."
+  @type highlighter :: %{makeup: Makeup.t(), inline_code: boolean()}
+
   @typedoc "The unit of the column widths of a grid table."
   @type width_unit :: :percent | :ch
 
@@ -83,6 +87,7 @@ defmodule MDExPure.Html do
            required(:header_id_prefix_in_href) => boolean(),
            required(:block_ids) => block_ids() | nil,
            required(:tight_paragraphs) => boolean(),
+           required(:highlighter) => highlighter() | nil,
            required(:image_url_rewriter) => binary() | nil,
            required(:link_url_rewriter) => binary() | nil,
            optional(:footnote_definition) => MDEx.FootnoteDefinition.t(),
@@ -118,8 +123,8 @@ defmodule MDExPure.Html do
   @doc """
   Renders an `MDExPure.Document` to HTML.
   """
-  @spec format_document(MDExPure.Document.t(), options()) :: MDExPure.html()
-  def format_document(%MDExPure.Document{nodes: nodes}, options) do
+  @spec format_document(MDExPure.Document.t(), options(), highlighter() | nil) :: MDExPure.html()
+  def format_document(%MDExPure.Document{nodes: nodes}, options, highlighter) do
     render = options.render
 
     context = %{
@@ -146,7 +151,8 @@ defmodule MDExPure.Html do
       image_url_rewriter: Map.get(options.extension, :image_url_rewriter),
       link_url_rewriter: Map.get(options.extension, :link_url_rewriter),
       block_ids: if(Map.get(options.extension, :ofm_block_ids, false) and block_id?(nodes), do: {trailing_marker(nodes), MapSet.new(), nil}),
-      tight_paragraphs: false
+      tight_paragraphs: false,
+      highlighter: highlighter
     }
 
     anchorizer = if context.header_id_prefix, do: reserve_written_ids(nodes, context)
@@ -437,12 +443,15 @@ defmodule MDExPure.Html do
 
   defp format_node(%MDEx.CodeBlock{} = node, out, context, _env) do
     {pre_attributes, code_attributes} = code_block_attributes(node, context)
+    {lang, _meta} = split_info_string(node.info)
+    highlighter = if context.math_code and lang == "math", do: nil, else: context.highlighter
+    {pre_attributes, code} = highlight(node.literal, lang, pre_attributes, highlighter)
 
     out
     |> cr(context)
-    |> write_opening_tag("pre", pre_attributes)
+    |> write_opening_tag("pre", Enum.sort(pre_attributes))
     |> write_opening_tag("code", code_attributes)
-    |> escape(node.literal)
+    |> write(code)
     |> write("</code></pre>")
     |> lf(context)
   end
@@ -519,6 +528,17 @@ defmodule MDExPure.Html do
 
   defp format_node(%MDEx.Text{literal: literal}, out, _context, _env), do: escape(out, literal)
   defp format_node(%MDEx.ShortCode{emoji: emoji}, out, _context, _env), do: write(out, emoji)
+
+  defp format_node(%MDEx.Code{literal: literal} = node, out, %{highlighter: %{inline_code: true} = highlighter} = context, env) do
+    case inline_code_language(literal, node.attrs) do
+      {code, lang} ->
+        {attributes, code} = highlight(code, lang, inline_code_attributes(node, context), highlighter)
+        out |> write_opening_tag("code", attributes) |> write(code) |> write("</code>")
+
+      nil ->
+        format_node(node, out, %{context | highlighter: nil}, env)
+    end
+  end
 
   defp format_node(%MDEx.Code{literal: literal} = node, out, context, _env) do
     out
@@ -857,6 +877,58 @@ defmodule MDExPure.Html do
     pre_attributes = Enum.reduce(authored, Map.new(pre_attributes), fn {name, value}, attributes -> Map.put_new(attributes, name, value) end)
 
     {Enum.sort(pre_attributes), Enum.sort(code_attributes)}
+  end
+
+  @spec inline_code_attributes(MDEx.Code.t(), context()) :: [attribute()]
+  defp inline_code_attributes(node, %{sourcepos: sourcepos?} = context) do
+    authored = if context.unsafe, do: authored_attributes(node.attrs), else: []
+    authored = Enum.reject(authored, fn {name, _value} -> sourcepos? and String.downcase(name, :ascii) == "data-sourcepos" end)
+
+    case node.sourcepos do
+      %{start: {line, _column}} when sourcepos? and line > 0 -> [{"data-sourcepos", sourcepos(node)} | authored]
+      _ -> authored
+    end
+  end
+
+  @spec highlight(code :: binary(), lang :: binary(), [attribute()], highlighter() | nil) :: {[attribute()], iodata()}
+  defp highlight(code, _lang, attributes, nil), do: {attributes, escape(code)}
+
+  defp highlight(code, lang, attributes, %{makeup: makeup}) do
+    case Makeup.highlight(code, lang, makeup) do
+      {:ok, html} -> {add_class(attributes, makeup.css_class), html}
+      :error -> {attributes, escape(code)}
+    end
+  end
+
+  @spec add_class([attribute()], String.t()) :: [attribute()]
+  defp add_class(attributes, class) do
+    case List.keyfind(attributes, "class", 0) do
+      {"class", authored} -> List.keyreplace(attributes, "class", 0, {"class", class <> " " <> authored})
+      nil -> [{"class", class} | attributes]
+    end
+  end
+
+  @spec inline_code_language(binary(), MDEx.Attributes.t() | nil) :: {code :: binary(), lang :: binary()} | nil
+  defp inline_code_language(literal, attrs) do
+    %{classes: classes, pairs: pairs} = attrs || %MDEx.Attributes{}
+
+    language =
+      Enum.find_value(classes, fn class -> if match?("language-" <> _, class), do: String.replace_prefix(class, "language-", "") end) ||
+        Enum.find_value(pairs, fn {name, value} -> if name == "data-language", do: value end)
+
+    cond do
+      "nohighlight" in classes or "no-highlight" in classes -> nil
+      language in [nil, ""] -> split_language_suffix(literal)
+      true -> {literal, language}
+    end
+  end
+
+  @spec split_language_suffix(binary()) :: {code :: binary(), lang :: binary()} | nil
+  defp split_language_suffix(literal) do
+    case Regex.run(~r/\A(.+)\{:([a-zA-Z0-9_+#-][a-zA-Z0-9_+#.-]*)\}\z/s, literal, capture: :all_but_first) do
+      [code, lang] -> {code, lang}
+      nil -> nil
+    end
   end
 
   @spec authored_attributes(MDEx.Attributes.t() | nil) :: [attribute()]

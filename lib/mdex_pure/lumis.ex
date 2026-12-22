@@ -38,8 +38,9 @@ defmodule MDExPure.Lumis do
   @spec validate(keyword() | map() | term()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(opts) do
     with {:ok, opts} <- keyword(opts, "expected a keyword list or a map"),
-         {:ok, formatter} <- formatter(Keyword.get(opts, :formatter)) do
-      formatter = with_deprecated(formatter, opts[:inline_style], theme(opts[:theme]), opts[:pre_class])
+         {:ok, formatter} <- formatter(Keyword.get(opts, :formatter)),
+         {:ok, inline_style} <- inline_style(opts[:inline_style]) do
+      formatter = with_deprecated(formatter, inline_style, theme(opts[:theme]), opts[:pre_class])
       opts = opts |> Keyword.drop([:theme, :pre_class, :inline_style, :language, :annotations]) |> Keyword.put(:formatter, formatter)
       opts = Keyword.replace_lazy(opts, :budget, &(&1 |> keyword("") |> elem(1)))
       Lumis.validate_options!(opts)
@@ -75,19 +76,30 @@ defmodule MDExPure.Lumis do
   defp formatter(other),
     do: invalid("invalid value for :formatter option: expected a formatter such as :html_inline or {:html_inline, options}, got: #{inspect(other)}")
 
+  @spec inline_style(term()) :: {:ok, boolean() | nil} | {:error, NimbleOptions.ValidationError.t()}
+  defp inline_style(inline_style) when is_boolean(inline_style) or is_nil(inline_style), do: {:ok, inline_style}
+  defp inline_style(other), do: invalid("invalid value for :inline_style option: expected a boolean, got: #{inspect(other)}")
+
   @spec formatter_option({atom(), term()}) :: {atom(), term()}
   defp formatter_option({:theme, theme}), do: {:theme, theme(theme)}
 
-  defp formatter_option({:themes, themes}) when is_map(themes) or is_list(themes),
-    do: {:themes, Enum.map(themes, fn {name, theme} -> {name, theme(theme)} end)}
+  defp formatter_option({:themes, themes}) when not is_nil(themes) do
+    case keyword(themes, "") do
+      {:ok, themes} -> {:themes, Enum.map(themes, fn {name, theme} -> {name, theme(theme)} end)}
+      {:error, _error} -> {:themes, themes}
+    end
+  end
 
-  defp formatter_option({key, value}) when key in [:header, :highlight_lines] and is_list(value), do: {key, Map.new(value)}
+  defp formatter_option({key, value}) when key in [:header, :highlight_lines] and is_list(value) do
+    if Keyword.keyword?(value), do: {key, Map.new(value)}, else: {key, value}
+  end
+
   defp formatter_option(option), do: option
 
   @spec theme(term()) :: term()
   defp theme({:string, name}), do: theme(name)
   defp theme({:theme, theme}), do: theme
-  defp theme(name) when is_binary(name), do: Lumis.Theme.get(name) || name
+  defp theme(name) when is_binary(name), do: Lumis.Theme.get(name |> String.downcase() |> String.replace(" ", "")) || name
   defp theme(theme), do: theme
 
   @spec with_deprecated(formatter(), boolean() | nil, term(), String.t() | nil) :: formatter()
@@ -97,8 +109,8 @@ defmodule MDExPure.Lumis do
         {true, :html_inline} -> {name, options}
         {false, :html_linked} -> {name, options}
         {nil, _name} -> {name, options}
-        {true, _name} -> {:html_inline, settings(options, @inline_settings)}
-        {false, _name} -> {:html_linked, linked_settings(settings(options, @linked_settings))}
+        {true, _name} -> {:html_inline, settings(name, options, @inline_settings)}
+        {false, _name} -> {:html_linked, linked_settings(settings(name, options, @linked_settings))}
       end
 
     options = if theme && name in [:html_inline, :terminal], do: Keyword.put(options, :theme, theme), else: options
@@ -106,14 +118,21 @@ defmodule MDExPure.Lumis do
     {name, options}
   end
 
-  @spec settings(keyword(), [atom()]) :: keyword()
-  defp settings(options, keys) do
+  @spec settings(atom(), keyword(), [atom()]) :: keyword()
+  defp settings(name, options, keys) do
     case options[:highlight_lines] do
-      %{lines: lines} = highlight_lines -> Keyword.put(options, :highlight_lines, %{lines: lines, style: :theme, class: highlight_lines[:class]})
-      _highlight_lines -> options
+      %{lines: lines} = highlight_lines ->
+        Keyword.put(options, :highlight_lines, %{lines: lines, style: :theme, class: line_class(name, highlight_lines[:class])})
+
+      _highlight_lines ->
+        options
     end
     |> Keyword.take(keys)
   end
+
+  @spec line_class(atom(), String.t() | nil) :: String.t() | nil
+  defp line_class(:html_linked, nil), do: "l-highlighted"
+  defp line_class(_name, class), do: class
 
   @spec linked_settings(keyword()) :: keyword()
   defp linked_settings(options) do

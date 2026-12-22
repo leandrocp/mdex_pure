@@ -2,7 +2,7 @@
 
 ### Bug Fixes
 
-- `safe_html/2` escapes without sanitizing when `sanitize:` is missing or `nil`, as `MDEx.safe_html/2` does, where it raised `MDEx.UnsupportedOptionError`.
+- `safe_html/2` defaults `sanitize:` to `MDEx.Options.default_sanitize_options/0` and escapes without sanitizing for `sanitize: nil`, as `MDEx.safe_html/2` does. A missing `sanitize:` still raises `MDEx.UnsupportedOptionError`, and `sanitize: nil` no longer does.
 
 ## 0.1.0 (2026-12-21)
 

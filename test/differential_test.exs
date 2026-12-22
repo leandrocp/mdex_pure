@@ -1434,8 +1434,8 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "safe_html/2 escapes without sanitizing when sanitize: is missing" do
-    assert MDExPure.safe_html("<b>x</b>") == "&lt;b&gt;x&lt;&#x2f;b&gt;"
+  test "safe_html/2 refuses a missing sanitize: until the sanitizer is ported" do
+    assert_raise MDEx.UnsupportedOptionError, fn -> MDExPure.safe_html("<b>x</b>") end
   end
 
   test "safe_html/2 escapes without sanitizing with sanitize: nil" do

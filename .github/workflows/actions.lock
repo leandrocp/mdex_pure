@@ -18,6 +18,8 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'dtolnay/rust-toolchain@stable'
         - 'erlef/setup-beam@v1.24.1'
+    '.github/workflows/publish.yml': []
+    '.github/workflows/release.yml': []
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'

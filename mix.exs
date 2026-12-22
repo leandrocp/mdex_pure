@@ -43,7 +43,7 @@ defmodule MDExPure.MixProject do
     if path = System.get_env("MDEX_CORE_PATH") do
       {:mdex_core, path: path}
     else
-      {:mdex_core, "~> 0.1"}
+      {:mdex_core, "~> 0.2"}
     end
   end
 
@@ -53,6 +53,8 @@ defmodule MDExPure.MixProject do
       {:nimble_options, "~> 1.0"},
       {:nimble_parsec, "~> 1.0"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:makeup, "~> 1.2", optional: true},
+      {:makeup_elixir, "~> 1.0", only: :test},
       {:stream_data, "~> 1.0", only: :test}
     ]
   end

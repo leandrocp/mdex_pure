@@ -22,7 +22,24 @@ defmodule MDExPure.LumisTest do
              Lumis.highlight!(source, formatter: {:html_inline, theme: "onedark", language: "elixir"})
   end
 
-  for opts <- [[nope: 1], 1, "x", [formatter: MDExPure.LumisTest], [formatter: {MDExPure.LumisTest, []}], [formatter: "html_inline"]] do
+  for opts <- [
+        [nope: 1],
+        1,
+        "x",
+        [formatter: MDExPure.LumisTest],
+        [formatter: {MDExPure.LumisTest, []}],
+        [formatter: "html_inline"],
+        [inline_style: 1],
+        [inline_style: "true"],
+        [inline_style: :yes],
+        [formatter: {:html_multi_themes, themes: [:a]}],
+        [formatter: {:html_multi_themes, themes: [1]}],
+        [formatter: {:html_multi_themes, themes: [{:a, "dracula", 1}]}],
+        [formatter: {:html_inline, header: [1]}],
+        [formatter: {:html_inline, header: [:a]}],
+        [formatter: {:html_inline, header: [{:a, 1, 2}]}],
+        [formatter: {:html_inline, highlight_lines: [1]}]
+      ] do
     @opts opts
 
     test "to_html/2 returns opts: #{inspect(opts)} as a NimbleOptions.ValidationError" do

@@ -50,10 +50,10 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.AdoptionAgency do
     any_other_end_tag.(state, subject)
   end
 
-  defp adopt({fe_ref, _tag, _attrs} = entry, %{stack: stack} = state, subject, any, counter) do
+  defp adopt({fe_ref, _tag, _attrs} = entry, state, subject, any, counter) do
     cond do
       # Step 4.4: not in the stack of open elements
-      fe_ref not in stack ->
+      not on_stack?(state, fe_ref) ->
         state
         |> parse_error()
         |> remove_af_entry(fe_ref)
@@ -239,18 +239,20 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.AdoptionAgency do
   # --------------------------------------------------------------------------
 
   defp remove_from_stack(%{stack: stack} = state, ref),
-    do: %{state | stack: List.delete(stack, ref)}
+    do: retrack_scopes(%{state | stack: List.delete(stack, ref)}, stack)
 
   defp replace_in_stack(%{stack: stack} = state, old_ref, new_ref) do
-    %{state | stack: Enum.map(stack, &if(&1 == old_ref, do: new_ref, else: &1))}
+    stack
+    |> Enum.map(&if(&1 == old_ref, do: new_ref, else: &1))
+    |> then(&retrack_scopes(%{state | stack: &1}, stack))
   end
 
   # "Immediately below the position of furthestBlock": the stack is stored
   # current node first, so the new element goes in front of the furthest block.
-  defp replace_in_stack_below(%{stack: stack} = state, fe_ref, new_ref, fb_ref) do
-    stack = List.delete(stack, fe_ref)
+  defp replace_in_stack_below(%{stack: old_stack} = state, fe_ref, new_ref, fb_ref) do
+    stack = List.delete(old_stack, fe_ref)
     index = Enum.find_index(stack, &(&1 == fb_ref))
-    %{state | stack: List.insert_at(stack, index, new_ref)}
+    retrack_scopes(%{state | stack: List.insert_at(stack, index, new_ref)}, old_stack)
   end
 
   # --------------------------------------------------------------------------

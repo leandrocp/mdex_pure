@@ -117,6 +117,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
             context_element: {atom() | nil, String.t()} | nil,
             # DOM Structure
             elements: %{element_ref() => element()},
+            scopes: %{element_ref() => MDExPure.Sanitizer.Html.TreeBuilder.Helpers.scope()},
             doctype: {String.t() | nil, String.t() | nil, String.t() | nil} | nil,
             document_children: [child()],
             post_html_nodes: [child()],
@@ -159,6 +160,8 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
       # === DOM Structure ===
       # Element storage: ref => %{ref, tag, attrs, parent_ref, children}
       elements: %{},
+      # What is in scope at each element of the stack: ref => {depth, default, table}
+      scopes: %{},
       # The document's doctype: {name, public_id, system_id}, or nil
       doctype: nil,
       # Document children before the html element (comments, PIs), newest first
@@ -287,13 +290,14 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
     # Step 3: Set up initial state with context element
     template_mode_stack = if tag == "template", do: [:in_template], else: []
 
-    state = %State{
-      stack: stack,
-      elements: elements,
-      context_element: context,
-      template_mode_stack: template_mode_stack,
-      scripting: scripting
-    }
+    state =
+      track_scope(%State{
+        stack: stack,
+        elements: elements,
+        context_element: context,
+        template_mode_stack: template_mode_stack,
+        scripting: scripting
+      })
 
     # Step 4: Reset the insertion mode appropriately
     state = reset_insertion_mode(state)

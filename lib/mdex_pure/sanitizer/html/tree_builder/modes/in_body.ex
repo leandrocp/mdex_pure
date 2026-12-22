@@ -786,7 +786,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
 
   defp close_body_for_frameset(%{stack: stack, elements: elements} = state) do
     {new_stack, new_elements, _parent_ref} = do_close_body_for_frameset(stack, elements)
-    %{state | stack: new_stack, elements: new_elements}
+    retrack_scopes(%{state | stack: new_stack, elements: new_elements}, stack)
   end
 
   defp do_close_body_for_frameset([], elements), do: {[], elements, nil}
@@ -1091,7 +1091,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
   end
 
   defp remove_from_stack(%{stack: stack} = state, ref) do
-    %{state | stack: List.delete(stack, ref)}
+    retrack_scopes(%{state | stack: List.delete(stack, ref)}, stack)
   end
 
   # Close any heading element (h1-h6) per HTML5 spec
@@ -1144,18 +1144,18 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
   # Reconstruct the active formatting elements: walking back from the end of
   # the list, the entries after the last marker or still-open element are
   # recreated in order.
-  defp reconstruct_active_formatting(%{stack: stack, af: af} = state) do
+  defp reconstruct_active_formatting(%{af: af} = state) do
     af
-    |> entries_to_reconstruct(stack)
+    |> entries_to_reconstruct(state)
     |> reconstruct_entries(state)
   end
 
   # The list head is its end; the oldest entry to recreate comes first.
-  defp entries_to_reconstruct(af, stack) do
+  defp entries_to_reconstruct(af, state) do
     af
     |> Enum.take_while(fn
       :marker -> false
-      {ref, _tag, _attrs} -> ref not in stack
+      {ref, _tag, _attrs} -> not on_stack?(state, ref)
     end)
     |> Enum.reverse()
   end
@@ -1211,8 +1211,8 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
     %{state | af: Enum.reject(af, &match?({^ref, _, _}, &1))}
   end
 
-  defp remove_from_stack_if_present(%{stack: stack} = state, ref) do
-    if ref in stack do
+  defp remove_from_stack_if_present(state, ref) do
+    if on_stack?(state, ref) do
       remove_from_stack(state, ref)
     else
       state

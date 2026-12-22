@@ -125,7 +125,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.AfterHead do
   # Push head element onto stack (for processing head elements in after_head)
   defp push_head_onto_stack(%{head_element: head_ref, stack: stack} = state)
        when not is_nil(head_ref) do
-    %{state | stack: [head_ref | stack]}
+    track_scope(%{state | stack: [head_ref | stack]})
   end
 
   defp push_head_onto_stack(state), do: state
@@ -133,7 +133,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.AfterHead do
   # Remove head element from stack (wherever it is)
   defp remove_head_from_stack(%{head_element: head_ref, stack: stack} = state)
        when not is_nil(head_ref) do
-    %{state | stack: List.delete(stack, head_ref)}
+    retrack_scopes(%{state | stack: List.delete(stack, head_ref)}, stack)
   end
 
   defp remove_head_from_stack(state), do: state

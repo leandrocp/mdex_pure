@@ -113,7 +113,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Helpers do
     # Add ref to parent's children (if parent exists)
     new_elements = add_ref_to_parent_children(new_elements, elem.ref, parent_ref)
 
-    %{state | stack: [elem.ref | stack], elements: new_elements}
+    track_scope(%{state | stack: [elem.ref | stack], elements: new_elements})
   end
 
   @doc """
@@ -140,7 +140,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Helpers do
     # Add ref to parent's children (if parent exists)
     new_elements = add_ref_to_parent_children(new_elements, elem.ref, parent_ref)
 
-    %{state | stack: [elem.ref | stack], elements: new_elements}
+    track_scope(%{state | stack: [elem.ref | stack], elements: new_elements})
   end
 
   @doc """
@@ -537,13 +537,131 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Helpers do
   # Scope types that include foreign elements as boundaries per HTML5 spec
   @scopes_with_foreign_boundaries [:default, :button, :list_item]
 
+  @typedoc """
+  What is in scope at one element of the stack of open elements: the depth of
+  the element, counted from the bottom of the stack, and, for the default and
+  the table scope, the depth of the topmost element of each tag that the walk
+  down from this element reaches before it passes a scope boundary.
+  """
+  @type scope :: {pos_integer(), scoped_tags(), scoped_tags()}
+  @typep scoped_tags :: %{optional(String.t() | {atom(), String.t()}) => pos_integer()}
+
   @doc """
   Checks if an element with the given tag (or any tag in a list) is in the
-  specified scope. Scope types: :default, :table, :button
+  specified scope. Scope types: :default, :table, :button, :list_item
+
+  Reads the answer recorded for the current node by `track_scope/1`, so the
+  cost does not grow with the depth of the stack.
   """
+  def in_scope?(%{stack: [ref | _], scopes: scopes}, target, scope_type)
+      when is_map_key(scopes, ref) do
+    {_depth, default, table} = :erlang.map_get(ref, scopes)
+
+    case scope_type do
+      :default -> scoped?(default, target, 0)
+      :table -> scoped?(table, target, 0)
+      :button -> scoped?(default, target, Map.get(default, "button", 0))
+      :list_item -> scoped?(default, target, max(Map.get(default, "ol", 0), Map.get(default, "ul", 0)))
+    end
+  end
+
   def in_scope?(%{stack: stack} = state, tag, scope_type) do
     do_in_scope?(stack, tag, scope_type, state)
   end
+
+  defp scoped?(tags, targets, floor) when is_list(targets),
+    do: Enum.any?(targets, &scoped?(tags, &1, floor))
+
+  defp scoped?(tags, target, floor) do
+    case tags do
+      %{^target => depth} -> depth >= floor
+      _ -> false
+    end
+  end
+
+  @doc """
+  Checks if the element with the given ref is on the stack of open elements.
+
+  Reads the depth recorded for the element by `track_scope/1` and looks at
+  that depth of the stack, so an element that is not on the stack costs no
+  walk over the whole stack.
+  """
+  def on_stack?(%{stack: [top | _] = stack, scopes: scopes}, ref) do
+    case scopes do
+      %{^ref => {depth, _, _}, ^top => {top_depth, _, _}} when depth <= top_depth ->
+        Enum.at(stack, top_depth - depth) == ref
+
+      _ ->
+        false
+    end
+  end
+
+  def on_stack?(%{stack: []}, _ref), do: false
+
+  @doc """
+  Records what is in scope at the current node, from what is recorded for the
+  element below it. Every push onto the stack of open elements calls it.
+  """
+  def track_scope(%{stack: [ref | below], elements: elements, scopes: scopes} = state) do
+    entry = scope_entry(elements[ref].tag, scope_below(below, scopes))
+    %{state | scopes: Map.put(scopes, ref, entry)}
+  end
+
+  def track_scope(%{stack: []} = state), do: state
+
+  @doc """
+  Records again what is in scope at the elements of the stack that are above
+  the part it shares, from the bottom, with `old_stack`. Every change of the
+  stack that is not a push or a pop calls it.
+  """
+  def retrack_scopes(%{stack: stack, elements: elements, scopes: scopes} = state, old_stack) do
+    below = shared_bottom(stack, old_stack)
+    changed = Enum.take(stack, length(stack) - length(below))
+
+    {_entry, scopes} =
+      changed
+      |> Enum.reverse()
+      |> Enum.reduce({scope_below(below, scopes), scopes}, fn ref, {entry, scopes} ->
+        entry = scope_entry(elements[ref].tag, entry)
+        {entry, Map.put(scopes, ref, entry)}
+      end)
+
+    %{state | scopes: scopes}
+  end
+
+  defp scope_below([ref | _], scopes), do: Map.fetch!(scopes, ref)
+  defp scope_below([], _scopes), do: {0, %{}, %{}}
+
+  defp scope_entry(tag, {depth, default, table}) do
+    depth = depth + 1
+
+    default =
+      if scope_boundary?(tag, :default),
+        do: %{tag => depth},
+        else: Map.put(default, tag, depth)
+
+    table =
+      if scope_boundary?(tag, :table),
+        do: %{tag => depth},
+        else: Map.put(table, tag, depth)
+
+    {depth, default, table}
+  end
+
+  defp shared_bottom(stack, old_stack) do
+    size = min(length(stack), length(old_stack))
+    stack = Enum.drop(stack, length(stack) - size)
+    old_stack = Enum.drop(old_stack, length(old_stack) - size)
+    do_shared_bottom(stack, old_stack, stack)
+  end
+
+  defp do_shared_bottom([ref | rest], [ref | old_rest], shared),
+    do: do_shared_bottom(rest, old_rest, shared)
+
+  defp do_shared_bottom([_ref | rest], [_old_ref | old_rest], _shared),
+    do: do_shared_bottom(rest, old_rest, rest)
+
+  defp do_shared_bottom([], [], shared), do: shared
 
   @doc """
   Checks if the element with the given ref is in the default scope, per the
@@ -839,7 +957,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Helpers do
         new_elements
       end
 
-    {%{state | stack: [elem.ref | stack], elements: new_elements}, elem.ref}
+    {track_scope(%{state | stack: [elem.ref | stack], elements: new_elements}), elem.ref}
   end
 
   # --------------------------------------------------------------------------

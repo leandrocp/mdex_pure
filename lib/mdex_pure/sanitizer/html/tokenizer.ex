@@ -49,7 +49,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     # Names of the attributes seen on the tag token being built, for the
     # duplicate check when leaving the attribute name state. An end tag with
     # any is an end-tag-with-attributes parse error at emit.
-    attr_names: [],
+    attr_names: %{},
     # The current attribute is a duplicate: its value is still consumed, then
     # dropped.
     duplicate_attr: false
@@ -369,7 +369,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     continue(state,
       state: :rawtext_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: [],
+      attr_names: %{},
       input: <<c, rest::binary>>
     )
   end
@@ -460,7 +460,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     continue(state,
       state: :rcdata_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: [],
+      attr_names: %{},
       input: <<c, rest::binary>>
     )
   end
@@ -551,7 +551,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     continue(state,
       state: :script_data_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: [],
+      attr_names: %{},
       input: <<c, rest::binary>>
     )
   end
@@ -727,7 +727,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
     continue(state,
       state: :script_data_escaped_end_tag_name,
       token: {:end_tag, ""},
-      attr_names: [],
+      attr_names: %{},
       input: <<c, rest::binary>>
     )
   end
@@ -925,7 +925,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
       state: :tag_name,
       input: <<c, rest::binary>>,
       token: {:start_tag, "", [], false},
-      attr_names: []
+      attr_names: %{}
     )
   end
 
@@ -1043,7 +1043,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
       state: :tag_name,
       input: <<c, rest::binary>>,
       token: {:end_tag, ""},
-      attr_names: []
+      attr_names: %{}
     )
   end
 
@@ -2648,7 +2648,8 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
   end
 
   # "end-tag-with-attributes": counted once when the end tag is emitted.
-  defp maybe_end_tag_with_attributes(%{token: {:end_tag, _}, attr_names: [_ | _]} = state) do
+  defp maybe_end_tag_with_attributes(%{token: {:end_tag, _}, attr_names: names} = state)
+       when map_size(names) > 0 do
     parse_error(state)
   end
 
@@ -2657,12 +2658,12 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
   # The duplicate check happens on leaving the attribute name state. A
   # duplicate stays the current attribute: its value is consumed, then dropped.
   defp finalize_attribute_name(state) do
-    name = state.attr_name <> state.buffer
+    name = heap_binary(state.attr_name <> state.buffer)
 
-    if name in state.attr_names do
+    if is_map_key(state.attr_names, name) do
       parse_error(%{state | attr_name: name, buffer: "", duplicate_attr: true})
     else
-      %{state | attr_name: name, buffer: "", attr_names: [name | state.attr_names]}
+      %{state | attr_name: name, buffer: "", attr_names: Map.put(state.attr_names, name, true)}
     end
   end
 
@@ -2673,7 +2674,7 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
   end
 
   defp finalize_attribute_value(%{token: {:start_tag, name, attrs, sc}} = state) do
-    attrs = [{state.attr_name, state.attr_value} | attrs]
+    attrs = [{state.attr_name, heap_binary(state.attr_value)} | attrs]
     %{state | token: {:start_tag, name, attrs, sc}, attr_name: "", attr_value: ""}
   end
 
@@ -2689,10 +2690,21 @@ defmodule MDExPure.Sanitizer.Html.Tokenizer do
   defp set_self_closing(state), do: state
 
   defp reverse_start_tag_attrs({:start_tag, name, attrs, sc}) do
-    {:start_tag, name, Enum.reverse(attrs), sc}
+    {:start_tag, heap_binary(name), Enum.reverse(attrs), sc}
   end
 
+  defp reverse_start_tag_attrs({:end_tag, name}), do: {:end_tag, heap_binary(name)}
+  defp reverse_start_tag_attrs({:comment, data}), do: {:comment, heap_binary(data)}
   defp reverse_start_tag_attrs(token), do: token
+
+  # A name or value built by appending is a writable reference-counted binary.
+  # `sweep_off_heap` in erts/emulator/beam/erl_gc.c of OTP 28 walks the whole
+  # list of the writable binaries of the process at every minor garbage
+  # collection, those on the old heap too, so each collection takes longer
+  # with every tag and attribute the tree already holds. A copy of 64 bytes or
+  # fewer is a heap binary, which is not on that list.
+  defp heap_binary(binary) when byte_size(binary) <= 64, do: :binary.copy(binary)
+  defp heap_binary(binary), do: binary
 
   defp with_force_quirks_doctype(state) do
     %{state | token: {:doctype, nil, nil, nil, true}}

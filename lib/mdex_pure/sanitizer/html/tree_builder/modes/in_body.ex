@@ -770,11 +770,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
 
   defp merge_body_attrs_at(nil, state, _new_attrs), do: state
 
-  defp merge_body_attrs_at(body_ref, %{elements: elements} = state, new_attrs) do
-    body_elem = elements[body_ref]
-    merged_attrs = merge_attr_lists(new_attrs, body_elem.attrs)
-    %{state | elements: Map.put(elements, body_ref, %{body_elem | attrs: merged_attrs})}
-  end
+  defp merge_body_attrs_at(body_ref, state, new_attrs), do: merge_attrs(state, body_ref, new_attrs)
 
   # Per spec: "the second element on the stack" means second from the bottom
   defp second_element_is_body?(stack, elements) do
@@ -1143,100 +1139,63 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
 
   # Reconstruct the active formatting elements: walking back from the end of
   # the list, the entries after the last marker or still-open element are
-  # recreated in order.
+  # recreated in order. They are the end of the list, so they are taken off
+  # it together and each new entry is put back on its end.
   defp reconstruct_active_formatting(%{af: af} = state) do
-    af
-    |> entries_to_reconstruct(state)
-    |> reconstruct_entries(state)
+    case entries_to_reconstruct(af, state, []) do
+      {[], _rest} -> state
+      {entries, rest} -> reconstruct_entries(entries, %{state | af: rest})
+    end
   end
 
   # The list head is its end; the oldest entry to recreate comes first.
-  defp entries_to_reconstruct(af, state) do
-    af
-    |> Enum.take_while(fn
-      :marker -> false
-      {ref, _tag, _attrs} -> not on_stack?(state, ref)
-    end)
-    |> Enum.reverse()
+  defp entries_to_reconstruct([{ref, _tag, _attrs} = entry | rest] = af, state, entries) do
+    if on_stack?(state, ref) do
+      {entries, af}
+    else
+      entries_to_reconstruct(rest, state, [entry | entries])
+    end
   end
+
+  defp entries_to_reconstruct(af, _state, entries), do: {entries, af}
 
   defp reconstruct_entries([], state), do: state
 
   # Per spec: create a new element for the entry, insert it (foster-parented
-  # when foster parenting applies), push it, and repoint the entry to it.
-  defp reconstruct_entries([{old_ref, tag, attrs} | rest], state) do
-    state
-    |> push_element(tag, attrs)
-    |> repoint_af_entry(old_ref, tag, attrs)
-    |> reconstruct_entries_rest(rest)
+  # when foster parenting applies), push it, and replace the entry with one
+  # for the new element. The counts of `af_counts` do not change.
+  defp reconstruct_entries([{_old_ref, tag, attrs} | rest], state) do
+    %{stack: [new_ref | _], af: af} = state = push_element(state, tag, attrs)
+    reconstruct_entries(rest, %{state | af: [{new_ref, tag, attrs} | af]})
   end
 
-  defp repoint_af_entry(%{stack: [new_ref | _], af: af} = state, old_ref, tag, attrs) do
-    %{state | af: update_af_entry(af, old_ref, {new_ref, tag, attrs})}
+  defp add_formatting_entry(state, tag, attrs), do: add_af_entry(state, tag, attrs)
+
+  defp close_existing_anchor(state) do
+    case af_entry_after_last_marker(state, "a") do
+      {ref, _tag, _attrs} -> close_anchor(ref, state)
+      nil -> state
+    end
   end
-
-  defp reconstruct_entries_rest(state, rest), do: reconstruct_entries(rest, state)
-
-  defp add_formatting_entry(%{stack: [ref | _], af: af} = state, tag, attrs) do
-    %{state | af: apply_noahs_ark([{ref, tag, attrs} | af], tag, attrs)}
-  end
-
-  defp close_existing_anchor(%{af: af} = state) do
-    af
-    |> anchor_ref_after_last_marker()
-    |> close_anchor(state)
-  end
-
-  # The list head is its end; entries up to the first marker are in scope.
-  defp anchor_ref_after_last_marker(af) do
-    af
-    |> Enum.take_while(&(&1 != :marker))
-    |> Enum.find_value(fn
-      {ref, "a", _attrs} -> ref
-      _entry -> nil
-    end)
-  end
-
-  defp close_anchor(nil, state), do: state
 
   defp close_anchor(ref, state) do
     state
     |> parse_error()
     |> AdoptionAgency.run("a", &close_any_other_end_tag/2)
-    |> remove_af_entry(ref)
+    |> remove_anchor_entry(ref)
     |> remove_from_stack_if_present(ref)
   end
 
-  defp remove_af_entry(%{af: af} = state, ref) do
-    %{state | af: Enum.reject(af, &match?({^ref, _, _}, &1))}
-  end
+  # The adoption agency algorithm removes the entry in most cases; the list
+  # is not searched for it when it holds no "a" entry.
+  defp remove_anchor_entry(%{af_counts: counts} = state, _ref) when not is_map_key(counts, "a"), do: state
+  defp remove_anchor_entry(state, ref), do: remove_af_entry(state, ref)
 
   defp remove_from_stack_if_present(state, ref) do
     if on_stack?(state, ref) do
       remove_from_stack(state, ref)
     else
       state
-    end
-  end
-
-  # Noah's Ark clause: if there are already 3 formatting elements with same tag/attrs
-  # in the current scope (before any marker), remove the oldest one.
-  defp apply_noahs_ark(af, tag, attrs) do
-    # Only consider entries before the first marker (current scope)
-    in_scope = Enum.take_while(af, &(&1 != :marker))
-
-    matching_indices =
-      in_scope
-      |> Enum.with_index()
-      |> Enum.flat_map(fn
-        {{_ref, ^tag, ^attrs}, idx} -> [idx]
-        _ -> []
-      end)
-
-    if length(matching_indices) > 3 do
-      List.delete_at(af, Enum.max(matching_indices))
-    else
-      af
     end
   end
 

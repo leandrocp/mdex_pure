@@ -102,6 +102,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
             # Parsing Context
             stack: [element_ref()],
             af: [af_entry()],
+            af_counts: %{(String.t() | {String.t(), [{String.t(), String.t()}]}) => pos_integer()},
             mode: insertion_mode(),
             template_mode_stack: [insertion_mode()],
             original_mode: insertion_mode() | nil,
@@ -118,6 +119,7 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
             # DOM Structure
             elements: %{element_ref() => element()},
             scopes: %{element_ref() => MDExPure.Sanitizer.Html.TreeBuilder.Helpers.scope()},
+            attr_names: %{element_ref() => %{String.t() => true}},
             doctype: {String.t() | nil, String.t() | nil, String.t() | nil} | nil,
             document_children: [child()],
             post_html_nodes: [child()],
@@ -130,6 +132,8 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
       stack: [],
       # Active formatting elements list
       af: [],
+      # How many entries of `af` have a tag, and a tag with sorted attributes
+      af_counts: %{},
       # Current insertion mode
       mode: :initial,
       # Stack of template insertion modes (per HTML5 spec, separate from mode)
@@ -162,6 +166,8 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder do
       elements: %{},
       # What is in scope at each element of the stack: ref => {depth, default, table}
       scopes: %{},
+      # The attribute names of each element a later tag added attributes to: ref => %{name => true}
+      attr_names: %{},
       # The document's doctype: {name, public_id, system_id}, or nil
       doctype: nil,
       # Document children before the html element (comments, PIs), newest first

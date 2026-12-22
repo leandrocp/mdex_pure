@@ -44,7 +44,7 @@ defmodule MDExPure.Lumis do
       opts = opts |> Keyword.drop([:theme, :pre_class, :inline_style, :language, :annotations]) |> Keyword.put(:formatter, formatter)
       opts = Keyword.replace_lazy(opts, :budget, &(&1 |> keyword("") |> elem(1)))
       Lumis.validate_options!(opts)
-      {:ok, opts}
+      {:ok, Keyword.update!(opts, :formatter, &upright_terminal/1)}
     end
   rescue
     error in NimbleOptions.ValidationError -> invalid(Exception.message(error))
@@ -260,8 +260,8 @@ defmodule MDExPure.Lumis do
   end
 
   defp block_formatter({:terminal, options}, meta) do
-    options = html_inline([theme: options[:theme], line_numbers: options[:line_numbers] || false], meta)
-    {:html_inline, Keyword.update!(options, :theme, &upright/1)}
+    meta = %{meta | theme: meta.theme && upright(meta.theme)}
+    {:html_inline, html_inline([theme: options[:theme], line_numbers: options[:line_numbers] || false], meta)}
   end
 
   defp block_formatter({:bbcode_scoped, _options}, meta) do
@@ -287,6 +287,10 @@ defmodule MDExPure.Lumis do
       highlight_lines: (meta.highlight_lines && inline_highlight_lines(meta, line_background(theme))) || options[:highlight_lines]
     )
   end
+
+  @spec upright_terminal(formatter()) :: formatter()
+  defp upright_terminal({:terminal, options}), do: {:terminal, Keyword.put(options, :theme, upright(options[:theme] || @default_theme))}
+  defp upright_terminal(formatter), do: formatter
 
   @spec upright(String.t() | struct()) :: struct() | String.t()
   defp upright(name) when is_binary(name), do: if(theme = Lumis.Theme.get(name), do: upright(theme), else: name)

@@ -51,7 +51,7 @@ config :mdex, parser: MDExPure
 ## What is missing
 
 - Syntax highlighting
-- Sanitizing
+- Parts of sanitizing
 - Budget limits
 - Checks of hand-built documents
 - Differences from `mdex_native`
@@ -61,7 +61,7 @@ config :mdex, parser: MDExPure
 
 ## Credits
 
-mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, and it would not exist without comrak and its contributors. [NOTICE](NOTICE) keeps comrak's copyright notices and license.
+mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, and it would not exist without comrak and its contributors. Its sanitizer is a port of [ammonia](https://github.com/rust-ammonia/ammonia), with the CSS tokenizer of [cssparser](https://github.com/servo/rust-cssparser), and parses HTML with a copy of [pure_html](https://github.com/mdepolli/pure_html). [NOTICE](NOTICE) keeps their copyright notices and licenses.
 
 ## License
 

@@ -12,11 +12,12 @@ defmodule MDExPure do
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDEx.Options{}` that `MDEx.Options.validate/1` returns without checking it again.
   Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
-  `anchorize/1` and `dangerous_url?/1` work. `to_html/2`
-  returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when `sanitize:` or
-  `syntax_highlight:` is set, because neither is ported yet. `parse_document/2`, `to_html/2` and
-  `to_xml/2` return it for Markdown when `budget:` sets a limit to anything but `0` or `nil`. `safe_html/2` escapes without a sanitizer
-  and raises it for any `sanitize:` but `false`.
+  `anchorize/1` and `dangerous_url?/1` work. `to_html/2` and `safe_html/2` sanitize with a port of
+  ammonia to Elixir. `to_html/2` returns `{:error, %MDEx.UnsupportedOptionError{option: option}}` when
+  `syntax_highlight:` is set, because it is not ported yet, and when `sanitize:` has one of the two
+  `url_relative:` values that rewrite relative URLs, `{:rewrite_with_base, url}` and
+  `{:rewrite_with_root, {root, path}}`. `safe_html/2` raises it for those two values. `parse_document/2`,
+  `to_html/2` and `to_xml/2` return it for Markdown when `budget:` sets a limit to anything but `0` or `nil`.
   """
 
   import MDEx.Fragment, only: [is_fragment: 1]
@@ -25,6 +26,7 @@ defmodule MDExPure do
 
   alias MDExPure.Html
   alias MDExPure.Parser.Blocks
+  alias MDExPure.Sanitizer
   alias MDExPure.Xml
 
   @type markdown :: String.t()
@@ -149,6 +151,9 @@ defmodule MDExPure do
       iex> {:ok, document} = MDExPure.parse_document("# Hello")
       iex> MDExPure.to_html(document)
       {:ok, "<h1>Hello</h1>"}
+
+      iex> MDExPure.to_html(~s|<b onclick="x()">a</b><script>s()</script>|, render: [unsafe: true], sanitize: [])
+      {:ok, "<p><b>a</b></p>"}
   """
   @impl true
   @spec to_html(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) ::
@@ -281,18 +286,31 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Escapes HTML with the options and defaults of `MDEx.safe_html/2`, as `MDExNative.safe_html/2` does without a sanitizer.
+  Sanitizes and escapes HTML with the options and defaults of `MDEx.safe_html/2`, as `MDExNative.safe_html/2` does.
 
-  With `sanitize: false` or `sanitize: nil`, `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
+  `sanitize:` takes a keyword list or a map of the sanitize options of `MDEx.Options`, merged over
+  `MDEx.Options.default_sanitize_options/0`, or `:clean` for ammonia's own allowlists. Without `sanitize:` it sanitizes
+  with `MDEx.Options.default_sanitize_options/0`. The HTML is parsed as a browser parses the content of a `div`, the
+  elements, attributes and URLs the options do not allow are removed, as ammonia removes them, and the tree is written
+  back as HTML. `sanitize: false` and `sanitize: nil` do not sanitize. `url_relative: {:rewrite_with_base, url}` and
+  `url_relative: {:rewrite_with_root, {root, path}}` raise `MDEx.UnsupportedOptionError`, because rewriting relative
+  URLs is not ported yet.
+
+  Then `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
   unless `escape: [curly_braces_in_code: false]`, and unless `escape: [content: false]` the whole string is then
-  escaped as the v_htmlescape crate escapes it. Every other `sanitize:`, `MDEx.Options.default_sanitize_options/0` by default, raises
-  `MDEx.UnsupportedOptionError`, because the sanitizer is not ported yet. An unknown option, at the top level or
+  escaped as the v_htmlescape crate escapes it. An unknown option, at the top level or
   inside `:escape`, and options that are not a keyword list raise `NimbleOptions.ValidationError`, as in
   `MDEx.safe_html/2`. As there, `escape: nil` gives the defaults and an `escape:` value of `nil` means `true`.
   HTML that is not valid UTF-8 and any other `escape:` value that is not a boolean raise
   `ArgumentError`, as in mdex_native.
 
   ## Examples
+
+      iex> MDExPure.safe_html(~s|<b onclick="x()">a</b><script>s()</script><code>{b}</code>|, escape: [content: false])
+      "<b>a</b><code>&lbrace;b&rbrace;</code>"
+
+      iex> MDExPure.safe_html(~s|<b onclick="x()">a</b>|)
+      "&lt;b&gt;a&lt;&#x2f;b&gt;"
 
       iex> MDExPure.safe_html("<code>{a}</code>", sanitize: false)
       "&lt;code&gt;&lbrace;a&rbrace;&lt;&#x2f;code&gt;"
@@ -323,8 +341,9 @@ defmodule MDExPure do
       not String.valid?(html) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :content)) -> raise ArgumentError, "argument error"
       not is_boolean(Keyword.fetch!(escape, :curly_braces_in_code)) -> raise ArgumentError, "argument error"
-      sanitize not in [nil, false] -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
-      true -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
+      not Sanitizer.ported?(sanitize) -> raise MDEx.UnsupportedOptionError, option: :sanitize, parser: __MODULE__
+      sanitize in [nil, false] -> escape_html(html, Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
+      true -> html |> Sanitizer.clean(sanitize) |> escape_html(Keyword.fetch!(escape, :curly_braces_in_code), Keyword.fetch!(escape, :content))
     end
   end
 
@@ -413,7 +432,7 @@ defmodule MDExPure do
   end
 
   @spec set?(:sanitize | :syntax_highlight | :budget, MDEx.Options.t()) :: boolean()
-  defp set?(:sanitize, %MDEx.Options{sanitize: sanitize}), do: sanitize not in [nil, false]
+  defp set?(:sanitize, %MDEx.Options{sanitize: sanitize}), do: not Sanitizer.ported?(sanitize)
   defp set?(:syntax_highlight, %MDEx.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight not in [nil, false]
   defp set?(:budget, %MDEx.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
 end

@@ -70,7 +70,7 @@ defmodule MDExPureTest do
 
   test "each bang function raises the error of its non-bang function" do
     unknown = [unknown: true]
-    sanitize = [sanitize: :clean]
+    sanitize = [sanitize: [url_relative: {:rewrite_with_base, "https://example.com"}]]
     invalid_utf8 = <<97, 255>>
 
     cases = [

@@ -33,6 +33,7 @@ defmodule MDExPure.Test.Reference do
           | :invalid_documents
           | :structs
           | :same?
+          | :same_html?
   @type call :: {function_name(), [term()]}
   @type key :: <<_::128>>
   @type outcome :: {:ok, term()} | {:raise, :error | :exit | :throw, term()}
@@ -80,6 +81,26 @@ defmodule MDExPure.Test.Reference do
   def safe_html(html, options), do: call({:safe_html, [html, options]})
 
   @doc """
+  What ammonia returns for `html` and a `sanitize:` value of `MDEx.Options`, without the escaping of `safe_html/2`.
+  """
+  @spec sanitized(MDExPure.html(), MDEx.Options.sanitize_input()) :: MDExPure.html()
+  def sanitized(html, sanitize), do: safe_html(html, sanitize: native_sanitize(sanitize), escape_content: false, escape_curly_braces_in_code: false)
+
+  @doc """
+  The `sanitize:` value `MDExNative.Comrak` and `MDExNative.Ammonia` take for a `sanitize:` value of `MDEx.Options`:
+  every sanitize option as `MDEx.Options` validates it, sorted by key, because a keyword list is merged over ammonia's
+  own allowlists in mdex_native 0.3.8 and over `MDEx.Options.default_sanitize_options/0` in `MDEx.Options`.
+  """
+  @spec native_sanitize(MDEx.Options.sanitize_input()) :: :clean | nil | [MDEx.Options.sanitize_option()]
+  def native_sanitize(sanitize) do
+    case MDEx.Options.validate_sanitize(sanitize) do
+      {:ok, options} when is_map(options) -> options |> Map.to_list() |> Enum.sort()
+      {:ok, :clean} -> :clean
+      {:ok, off} when off in [nil, false] -> nil
+    end
+  end
+
+  @doc """
   For each of `args_list`, whether `MDExNative.Comrak`'s `function` returns `InvalidInputError` with
   `reason: :invalid_document`, or `:raised` when it raises.
   """
@@ -104,6 +125,14 @@ defmodule MDExPure.Test.Reference do
       do: call({:same?, [function, args_list]}) == digest(Enum.map(results, &with_line_ending/1))
 
   def same?(function, args_list, results), do: call({:same?, [function, args_list]}) == digest(results)
+
+  @doc """
+  Whether `results` are what `to_html/2` returns for the Markdown and options of each of `args_list`, in order.
+  `same?/3` gives a result back the `\\n` that `to_html/2` drops, which is not what mdex_native returned when the
+  sanitizer removed the end of the HTML.
+  """
+  @spec same_html?([[term()]], [{:ok, MDExPure.html()} | {:error, map()}]) :: boolean()
+  def same_html?(args_list, results), do: call({:same_html?, [args_list]}) == digest(results)
 
   @doc """
   Drops the trailing line ending as `MDExPure` does: a result that ends in `>\\n` loses that `\\n`, and any other
@@ -179,6 +208,8 @@ defmodule MDExPure.Test.Reference do
       end
     end
   end
+
+  defp native({:same_html?, [args_list]}), do: digest(Enum.map(args_list, &trimmed(native({:markdown_to_html, &1}))))
 
   defp native({:same?, [function, args_list]}), do: digest(Enum.map(args_list, &native({function, &1})))
 

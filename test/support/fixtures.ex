@@ -245,6 +245,7 @@ defmodule MDExPure.Test.Fixtures do
     |> settings()
     |> Enum.group_by(&elem(&1, 0), fn {_group, key, value} -> {key, value} end)
     |> Map.to_list()
+    |> List.keysort(0)
   end
 
   defp settings([]), do: []

@@ -43,7 +43,7 @@ defmodule MDExPure.MixProject do
     if path = System.get_env("MDEX_CORE_PATH") do
       {:mdex_core, path: path}
     else
-      {:mdex_core, "~> 0.2"}
+      {:mdex_core, github: "leandrocp/mdex_core", branch: "main"}
     end
   end
 
@@ -51,7 +51,10 @@ defmodule MDExPure.MixProject do
     if path = System.get_env("LUMIS_PATH") do
       [{:lumis, path: path, optional: true}, {:rustler, "~> 0.38", optional: true}]
     else
-      [{:lumis, "~> 0.10", optional: true}]
+      [
+        {:lumis, github: "leandrocp/lumis", branch: "main", subdir: "packages/elixir/lumis", optional: true},
+        {:rustler, "~> 0.38", optional: true}
+      ]
     end
   end
 

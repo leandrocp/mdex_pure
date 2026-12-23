@@ -15,7 +15,7 @@ jobs:
     env:
       MDEX_PURE_E2E_MDEX_REF: main
       MDEX_PURE_E2E_MDEX_NATIVE_REF: main
-      MDEX_PURE_E2E_MDEX_CORE_REF: v0.2.1
+      MDEX_PURE_E2E_MDEX_CORE_REF: main
       MIX_ENV: test
       MDEX_PARSER: pure
       MDEX_PURE_PATH: ${{ github.workspace }}/mdex_pure

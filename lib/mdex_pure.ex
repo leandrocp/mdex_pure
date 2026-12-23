@@ -1,86 +1,9 @@
 defmodule MDExPure do
-  @moduledoc """
-  A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex) in pure Elixir.
-
-  Ported so far: CommonMark, with the parse and render options that apply to it,
-  the GFM extensions (`strikethrough`, `table`, `autolink`, `tasklist`, `footnotes` and `tagfilter`),
-  the options `front_matter_delimiter`, `header_id_prefix` and `header_id_prefix_in_href`,
-  the extensions `alerts`, `shortcodes`, `phoenix_heex`, `subscript`, `superscript`, `highlight`, `insert`, `spoiler`,
-  `underline`, `cjk_friendly_emphasis`, `greentext`, `subtext`, `multiline_block_quotes`, `description_lists`, `grid_table`, `ofm_callouts`, `ofm_comments`, `inline_footnotes`, `ofm_block_ids`, `block_directive`, the two URL rewriters, the three wikilink options and the four math options,
-  and the four attribute options, as `parse_document/2`, `to_html/2`, `to_xml/2` and `to_markdown/2`.
-  `MDEx.Options` documents and validates every option; an unknown option or a value of the
-  wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
-  `%MDEx.Options{}` that `MDEx.Options.validate/1` returns without checking it again.
-  Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
-  `anchorize/1` and `dangerous_url?/1` work. `to_html/2` highlights code with Lumis or makeup,
-  see [Syntax highlighting](#module-syntax-highlighting). `to_html/2` and `safe_html/2` sanitize with a port of
-  ammonia to Elixir. `to_html/2` returns `{:error, %MDEx.UnsupportedOptionError{option: :sanitize}}` when
-  `sanitize:` has one of the two `url_relative:` values that rewrite relative URLs, `{:rewrite_with_base, url}` and
-  `{:rewrite_with_root, {root, path}}`, and `safe_html/2` raises it for those two values. `parse_document/2`,
-  `to_html/2` and `to_xml/2` return that error with `option: :budget` for Markdown when `budget:` sets a limit to
-  anything but `0` or `nil`.
-
-  ## Syntax highlighting
-
-  `to_html/2` highlights fenced code blocks, and inline code that names a language, with
-  [Lumis](https://hex.pm/packages/lumis) or [makeup](https://hex.pm/packages/makeup).
-
-  ### Lumis
-
-  Lumis writes the same HTML as `mdex_native` for the same options. It is a precompiled NIF, so the application is no
-  longer only Elixir. Add it and a parser package for every language you highlight:
-
-      {:lumis, "~> 0.10"},
-      {:lumis_wasm_elixir, "~> 0.26"}
-
-  Then set `syntax_highlight:`, with the options of `Lumis.highlight/2` in `opts:`:
-
-      MDExPure.to_html!(markdown, syntax_highlight: [engine: :lumis, opts: [formatter: {:html_inline, theme: "dracula"}]])
-
-  A language without a parser renders as plain text. Invalid `opts:` return `{:error, %NimbleOptions.ValidationError{}}`.
-
-  ### Makeup
-
-  Add makeup and a lexer package for every language you highlight:
-
-      {:makeup, "~> 1.2"},
-      {:makeup_elixir, "~> 1.0"}
-
-  [makeup_syntect](https://hex.pm/packages/makeup_syntect) adds over 200 languages in one package, such as Bash,
-  Python, Rust, TOML and YAML:
-
-      {:makeup_syntect, "~> 0.2"}
-
-  It is a precompiled NIF of the Rust library syntect, so the application is no longer only Elixir. It leaves Elixir, Erlang and
-  HTML with EEx to `makeup_elixir`, `makeup_erlang` and `makeup_eex`. When another language has its own lexer package
-  too, such as `makeup_json`, the lexer that registers last highlights it. To always use the dedicated one, exclude
-  the language:
-
-      config :makeup_syntect, excluded_languages: ["elixir", "erlang", "html_eex", "json"]
-
-  A two-line block takes 2 to 4 ms, against less than 0.2 ms for Elixir with `makeup_elixir`.
-
-  Then set `syntax_highlight:`:
-
-      MDExPure.to_html!(markdown, syntax_highlight: [engine: :makeup])
-
-  `opts:` takes the two options of `Makeup.highlight/2`, and their defaults are makeup's:
-
-    * `formatter_options: [css_class: "highlight", highlight_tag: "span"]` - the class of `<pre>`, or of `<code>` for
-      inline code, and the tag around each token.
-    * `lexer_options: []` - the options of the lexer. Makeup marks matching brackets with `data-group-id` and a random
-      prefix, so two renders of the same code differ. `lexer_options: [group_prefix: "group"]` makes them equal.
-
-  Makeup writes CSS classes and no colors. Serve the CSS of one of its styles, from a file or in a `<style>` tag:
-
-      File.write!("priv/static/assets/makeup.css", Makeup.stylesheet(:tango_style))
-
-  28 of makeup's 32 styles set no text color, so a token that the style does not color takes the text color of the page.
-  For a dark style on a light page, add a rule such as `.highlight {color: #abb2bf}`.
-
-  A language without a lexer renders as it does without `syntax_highlight:`. `inline_code: false` leaves inline code plain. Without the
-  engine installed, and with `engine: :syntect`, `to_html/2` returns `{:error, %MDEx.SyntaxHighlightError{}}`.
-  """
+  @external_resource "README.md"
+  @moduledoc "README.md"
+             |> File.read!()
+             |> String.replace("# MDExPure\n\n", "", global: false)
+             |> String.replace("> [!WARNING]\n", "> #### Warning {: .warning}\n>\n")
 
   import MDEx.Fragment, only: [is_fragment: 1]
 
@@ -93,14 +16,19 @@ defmodule MDExPure do
   alias MDExPure.Sanitizer
   alias MDExPure.Xml
 
+  @typedoc "Markdown source text."
   @type markdown :: String.t()
+
+  @typedoc "Rendered HTML."
   @type html :: String.t()
+
+  @typedoc "Rendered CommonMark XML."
   @type xml :: String.t()
 
   @typedoc "Options as a `MDEx.Options` struct, a keyword list or a map."
   @type options :: MDEx.Options.input()
 
-  @typedoc "A node of a document: one of the `MDEx` node structs."
+  @typedoc false
   @type ast_node ::
           MDEx.FrontMatter.t()
           | MDEx.BlockQuote.t()
@@ -161,8 +89,15 @@ defmodule MDExPure do
           | MDEx.HeexInline.t()
 
   @doc """
-  Validates the options and returns the `%MDEx.Options{}` struct, or a `NimbleOptions.ValidationError`
-  for an unknown option or a wrong value. See `MDEx.Options`.
+  Validates the options and returns the `%MDEx.Options{}` struct. See `MDEx.Options`.
+
+  Every function takes the struct without validating it again.
+
+  ## Examples
+
+      iex> {:ok, options} = MDExPure.validate_options(extension: [strikethrough: true])
+      iex> MDExPure.to_html("Hello ~~world~~", options)
+      {:ok, "<p>Hello <del>world</del></p>"}
   """
   @impl true
   @spec validate_options(MDEx.Parser.options_input()) :: {:ok, MDEx.Options.t()} | {:error, NimbleOptions.ValidationError.t()}
@@ -170,19 +105,31 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Same as `validate_options/1` but returns the `%MDEx.Options{}` struct or raises the
-  `NimbleOptions.ValidationError`.
+  Same as `validate_options/1` but raises the error instead of returning it.
   """
   @spec validate_options!(MDEx.Parser.options_input()) :: MDEx.Options.t()
   def validate_options!(options), do: options |> validate_options() |> unwrap!()
 
   @doc """
-  Parses Markdown into a document of `MDEx` node structs, with `:nodes` and `:sourcepos`.
+  Parses Markdown into a document: a map with the `MDEx` nodes in `:nodes` and a `:sourcepos`.
 
   ## Examples
 
-      iex> {:ok, document} = MDExPure.parse_document("# Hello")
-      iex> [%MDEx.Heading{level: 1, nodes: [%MDEx.Text{literal: "Hello"}]}] = document.nodes
+      iex> MDExPure.parse_document("# Hello")
+      {:ok,
+       %{
+         nodes: [
+           %MDEx.Heading{
+             nodes: [
+               %MDEx.Text{literal: "Hello", sourcepos: %MDEx.Sourcepos{start: {1, 3}, end: {1, 7}}}
+             ],
+             level: 1,
+             setext: false,
+             sourcepos: %MDEx.Sourcepos{start: {1, 1}, end: {1, 7}}
+           }
+         ],
+         sourcepos: %MDEx.Sourcepos{start: {1, 1}, end: {1, 7}}
+       }}
   """
   @impl true
   @spec parse_document(markdown(), MDExPure.options()) ::
@@ -198,26 +145,42 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Same as `parse_document/2` but returns the document or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError` or `MDEx.UnsupportedOptionError`.
+  Same as `parse_document/2` but raises the error instead of returning it.
   """
   @spec parse_document!(markdown(), MDExPure.options()) :: MDEx.Root.t()
   def parse_document!(markdown, options \\ []), do: markdown |> parse_document(options) |> unwrap!()
 
   @doc ~S"""
-  Converts Markdown, a document, such as one `parse_document/2` returns, a node or a non-empty list of nodes to HTML.
-  A node or a list of nodes renders as a document that holds them.
+  Converts Markdown, a document, a node or a non-empty list of nodes to HTML.
+
+  ## Options
+
+  - `:extension` - turns on syntax such as tables and task lists.
+  - `:parse` - changes how Markdown is parsed.
+  - `:render` - changes how HTML is written.
+  - `:syntax_highlight` - highlights code. Off by default. See the [Syntax highlighting](syntax_highlighting.md) guide.
+  - `:sanitize` - cleans the HTML. Off by default. See the [Sanitization](sanitization.md) guide.
+
+  `MDEx.Options` lists the options in each group.
 
   ## Examples
 
       iex> MDExPure.to_html("**bold**")
       {:ok, "<p><strong>bold</strong></p>"}
 
+      iex> MDExPure.to_html("- [x] done", extension: [tasklist: true])
+      {:ok, "<ul>\n<li><input type=\"checkbox\" checked=\"\" disabled=\"\" /> done</li>\n</ul>"}
+
+      iex> MDExPure.to_html(
+      ...>   "<h1>Title</h1><p>Content</p>",
+      ...>   render: [unsafe: true],
+      ...>   sanitize: [rm_tags: ["h1"]]
+      ...> )
+      {:ok, "Title<p>Content</p>"}
+
       iex> {:ok, document} = MDExPure.parse_document("# Hello")
       iex> MDExPure.to_html(document)
       {:ok, "<h1>Hello</h1>"}
-
-      iex> MDExPure.to_html(~s|<b onclick="x()">a</b><script>s()</script>|, render: [unsafe: true], sanitize: [])
-      {:ok, "<p><b>a</b></p>"}
   """
   @impl true
   @spec to_html(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) ::
@@ -246,14 +209,18 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Same as `to_html/2` but returns the HTML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
+  Same as `to_html/2` but raises the error instead of returning it.
   """
   @spec to_html!(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) :: html()
   def to_html!(source, options \\ []), do: source |> to_html(options) |> unwrap!()
 
   @doc ~S"""
-  Converts Markdown, a document, such as one `parse_document/2` returns, a node or a non-empty list of nodes to
-  CommonMark XML. A node or a list of nodes renders as a document that holds them.
+  Converts Markdown, a document, a node or a non-empty list of nodes to CommonMark XML.
+
+  ## Examples
+
+      iex> MDExPure.to_xml("# Hello")
+      {:ok, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE document SYSTEM \"CommonMark.dtd\">\n<document xmlns=\"http://commonmark.org/xml/1.0\">\n  <heading level=\"1\">\n    <text xml:space=\"preserve\">Hello</text>\n  </heading>\n</document>"}
   """
   @impl true
   @spec to_xml(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) ::
@@ -280,14 +247,13 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Same as `to_xml/2` but returns the XML or raises the `NimbleOptions.ValidationError`, `MDEx.InvalidInputError`, `MDEx.DecodeError` or `MDEx.UnsupportedOptionError`.
+  Same as `to_xml/2` but raises the error instead of returning it.
   """
   @spec to_xml!(markdown() | MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) :: xml()
   def to_xml!(source, options \\ []), do: source |> to_xml(options) |> unwrap!()
 
   @doc ~S"""
-  Converts a document, such as one `parse_document/2` returns, a node or a non-empty list of nodes to CommonMark.
-  A node or a list of nodes renders as a document that holds them.
+  Converts a document, a node or a non-empty list of nodes to CommonMark.
 
   ## Examples
 
@@ -315,15 +281,13 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Same as `to_markdown/2` but returns the CommonMark or raises the `NimbleOptions.ValidationError` or `MDEx.DecodeError`.
+  Same as `to_markdown/2` but raises the error instead of returning it.
   """
   @spec to_markdown!(MDEx.Root.t() | MDEx.Fragment.t(), MDExPure.options()) :: markdown()
   def to_markdown!(root, options \\ []), do: root |> to_markdown(options) |> unwrap!()
 
   @doc ~S"""
   Converts text to a heading anchor.
-
-  Returns an anchor for every binary, including one that is not valid UTF-8.
 
   ## Examples
 
@@ -335,8 +299,7 @@ defmodule MDExPure do
   def anchorize(text) when is_binary(text), do: MDExPure.Anchorizer.new() |> MDExPure.Anchorizer.anchorize(text) |> elem(0)
 
   @doc ~S"""
-  Returns whether a URL is considered dangerous, as comrak's `dangerous_url` does.
-  Returns a boolean for every binary, including one that is not valid UTF-8.
+  Returns whether a URL is dangerous, such as one that runs JavaScript.
 
   ## Examples
 
@@ -345,6 +308,9 @@ defmodule MDExPure do
 
       iex> MDExPure.dangerous_url?("https://elixir-lang.org")
       false
+
+      iex> MDExPure.dangerous_url?("data:image/png;base64,AAAA")
+      false
   """
   @impl true
   @spec dangerous_url?(String.t()) :: boolean()
@@ -352,43 +318,38 @@ defmodule MDExPure do
 
   @impl true
   @doc """
-  Sanitizes and escapes HTML with the options and defaults of `MDEx.safe_html/2`, as `MDExNative.safe_html/2` does.
+  Sanitizes and escapes an HTML string. See the [Sanitization](sanitization.md) guide.
 
-  `sanitize:` takes a keyword list or a map of the sanitize options of `MDEx.Options`, merged over
-  `MDEx.Options.default_sanitize_options/0`, or `:clean` for ammonia's own allowlists. Without `sanitize:` it sanitizes
-  with `MDEx.Options.default_sanitize_options/0`. The HTML is parsed as a browser parses the content of a `div`, the
-  elements, attributes and URLs the options do not allow are removed, as ammonia removes them, and the tree is written
-  back as HTML. `sanitize: false` and `sanitize: nil` do not sanitize. `url_relative: {:rewrite_with_base, url}` and
-  `url_relative: {:rewrite_with_root, {root, path}}` raise `MDEx.UnsupportedOptionError`, because rewriting relative
-  URLs is not ported yet.
+  ## Options
 
-  Then `{` and `}` in the text of every `code` element become `&lbrace;` and `&rbrace;`
-  unless `escape: [curly_braces_in_code: false]`, and unless `escape: [content: false]` the whole string is then
-  escaped as the v_htmlescape crate escapes it. An unknown option, at the top level or
-  inside `:escape`, and options that are not a keyword list raise `NimbleOptions.ValidationError`, as in
-  `MDEx.safe_html/2`. As there, `escape: nil` gives the defaults and an `escape:` value of `nil` means `true`.
-  HTML that is not valid UTF-8 and any other `escape:` value that is not a boolean raise
-  `ArgumentError`, as in mdex_native.
+  - `:sanitize` - the sanitize options of `MDEx.Options`, merged over `MDEx.Options.default_sanitize_options/0`,
+    `:clean` for ammonia's own defaults, or `false` to turn it off.
+    Defaults to `MDEx.Options.default_sanitize_options/0`.
+  - `:escape` - a keyword list of booleans:
+    - `:content` - escapes the whole string. Defaults to `true`.
+    - `:curly_braces_in_code` - escapes `{` and `}` inside `<code>` tags. Defaults to `true`.
+
+  It raises `NimbleOptions.ValidationError` for an invalid option.
 
   ## Examples
 
-      iex> MDExPure.safe_html(~s|<b onclick="x()">a</b><script>s()</script><code>{b}</code>|, escape: [content: false])
-      "<b>a</b><code>&lbrace;b&rbrace;</code>"
+      iex> MDExPure.safe_html(~s|<b onclick="x()">Hi</b>|)
+      "&lt;b&gt;Hi&lt;&#x2f;b&gt;"
 
-      iex> MDExPure.safe_html(~s|<b onclick="x()">a</b>|)
-      "&lt;b&gt;a&lt;&#x2f;b&gt;"
+      iex> MDExPure.safe_html(~s|<b onclick="x()">Hi</b>|, escape: [content: false])
+      "<b>Hi</b>"
 
-      iex> MDExPure.safe_html("<code>{a}</code>", sanitize: false)
-      "&lt;code&gt;&lbrace;a&rbrace;&lt;&#x2f;code&gt;"
+      iex> MDExPure.safe_html(
+      ...>   "<h1>Title</h1><p>Content</p>",
+      ...>   sanitize: [rm_tags: ["h1"]],
+      ...>   escape: [content: false]
+      ...> )
+      "Title<p>Content</p>"
 
-      iex> MDExPure.safe_html("<code>{a}</code>", sanitize: false, escape: [content: false])
+      iex> MDExPure.safe_html("<code>{a}</code>", escape: [content: false])
       "<code>&lbrace;a&rbrace;</code>"
   """
-  @spec safe_html(html(),
-          sanitize: nil | false | atom() | keyword() | {:custom, map()},
-          escape: [content: boolean(), curly_braces_in_code: boolean()]
-        ) ::
-          html()
+  @spec safe_html(html(), MDEx.Parser.safe_html_options()) :: html()
   def safe_html(html, options \\ []) when is_binary(html) do
     options = validate_safe_html_keys!(options, [:sanitize, escape: []])
 

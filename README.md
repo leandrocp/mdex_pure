@@ -1,9 +1,9 @@
 # MDExPure
 
+A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex) in pure Elixir.
+
 > [!WARNING]
 > MDExPure is experimental. Its API may change in any release.
-
-A port of [comrak](https://crates.io/crates/comrak) for [MDEx](https://hex.pm/packages/mdex) in pure Elixir.
 
 ## Installation
 
@@ -27,7 +27,17 @@ MDExPure.to_html!("# Hello")
 
 MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true])
 #=> "<p>Hello <del>world</del></p>"
+
+MDExPure.safe_html(~s|<script>alert("xss")</script><p>Hi</p>|, escape: [content: false])
+#=> "<p>Hi</p>"
 ```
+
+`MDEx.Options` lists every option.
+
+Guides:
+
+- [Sanitization](guides/sanitization.md)
+- [Syntax highlighting](guides/syntax_highlighting.md)
 
 ## Using it with MDEx
 
@@ -63,7 +73,9 @@ Lumis:
 ```
 
 ```elixir
-MDExPure.to_html!(markdown, syntax_highlight: [engine: :lumis, opts: [formatter: {:html_inline, theme: "dracula"}]])
+MDExPure.to_html!(markdown,
+  syntax_highlight: [engine: :lumis, opts: [formatter: {:html_inline, theme: "dracula"}]]
+)
 ```
 
 makeup:
@@ -95,4 +107,4 @@ mdex_pure is a port of [comrak](https://github.com/kivikakk/comrak) to Elixir, a
 
 ## License
 
-Copyright 2026 Leandro Pereira. mdex_pure is licensed under the Apache License, Version 2.0: see [LICENSE.md](LICENSE.md). [priv/README.md](https://github.com/leandrocp/mdex_pure/blob/main/priv/README.md) lists the sources and licenses of the data files it vendors, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the tests and laws.
+Copyright 2026 Leandro Pereira. mdex_pure is licensed under the Apache License, Version 2.0: see [LICENSE.md](LICENSE.md). [priv/README.md](https://github.com/leandrocp/mdex_pure/blob/main/priv/README.md) lists the sources and licenses of the data files it vendors, and [CONTRIBUTING.md](https://github.com/leandrocp/mdex_pure/blob/main/CONTRIBUTING.md) explains the tests and laws.

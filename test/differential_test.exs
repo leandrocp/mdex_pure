@@ -1828,12 +1828,13 @@ defmodule MDExPure.DifferentialTest do
   @highlighted_markdown "```elixir\n{:ok, 1}\n```\n\n`x`{:elixir}\n"
   @syntax_highlights [[], [engine: :lumis], %{engine: :lumis}, [formatter: {:html_inline, theme: "github_light"}]]
 
-  test "syntax_highlight: without engine: :makeup is refused by the HTML functions" do
-    {:ok, document} = MDExPure.parse_document(@highlighted_markdown)
+  for syntax_highlight <- [[engine: :syntect], %{engine: :syntect}], source <- [:markdown, :document] do
+    @syntax_highlight syntax_highlight
+    @source source
 
-    for syntax_highlight <- @syntax_highlights, source <- [@highlighted_markdown, document] do
-      options = [syntax_highlight: syntax_highlight]
-      assert {^options, {:error, %MDEx.SyntaxHighlightError{}}} = {options, MDExPure.to_html(source, options)}
+    test "syntax_highlight: #{inspect(syntax_highlight)} is refused by to_html/2 for #{source}" do
+      source = if @source == :document, do: MDExPure.parse_document!(@highlighted_markdown), else: @highlighted_markdown
+      assert {:error, %MDEx.SyntaxHighlightError{}} = MDExPure.to_html(source, syntax_highlight: @syntax_highlight)
     end
   end
 
@@ -1873,17 +1874,17 @@ defmodule MDExPure.DifferentialTest do
   end
 
   test "to_html/2 refuses sanitize: before syntax_highlight:" do
-    assert MDExPure.to_html(@highlighted_markdown, sanitize: hd(@rewrite), syntax_highlight: []) ==
+    assert MDExPure.to_html(@highlighted_markdown, sanitize: hd(@rewrite), syntax_highlight: [engine: :syntect]) ==
              {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
   end
 
   test "to_html/2 refuses syntax_highlight: before budget:" do
     assert {:error, %MDEx.SyntaxHighlightError{}} =
-             MDExPure.to_html(@highlighted_markdown, syntax_highlight: [], budget: [parse_time: 5])
+             MDExPure.to_html(@highlighted_markdown, syntax_highlight: [engine: :syntect], budget: [parse_time: 5])
   end
 
   test "to_html/2 returns InvalidInputError for Markdown that is not valid UTF-8 before it refuses syntax_highlight:" do
-    assert MDExPure.to_html(<<255>>, syntax_highlight: []) ==
+    assert MDExPure.to_html(<<255>>, syntax_highlight: [engine: :syntect]) ==
              {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
   end
 

@@ -12,7 +12,7 @@ defmodule MDExPure do
   wrong type returns `{:error, %NimbleOptions.ValidationError{}}`. Every function takes the
   `%MDEx.Options{}` that `MDEx.Options.validate/1` returns without checking it again.
   Markdown that is not valid UTF-8 returns `{:error, %MDEx.InvalidInputError{}}`.
-  `anchorize/1` and `dangerous_url?/1` work. `to_html/2` highlights code with `syntax_highlight: [engine: :makeup]`,
+  `anchorize/1` and `dangerous_url?/1` work. `to_html/2` highlights code with Lumis or makeup,
   see [Syntax highlighting](#module-syntax-highlighting). `to_html/2` and `safe_html/2` sanitize with a port of
   ammonia to Elixir. `to_html/2` returns `{:error, %MDEx.UnsupportedOptionError{option: :sanitize}}` when
   `sanitize:` has one of the two `url_relative:` values that rewrite relative URLs, `{:rewrite_with_base, url}` and
@@ -23,7 +23,25 @@ defmodule MDExPure do
   ## Syntax highlighting
 
   `to_html/2` highlights fenced code blocks, and inline code that names a language, with
-  [makeup](https://hex.pm/packages/makeup). Add makeup and a lexer package for every language you highlight:
+  [Lumis](https://hex.pm/packages/lumis) or [makeup](https://hex.pm/packages/makeup).
+
+  ### Lumis
+
+  Lumis writes the same HTML as `mdex_native` for the same options. It is a precompiled NIF, so the application is no
+  longer only Elixir. Add it and a parser package for every language you highlight:
+
+      {:lumis, "~> 0.10"},
+      {:lumis_wasm_elixir, "~> 0.26"}
+
+  Then set `syntax_highlight:`, with the options of `Lumis.highlight/2` in `opts:`:
+
+      MDExPure.to_html!(markdown, syntax_highlight: [engine: :lumis, opts: [formatter: {:html_inline, theme: "dracula"}]])
+
+  A language without a parser renders as plain text. Invalid `opts:` return `{:error, %NimbleOptions.ValidationError{}}`.
+
+  ### Makeup
+
+  Add makeup and a lexer package for every language you highlight:
 
       {:makeup, "~> 1.2"},
       {:makeup_elixir, "~> 1.0"}
@@ -60,8 +78,8 @@ defmodule MDExPure do
   28 of makeup's 32 styles set no text color, so a token that the style does not color takes the text color of the page.
   For a dark style on a light page, add a rule such as `.highlight {color: #abb2bf}`.
 
-  A language without a lexer renders as it does without `syntax_highlight:`. `inline_code: false` leaves inline code plain. Without makeup
-  installed, and with `engine: :lumis` or `engine: :syntect`, `to_html/2` returns `{:error, %MDEx.SyntaxHighlightError{}}`.
+  A language without a lexer renders as it does without `syntax_highlight:`. `inline_code: false` leaves inline code plain. Without the
+  engine installed, and with `engine: :syntect`, `to_html/2` returns `{:error, %MDEx.SyntaxHighlightError{}}`.
   """
 
   import MDEx.Fragment, only: [is_fragment: 1]
@@ -69,6 +87,7 @@ defmodule MDExPure do
   @behaviour MDEx.Parser
 
   alias MDExPure.Html
+  alias MDExPure.Lumis
   alias MDExPure.Makeup
   alias MDExPure.Parser.Blocks
   alias MDExPure.Sanitizer
@@ -207,7 +226,8 @@ defmodule MDExPure do
 
   def to_html(markdown, options) when is_binary(markdown) do
     with {:ok, options, highlighter} <- html_options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> Html.format_document(options, highlighter) |> trim_line_ending()}
+         {:ok, html} <- markdown |> Blocks.parse(options) |> Html.format_document(options, highlighter),
+         do: {:ok, trim_line_ending(html)}
   end
 
   def to_html(source, options) do
@@ -216,7 +236,8 @@ defmodule MDExPure do
         document = MDExPure.Document.from_root(root)
 
         with {:ok, options, highlighter} <- html_options(options, [:sanitize, :syntax_highlight], {:document, root, document, :html}),
-             do: {:ok, document |> Html.format_document(options, highlighter) |> trim_line_ending()}
+             {:ok, html} <- Html.format_document(document, options, highlighter),
+             do: {:ok, trim_line_ending(html)}
 
       :error ->
         invalid_type(source, options)
@@ -457,19 +478,37 @@ defmodule MDExPure do
 
   @spec highlighter(MDEx.Options.t()) :: {:ok, Html.highlighter() | nil} | {:error, NimbleOptions.ValidationError.t()}
   defp highlighter(%MDEx.Options{syntax_highlight: syntax_highlight} = options) do
-    if engine(options) == :makeup do
-      syntax_highlight = Map.new(syntax_highlight)
+    case engine(options) do
+      nil when syntax_highlight not in [nil, false] ->
+        {:error,
+         %NimbleOptions.ValidationError{key: :syntax_highlight, message: "invalid value for :syntax_highlight option: unknown option :engine"}}
 
-      with {:ok, makeup} <- Makeup.validate(syntax_highlight[:opts]),
-           do: {:ok, %{makeup: makeup, inline_code: syntax_highlight[:inline_code] != false}}
-    else
-      {:ok, nil}
+      :makeup ->
+        syntax_highlight = Map.new(syntax_highlight)
+
+        with {:ok, makeup} <- Makeup.validate(syntax_highlight[:opts]),
+             do: {:ok, %{makeup: makeup, inline_code: syntax_highlight[:inline_code] != false}}
+
+      :lumis ->
+        syntax_highlight = Map.new(syntax_highlight)
+
+        opts = Map.get_lazy(syntax_highlight, :opts, fn -> syntax_highlight |> Map.drop([:engine, :inline_code]) |> Map.to_list() end)
+
+        if Lumis.available?() do
+          with {:ok, lumis} <- Lumis.validate(opts),
+               do: {:ok, %{lumis: lumis, inline_code: syntax_highlight[:inline_code] != false}}
+        else
+          {:ok, nil}
+        end
+
+      _engine ->
+        {:ok, nil}
     end
   end
 
   @spec engine(MDEx.Options.t()) :: :lumis | :syntect | :makeup | nil
   defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}) when syntax_highlight in [nil, false], do: nil
-  defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}), do: Map.new(syntax_highlight)[:engine] || :lumis
+  defp engine(%MDEx.Options{syntax_highlight: syntax_highlight}), do: syntax_highlight |> Map.new() |> Map.get(:engine, :lumis)
 
   @spec options(
           MDExPure.options(),
@@ -519,12 +558,25 @@ defmodule MDExPure do
     """
   end
 
+  defp syntax_highlight_message(:lumis) do
+    """
+    lumis 0.10.14 or later is not installed.
+
+    Add it to your deps, with a parser package for every language you highlight:
+
+        {:lumis, "~> 0.10"},
+        {:lumis_wasm_elixir, "~> 0.26"}
+
+    """
+  end
+
   defp syntax_highlight_message(engine) do
     """
     MDExPure does not highlight with #{inspect(engine)}.
 
-    It highlights only with makeup:
+    It highlights with Lumis or makeup:
 
+        syntax_highlight: [engine: :lumis]
         syntax_highlight: [engine: :makeup]
 
     """
@@ -537,6 +589,7 @@ defmodule MDExPure do
     case engine(options) do
       nil -> false
       :makeup -> not Makeup.available?()
+      :lumis -> not Lumis.available?()
       _engine -> true
     end
   end

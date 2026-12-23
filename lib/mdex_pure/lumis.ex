@@ -37,7 +37,8 @@ defmodule MDExPure.Lumis do
   """
   @spec validate(keyword() | map() | term()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
   def validate(opts) do
-    with {:ok, opts} <- keyword(opts, "expected a keyword list or a map"),
+    with :ok <- proper(opts),
+         {:ok, opts} <- keyword(opts, "expected a keyword list or a map"),
          {:ok, formatter} <- formatter(Keyword.get(opts, :formatter)),
          {:ok, inline_style} <- inline_style(opts[:inline_style]) do
       formatter = with_deprecated(formatter, inline_style, theme(opts[:theme]), opts[:pre_class])
@@ -49,6 +50,18 @@ defmodule MDExPure.Lumis do
   rescue
     error in NimbleOptions.ValidationError -> invalid(Exception.message(error))
   end
+
+  @spec proper(term()) :: :ok | {:error, NimbleOptions.ValidationError.t()}
+  defp proper(opts) do
+    if proper?(opts), do: :ok, else: invalid("expected no improper list, got: #{inspect(opts)}")
+  end
+
+  @spec proper?(term()) :: boolean()
+  defp proper?([head | tail]) when is_list(tail), do: proper?(head) and proper?(tail)
+  defp proper?([_head | _tail]), do: false
+  defp proper?(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> Enum.all?(&proper?/1)
+  defp proper?(map) when is_map(map) and not is_struct(map), do: Enum.all?(map, fn {key, value} -> proper?(key) and proper?(value) end)
+  defp proper?(_term), do: true
 
   @spec keyword(term(), String.t()) :: {:ok, keyword()} | {:error, NimbleOptions.ValidationError.t()}
   defp keyword(nil, _message), do: {:ok, []}

@@ -43,7 +43,11 @@ defmodule MDExPure.LumisTest do
         [formatter: {:html_inline, highlight_lines: %{lines: [-1]}}],
         [formatter: {:html_linked, highlight_lines: %{lines: [18_446_744_073_709_551_616]}}],
         [formatter: {:html_multi_themes, themes: [light: "dracula"], highlight_lines: %{lines: [-2..3]}}],
-        [budget: [time_limit: 18_446_744_073_709_551_616]]
+        [budget: [time_limit: 18_446_744_073_709_551_616]],
+        [{:theme, "dracula"} | :x],
+        [formatter: {:html_multi_themes, themes: [{:light, "github_light"} | :x]}],
+        [formatter: {:html_inline, pre_attrs: [{"a", "b"} | :x]}],
+        [formatter: {:html_inline, highlight_lines: %{lines: [1 | 2]}}]
       ] do
     @opts opts
 

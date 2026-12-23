@@ -186,7 +186,7 @@ defmodule MDExPure.Lumis do
   """
   @spec highlight_inline(code :: String.t(), lang :: String.t(), [attribute()], t()) :: {:ok, String.t()} | {:error, String.t()}
   def highlight_inline(code, lang, attributes, options) do
-    {name, formatter_options} = block_formatter(options[:formatter], %Lumis.CodeFenceMeta{})
+    {name, formatter_options} = block_formatter(options[:formatter], Lumis.parse_code_fence_meta(""))
     formatter_options = Keyword.merge(formatter_options, structure: :inline, header: nil)
     code_attributes = code_attributes(name, formatter_options, attributes)
     language = if Lumis.Languages.get(lang), do: lang, else: "plaintext"

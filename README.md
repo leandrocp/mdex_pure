@@ -50,58 +50,32 @@ config :mdex, parser: MDExPure
 
 ## Syntax highlighting
 
-[Lumis](https://hex.pm/packages/lumis) writes the same HTML as `mdex_native`. It is a precompiled NIF, so the
-application is no longer only Elixir. Add it and a parser for every language you highlight:
+There are two engines:
+
+- [Lumis](https://hex.pm/packages/lumis) is a NIF and writes the same HTML as `mdex_native`.
+- [makeup](https://hex.pm/packages/makeup) is NIF-free with its Elixir lexers.
+
+Lumis:
 
 ```elixir
 {:lumis, "~> 0.10"},
 {:lumis_wasm_elixir, "~> 0.26"}
 ```
 
-Then set `syntax_highlight:`:
-
 ```elixir
 MDExPure.to_html!(markdown, syntax_highlight: [engine: :lumis, opts: [formatter: {:html_inline, theme: "dracula"}]])
 ```
 
-Or add [makeup](https://hex.pm/packages/makeup) and a lexer for every language you highlight:
+makeup:
 
 ```elixir
 {:makeup, "~> 1.2"},
 {:makeup_elixir, "~> 1.0"}
 ```
 
-[makeup_syntect](https://hex.pm/packages/makeup_syntect) adds over 200 languages in one package, such as Bash,
-Python, Rust, TOML and YAML:
-
-```elixir
-{:makeup_syntect, "~> 0.2"}
-```
-
-It is a precompiled NIF of the Rust library syntect, so the application is no longer only Elixir. It leaves Elixir, Erlang and
-HTML with EEx to `makeup_elixir`, `makeup_erlang` and `makeup_eex`. When another language has its own lexer package
-too, such as `makeup_json`, the lexer that registers last highlights it. To always use the dedicated one, exclude
-the language:
-
-```elixir
-config :makeup_syntect, excluded_languages: ["elixir", "erlang", "html_eex", "json"]
-```
-
-A two-line block takes 2 to 4 ms, against less than 0.2 ms for Elixir with `makeup_elixir`.
-
-Then set `syntax_highlight:`:
-
 ```elixir
 MDExPure.to_html!(markdown, syntax_highlight: [engine: :makeup])
 ```
-
-Makeup writes CSS classes, so add the CSS of one of its styles to the page:
-
-```elixir
-File.write!("priv/static/assets/makeup.css", Makeup.stylesheet(:tango_style))
-```
-
-The `MDExPure` module documents the options.
 
 ## What is missing
 

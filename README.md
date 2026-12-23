@@ -54,7 +54,7 @@ config :mdex, parser: MDExPure
 application is no longer only Elixir. Add it and a parser for every language you highlight:
 
 ```elixir
-{:lumis, "~> 0.10.14"},
+{:lumis, "~> 0.10"},
 {:lumis_wasm_elixir, "~> 0.26"}
 ```
 

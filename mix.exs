@@ -51,7 +51,7 @@ defmodule MDExPure.MixProject do
     if path = System.get_env("LUMIS_PATH") do
       [{:lumis, path: path, optional: true}, {:rustler, "~> 0.38", optional: true}]
     else
-      [{:lumis, "~> 0.10.14", optional: true}]
+      [{:lumis, "~> 0.10", optional: true}]
     end
   end
 
@@ -65,12 +65,6 @@ defmodule MDExPure.MixProject do
         {:makeup, "~> 1.2", optional: true},
         {:makeup_elixir, "~> 1.0", only: :test},
         {:lumis_wasm_elixir, "~> 0.26", only: :test},
-        {:lumis_wasm_rust, "~> 0.26", only: :test},
-        {:lumis_wasm_json, "~> 0.26", only: :test},
-        {:lumis_wasm_html, "~> 0.26", only: :test},
-        {:lumis_wasm_javascript, "~> 0.26", only: :test},
-        {:lumis_wasm_css, "~> 0.26", only: :test},
-        {:lumis_wasm_diff, "~> 0.26", only: :test},
         {:stream_data, "~> 1.0", only: :test}
       ]
   end

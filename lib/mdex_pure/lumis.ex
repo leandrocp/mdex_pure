@@ -26,10 +26,10 @@ defmodule MDExPure.Lumis do
   @type block :: {html :: String.t(), close_tag :: String.t() | nil}
 
   @doc """
-  Whether lumis is installed.
+  Whether lumis 0.10.14 or later is installed.
   """
   @spec available?() :: boolean()
-  def available?, do: Code.ensure_loaded?(Lumis)
+  def available?, do: Code.ensure_loaded?(Lumis) and function_exported?(Lumis, :parse_code_fence_meta, 1)
 
   @doc """
   Reads the `opts:` of `syntax_highlight: [engine: :lumis, opts: opts]` as `mdex_native` does, and validates them with

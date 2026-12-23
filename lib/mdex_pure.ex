@@ -30,7 +30,7 @@ defmodule MDExPure do
   Lumis writes the same HTML as `mdex_native` for the same options. It is a precompiled NIF, so the application is no
   longer only Elixir. Add it and a parser package for every language you highlight:
 
-      {:lumis, "~> 0.10.14"},
+      {:lumis, "~> 0.10"},
       {:lumis_wasm_elixir, "~> 0.26"}
 
   Then set `syntax_highlight:`, with the options of `Lumis.highlight/2` in `opts:`:
@@ -560,11 +560,11 @@ defmodule MDExPure do
 
   defp syntax_highlight_message(:lumis) do
     """
-    lumis is not installed.
+    lumis 0.10.14 or later is not installed.
 
     Add it to your deps, with a parser package for every language you highlight:
 
-        {:lumis, "~> 0.10.14"},
+        {:lumis, "~> 0.10"},
         {:lumis_wasm_elixir, "~> 0.26"}
 
     """

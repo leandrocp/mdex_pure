@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.1.3](https://github.com/leandrocp/mdex_pure/compare/v0.1.2...v0.1.3) (2026-12-23)
+
 ### Bug Fixes
 
 - Start a makeup lexer application again after it fails to start
@@ -8,6 +10,24 @@
 ### Documentation
 
 - Shorter docs, with guides for sanitization and syntax highlighting in [\#17](https://github.com/leandrocp/mdex_pure/pull/17)
+
+### Features
+
+- Highlight code with Lumis in [\#16](https://github.com/leandrocp/mdex_pure/pull/16)
+
+### Bug Fixes
+
+- Retry a failed makeup lexer start
+- Reopen at most 12 formatting elements in [\#13](https://github.com/leandrocp/mdex_pure/pull/13)
+
+### Documentation
+
+- Add guides and shorten function docs in [\#17](https://github.com/leandrocp/mdex_pure/pull/17)
+
+### Dependencies
+
+- Use lumis from Hex
+- Use mdex_core from Hex
 
 ## [0.1.2](https://github.com/leandrocp/mdex_pure/compare/v0.1.1...v0.1.2) (2026-12-22)
 

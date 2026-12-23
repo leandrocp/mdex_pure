@@ -1144,27 +1144,30 @@ defmodule MDExPure.Sanitizer.Html.TreeBuilder.Modes.InBody do
   # Active formatting elements
   # --------------------------------------------------------------------------
 
+  @max_reconstructed 12
+
   # Reconstruct the active formatting elements: walking back from the end of
   # the list, the entries after the last marker or still-open element are
   # recreated in order. They are the end of the list, so they are taken off
   # it together and each new entry is put back on its end.
   defp reconstruct_active_formatting(%{af: af} = state) do
-    case entries_to_reconstruct(af, state, []) do
+    case entries_to_reconstruct(af, state, [], @max_reconstructed) do
       {[], _rest} -> state
       {entries, rest} -> reconstruct_entries(entries, %{state | af: rest})
     end
   end
 
   # The list head is its end; the oldest entry to recreate comes first.
-  defp entries_to_reconstruct([{ref, _tag, _attrs} = entry | rest] = af, state, entries) do
+  defp entries_to_reconstruct([{ref, _tag, _attrs} = entry | rest] = af, state, entries, left)
+       when left > 0 do
     if on_stack?(state, ref) do
       {entries, af}
     else
-      entries_to_reconstruct(rest, state, [entry | entries])
+      entries_to_reconstruct(rest, state, [entry | entries], left - 1)
     end
   end
 
-  defp entries_to_reconstruct(af, _state, entries), do: {entries, af}
+  defp entries_to_reconstruct(af, _state, entries, _left), do: {entries, af}
 
   defp reconstruct_entries([], state), do: state
 

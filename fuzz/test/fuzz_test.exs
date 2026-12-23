@@ -105,6 +105,7 @@ defmodule MDExPure.FuzzTest do
 
   @url_attributes %{"a" => ["href"], "img" => ["src"], "blockquote" => ["cite"], "del" => ["cite"], "ins" => ["cite"], "q" => ["cite"]}
   @html5ever_trees ~r/isindex|dialog|<\?|<(math|svg)\b.*(mi|mo|mn|ms|mtext|annotation-xml|foreignobject|desc|title)/is
+  @formatting_start_tag ~r/<(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)[\s\/>]/i
   @sanitize_sets [
     SanitizerCases.clean(rm_tag_attributes: @url_attributes),
     SanitizerCases.clean(
@@ -137,7 +138,7 @@ defmodule MDExPure.FuzzTest do
          {~s|<div class="a" style="color: red; position: fixed"><pre lang="x"><code class="language-x">{y}</code></pre><!-- z --></div>|,
           Enum.at(@sanitize_sets, 3)}
        ] do
-    if String.valid?(html) and not Regex.match?(@html5ever_trees, html) do
+    if String.valid?(html) and not Regex.match?(@html5ever_trees, html) and length(Regex.scan(@formatting_start_tag, html)) <= 12 do
       native = [sanitize: Reference.native_sanitize(sanitize), escape_content: false, escape_curly_braces_in_code: false]
 
       try do

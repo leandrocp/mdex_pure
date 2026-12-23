@@ -51,10 +51,7 @@ defmodule MDExPure.MixProject do
     if path = System.get_env("LUMIS_PATH") do
       [{:lumis, path: path, optional: true}, {:rustler, "~> 0.38", optional: true}]
     else
-      [
-        {:lumis, github: "leandrocp/lumis", branch: "main", subdir: "packages/elixir/lumis", optional: true},
-        {:rustler, "~> 0.38", optional: true}
-      ]
+      [{:lumis, "~> 0.10", optional: true}]
     end
   end
 

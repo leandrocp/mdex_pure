@@ -9,6 +9,7 @@ defmodule MDExPureTest do
   test "the README examples return what the README shows" do
     assert MDExPure.to_html!("# Hello") == "<h1>Hello</h1>"
     assert MDExPure.to_html!("Hello ~~world~~", extension: [strikethrough: true]) == "<p>Hello <del>world</del></p>"
+    assert MDExPure.safe_html(~s|<script>alert("xss")</script><p>Hi</p>|, escape: [content: false]) == "<p>Hi</p>"
 
     options = MDEx.Options.validate!(extension: [table: true])
     assert MDExPure.to_html!("| a |\n|---|\n| b |", options) =~ "<table>"

@@ -35,7 +35,7 @@ defmodule MDExPure.MixProject do
       maintainers: ["Leandro Pereira"],
       licenses: ["Apache-2.0"],
       links: %{GitHub: @source_url, Site: "https://mdelixir.dev"},
-      files: ~w[lib/mdex_pure.ex lib/mdex_pure priv mix.exs docs.exs README.md CHANGELOG.md MISSING.md CONTRIBUTING.md LICENSE.md NOTICE]
+      files: ~w[lib/mdex_pure.ex lib/mdex_pure guides priv mix.exs docs.exs README.md CHANGELOG.md MISSING.md CONTRIBUTING.md LICENSE.md NOTICE]
     ]
   end
 
@@ -92,7 +92,7 @@ defmodule MDExPure.MixProject do
     args = ["MDExPure", @version, Mix.Project.compile_path()]
 
     opts =
-      ~w[--main MDExPure --source-ref v#{@version} --source-url #{@source_url} --config docs.exs]
+      ~w[--main MDExPure --source-ref v#{@version} --source-url #{@source_url} --config docs.exs --paths #{Mix.Project.build_path()}/lib/*/ebin]
 
     case System.cmd(ex_doc, args ++ opts, into: IO.stream()) do
       {_, 0} -> :ok

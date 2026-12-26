@@ -31,7 +31,7 @@ defmodule MDExPure.Parser.Inlines do
   alias MDExPure.{Entity, Scanners, Strings}
 
   alias MDEx.{Math, ShortCode, Text}
-  alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
+  alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Budget, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
   alias MDExPure.Unicode
 
@@ -39,6 +39,8 @@ defmodule MDExPure.Parser.Inlines do
   @max_inline_footnote_depth 5
   @max_link_label_length 1000
   @max_link_destination_parens 32
+  @node_bytes 240
+  @email_nodes 3
 
   defstruct [
     :input,
@@ -112,15 +114,17 @@ defmodule MDExPure.Parser.Inlines do
   @typedoc """
   What the inline parses of a document share: the link reference definitions by
   normalized label and the bytes of them expanded so far, as in comrak's
-  `RefMap`, and its `FootnoteDefs`, which is the number of the next inline
-  footnote and the definitions made for the ones read so far, last first.
+  `RefMap`, its `FootnoteDefs`, which is the number of the next inline
+  footnote and the definitions made for the ones read so far, last first, and
+  the budget of the parse, which the block phase charges too.
   """
   @type refmap :: %{
           map: %{optional(binary()) => link_reference()},
           max_ref_size: non_neg_integer(),
           ref_size: non_neg_integer(),
           footnote_next: pos_integer(),
-          footnote_defs: [MDEx.FootnoteDefinition.t()]
+          footnote_defs: [MDEx.FootnoteDefinition.t()],
+          budget: Budget.t() | nil
         }
 
   @typedoc "A link reference definition as `parse_reference_inline/1` reads it, with the label as written."
@@ -343,14 +347,23 @@ defmodule MDExPure.Parser.Inlines do
   An empty reference map. `max_ref_size` is what comrak's `Parser::parse` sets:
   the byte size of the document or `MAX_REF_SIZE_FLOOR`, whichever is larger.
   """
-  @spec new_refmap(non_neg_integer()) :: refmap()
-  def new_refmap(max_ref_size), do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0, footnote_next: 1, footnote_defs: []}
+  @spec new_refmap(non_neg_integer(), Budget.t() | nil) :: refmap()
+  def new_refmap(max_ref_size, budget),
+    do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0, footnote_next: 1, footnote_defs: [], budget: budget}
+
+  @doc """
+  Charges the budget of the parse, if it has one. See `MDExPure.Parser.Budget.charge/3`.
+  """
+  @spec charge(refmap(), non_neg_integer(), non_neg_integer()) :: refmap()
+  def charge(%{budget: nil} = refmap, _bytes, _steps), do: refmap
+  def charge(%{budget: budget} = refmap, bytes, steps), do: %{refmap | budget: Budget.charge(budget, bytes, steps)}
 
   @doc """
   Adds a link reference definition under its normalized label. The first definition of a label wins.
   """
   @spec refmap_insert(refmap(), binary(), binary(), binary()) :: refmap()
-  def refmap_insert(%{map: map} = refmap, normalized_label, url, title) do
+  def refmap_insert(refmap, normalized_label, url, title) do
+    %{map: map} = refmap = charge(refmap, @node_bytes, 1)
     reference = %{url: url, title: title, size: size_with_nul_replaced(url) + size_with_nul_replaced(title)}
     %{refmap | map: Map.put_new(map, normalized_label, reference)}
   end
@@ -449,7 +462,7 @@ defmodule MDExPure.Parser.Inlines do
   each of its lines, and `:crlf_lines` a map whose keys are the lines of the
   document that end in CR LF.
 
-  Returns the nodes and the reference map with its `ref_size` updated.
+  Returns the nodes and the reference map with its `ref_size` and its budget updated.
   """
   @spec parse_inlines(binary(), refmap(), block(), options()) :: {[parsed()], refmap()}
   def parse_inlines(content, refmap, %{line: line, offsets: offsets, crlf_lines: crlf_lines} = block, options) do
@@ -462,7 +475,7 @@ defmodule MDExPure.Parser.Inlines do
     subject = %__MODULE__{
       input: input,
       len: byte_size(input),
-      refmap: refmap,
+      refmap: charge_content(refmap, input, options.autolink),
       line: line,
       block_line: line,
       line_offsets: offsets,
@@ -503,6 +516,18 @@ defmodule MDExPure.Parser.Inlines do
     {nodes, subject.refmap}
   end
 
+  @spec charge_content(refmap(), binary(), boolean()) :: refmap()
+  defp charge_content(%{budget: nil} = refmap, _input, _autolink), do: refmap
+
+  defp charge_content(refmap, input, autolink) do
+    emails = if autolink, do: length(:binary.matches(input, "@")), else: 0
+    charge(refmap, byte_size(input) + emails * @email_nodes * @node_bytes, 1 + emails)
+  end
+
+  @spec charge_node(t()) :: t()
+  defp charge_node(%{refmap: %{budget: nil}} = subject), do: subject
+  defp charge_node(%{refmap: refmap} = subject), do: %{subject | refmap: charge(refmap, @node_bytes, 1)}
+
   @spec block_id(BlockIds.marker() | nil, pos_integer(), line_offsets()) :: [node_token()]
   defp block_id(nil, _line, _offsets), do: []
 
@@ -526,6 +551,8 @@ defmodule MDExPure.Parser.Inlines do
   defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
 
   defp parse_inline(%{input: input, smart: smart} = subject, pos, tokens) do
+    subject = charge_node(subject)
+
     subject =
       case elem(subject.line_offsets, subject.line - subject.block_line) do
         line_offset when line_offset == subject.line_offset -> subject

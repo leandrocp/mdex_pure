@@ -3535,7 +3535,8 @@ defmodule MDExPure.CommonMark do
         Enum.reduce(ixs, {text, 0}, fn ix, {current, adjust} ->
           at = ix - adjust
           candidate = binary_part(current, 0, at) <> binary_part(current, at + 1, byte_size(current) - at - 1)
-          out = candidate |> Blocks.parse(options) |> format_document(options)
+          {:ok, document} = Blocks.parse(candidate, %{options | budget: %{}})
+          out = format_document(document, options)
           if out == text, do: {candidate, adjust + 1}, else: {current, adjust}
         end)
 

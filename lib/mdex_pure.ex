@@ -137,8 +137,9 @@ defmodule MDExPure do
   def parse_document(markdown, options \\ [])
 
   def parse_document(markdown, options) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> MDExPure.Document.to_root()}
+    with {:ok, options} <- options(options, [], {:markdown, markdown}),
+         {:ok, document} <- Blocks.parse(markdown, options),
+         do: {:ok, MDExPure.Document.to_root(document)}
   end
 
   def parse_document(source, options), do: invalid_type(source, options)
@@ -160,6 +161,7 @@ defmodule MDExPure do
   - `:render` - changes how HTML is written.
   - `:syntax_highlight` - highlights code. Off by default. See the [Syntax highlighting](syntax_highlighting.md) guide.
   - `:sanitize` - cleans the HTML. Off by default. See the [Sanitization](sanitization.md) guide.
+  - `:budget` - limits the time and the memory of parsing. Off by default. A document is already parsed, so it has no effect on one.
 
   `MDEx.Options` lists the options in each group.
 
@@ -188,8 +190,9 @@ defmodule MDExPure do
   def to_html(source, options \\ [])
 
   def to_html(markdown, options) when is_binary(markdown) do
-    with {:ok, options, highlighter} <- html_options(options, [:sanitize, :syntax_highlight, :budget], {:markdown, markdown}),
-         {:ok, html} <- markdown |> Blocks.parse(options) |> Html.format_document(options, highlighter),
+    with {:ok, options, highlighter} <- html_options(options, [:sanitize, :syntax_highlight], {:markdown, markdown}),
+         {:ok, document} <- Blocks.parse(markdown, options),
+         {:ok, html} <- Html.format_document(document, options, highlighter),
          do: {:ok, trim_line_ending(html)}
   end
 
@@ -228,8 +231,9 @@ defmodule MDExPure do
   def to_xml(source, options \\ [])
 
   def to_xml(markdown, options) when is_binary(markdown) do
-    with {:ok, options} <- options(options, [:budget], {:markdown, markdown}),
-         do: {:ok, markdown |> Blocks.parse(options) |> Xml.format_document(options, :markdown) |> trim_line_ending()}
+    with {:ok, options} <- options(options, [], {:markdown, markdown}),
+         {:ok, document} <- Blocks.parse(markdown, options),
+         do: {:ok, document |> Xml.format_document(options, :markdown) |> trim_line_ending()}
   end
 
   def to_xml(source, options) do
@@ -425,7 +429,7 @@ defmodule MDExPure do
 
   @spec html_options(
           MDExPure.options(),
-          [:sanitize | :syntax_highlight | :budget],
+          [:sanitize | :syntax_highlight],
           {:markdown, markdown()} | {:document, MDEx.Root.t(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
         ) ::
           {:ok, MDEx.Options.t(), Html.highlighter() | nil}
@@ -473,7 +477,7 @@ defmodule MDExPure do
 
   @spec options(
           MDExPure.options(),
-          [:sanitize | :syntax_highlight | :budget],
+          [:sanitize | :syntax_highlight],
           {:markdown, markdown()} | {:document, MDEx.Root.t(), MDExPure.Document.t(), MDExPure.ShapeCheck.format()}
         ) ::
           {:ok, MDEx.Options.t()}
@@ -543,7 +547,7 @@ defmodule MDExPure do
     """
   end
 
-  @spec set?(:sanitize | :syntax_highlight | :budget, MDEx.Options.t()) :: boolean()
+  @spec set?(:sanitize | :syntax_highlight, MDEx.Options.t()) :: boolean()
   defp set?(:sanitize, %MDEx.Options{sanitize: sanitize}), do: not Sanitizer.ported?(sanitize)
 
   defp set?(:syntax_highlight, options) do
@@ -554,6 +558,4 @@ defmodule MDExPure do
       _engine -> true
     end
   end
-
-  defp set?(:budget, %MDEx.Options{budget: budget}), do: Enum.any?(budget, fn {_limit, value} -> value not in [nil, 0] end)
 end

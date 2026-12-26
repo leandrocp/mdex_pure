@@ -94,7 +94,6 @@ MDExPure.to_html!(markdown, syntax_highlight: [engine: :makeup])
 - Syntax highlighting with Syntect
 - Sanitizing with `url_relative: {:rewrite_with_base, url}` or `url_relative: {:rewrite_with_root, {root, path}}`
 - Differences from ammonia in the sanitized HTML
-- Budget limits
 - Checks of hand-built documents
 - Differences from `mdex_native`
 - Performance

@@ -151,14 +151,18 @@ defmodule MDExPure.BudgetTest do
     assert {:error, %MDEx.InvalidInputError{reason: :invalid_utf8}} = MDExPure.parse_document(<<255>>, budget: [parse_memory: 1])
   end
 
+  @spec limit_error?(String.t(), keyword(boolean()), pos_integer()) :: boolean()
   defp limit_error?(markdown, extension, limit) do
     MDExPure.parse_document(markdown, extension: extension, budget: [parse_memory: limit]) ==
       {:error, %MDEx.ParseMemoryExceededError{parse_memory: limit}}
   end
 
+  @spec table(pos_integer(), pos_integer()) :: String.t()
   defp table(columns, rows), do: row(columns, "a") <> "\n" <> row(columns, "-") <> "\n" <> String.duplicate("a\n", rows)
 
+  @spec row(pos_integer(), String.t()) :: String.t()
   defp row(columns, cell), do: Enum.map_join(1..columns, "|", fn _ -> cell end)
 
+  @spec fill(String.t()) :: String.t()
   defp fill(markdown), do: String.duplicate(markdown, div(50_000, byte_size(markdown)))
 end

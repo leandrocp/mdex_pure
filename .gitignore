@@ -16,3 +16,4 @@ mdex_pure-*.tar
 /.lexical/
 /reference/_build/
 /reference/deps/
+/reference/tmp/

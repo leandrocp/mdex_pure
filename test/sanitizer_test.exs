@@ -63,6 +63,12 @@ defmodule MDExPure.SanitizerTest do
     assert SanitizerCases.sanitize("a<?php x ?>b<!-- c -->", sanitize) == "ab<!-- c -->"
   end
 
+  test "a formatting end tag does not close an open search element, where ammonia closes it" do
+    sanitize = SanitizerCases.clean(add_tags: ["search"])
+    assert Reference.sanitized("<i><search></i>x", sanitize) == "<i><search></search></i>x"
+    assert SanitizerCases.sanitize("<i><search></i>x", sanitize) == "<i></i><search><i></i>x</search>"
+  end
+
   test "twelve formatting elements that a paragraph closed are opened again around the next text, as in ammonia" do
     html = "<p>" <> Enum.map_join(1..12, &"<b title=#{&1}>") <> "</p>x"
     reopened = formatting(1..12, "x")

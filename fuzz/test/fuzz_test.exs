@@ -104,7 +104,7 @@ defmodule MDExPure.FuzzTest do
   end
 
   @url_attributes %{"a" => ["href"], "img" => ["src"], "blockquote" => ["cite"], "del" => ["cite"], "ins" => ["cite"], "q" => ["cite"]}
-  @html5ever_trees ~r/isindex|dialog|<\?|<(math|svg)\b.*(mi|mo|mn|ms|mtext|annotation-xml|foreignobject|desc|title)/is
+  @html5ever_trees ~r/isindex|dialog|search|<\?|<(math|svg)\b.*(mi|mo|mn|ms|mtext|annotation-xml|foreignobject|desc|title)/is
   @formatting_start_tag ~r/<(a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)[\s\/>]/i
   @sanitize_sets [
     SanitizerCases.clean(rm_tag_attributes: @url_attributes),

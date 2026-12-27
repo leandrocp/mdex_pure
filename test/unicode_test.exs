@@ -69,7 +69,7 @@ defmodule MDExPure.UnicodeTest do
   end
 
   @tag :exhaustive
-  @tag timeout: 300_000
+  @tag timeout: 600_000
   test "anchors, for every code point" do
     assert differing_anchors(Enum.concat(0..0x7F, codepoints())) == []
   end

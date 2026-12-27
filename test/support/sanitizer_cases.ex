@@ -116,6 +116,7 @@ defmodule MDExPure.Test.SanitizerCases do
        "<p><b x=\"1\" y=\"2\"><b y=\"2\" x=\"1\"><b x=\"1\" y=\"2\"><b y=\"2\" x=\"1\"></b></b></b></b></p><b y=\"2\" x=\"1\"><b x=\"1\" y=\"2\"><b y=\"2\" x=\"1\">z</b></b></b>"},
       {"a form end tag is ignored after one that a table kept from closing the form", "<form><table></form></table></form><input>",
        [add_tags: ["form", "input"]], "<form><table></table><input></form>"},
+      {"a formatting end tag closes an open dialog element", "<i><dialog></i>x", [add_tags: ["dialog"]], "<i><dialog></dialog></i>x"},
       {"url_relative: :deny removes an SVG animation that gives a URL attribute a relative URL",
        "<svg><a><animate attributeName=\"href\" values=\"http://a;/b\"></animate><animate attributeName=\"href\" from=\"/b\" to=\"http://a\"></animate><animate attributeName=\"href\" from=\"http://a\" to=\"c\"></animate><animate attributeName=\"href\" from=\"http://a\" to=\"http://b\"></animate></a></svg>",
        [add_tags: ["svg", "animate"], add_tag_attributes: %{"animate" => ~w(attributeName values from to)}, url_relative: :deny],

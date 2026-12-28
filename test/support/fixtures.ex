@@ -35,7 +35,7 @@ defmodule MDExPure.Test.Fixtures do
     "--experimental-minimize-commonmark" => {:render, :experimental_minimize_commonmark},
     "--compact" => {:render, :compact_html},
     "--escaped-char-spans" => {:render, :escaped_char_spans},
-    "--ignore-empty-links" => {:render, :ignore_empty_links},
+    "--ignore-empty-links" => {:parse, :ignore_empty_links},
     "--gfm-quirks" => {:render, :gfm_quirks},
     "--tasklist-classes" => {:render, :tasklist_classes},
     "--grid-table-widths" => {:render, :grid_table_widths},
@@ -63,11 +63,12 @@ defmodule MDExPure.Test.Fixtures do
   ]
 
   @reference_differences %{
+    "docs/extensions/phoenix-heex.md" => [36, 42],
     "docs/options/attributes.md" => [1]
   }
 
   @doc """
-  The comrak release the fixtures were copied from, such as `"1.4.0"`.
+  The comrak release the fixtures were copied from, such as `"1.5.0"`.
   """
   def comrak_version do
     "v" <> version = @root |> Path.join("comrak/VERSION") |> File.read!() |> String.trim()
@@ -118,14 +119,22 @@ defmodule MDExPure.Test.Fixtures do
   end
 
   @doc """
-  The HTML mdex_pure must render for an example.
+  What mdex_pure must render for an example: HTML, or the format its `-t` flag names.
   """
   def expected_html(%{expect: :file} = example, _options), do: example.html
   def expected_html(%{expect: :reference} = example, options), do: html(example, reference_html(example, options))
 
   def reference_html(example, options) do
-    {:ok, html} = Reference.to_html(example.markdown, options)
+    {:ok, html} = render(Reference, example, options)
     html
+  end
+
+  defp render(module, %{format: :html} = example, options), do: module.to_html(example.markdown, options)
+
+  defp render(module, %{format: :xml} = example, options), do: module.to_xml(example.markdown, options)
+
+  defp render(module, %{format: :commonmark} = example, options) do
+    with {:ok, document} <- module.parse_document(example.markdown, options), do: module.to_markdown(document, options)
   end
 
   @doc """
@@ -195,7 +204,7 @@ defmodule MDExPure.Test.Fixtures do
   mdex_pure's HTML for an example and the HTML it must be, for `check/4`.
   """
   def html_result(example, options) do
-    actual = with {:ok, html} <- MDExPure.to_html(example.markdown, options), do: html
+    actual = with {:ok, html} <- render(MDExPure, example, options), do: html
     {actual, Reference.trim_line_ending(expected_html(example, options))}
   end
 
@@ -250,6 +259,7 @@ defmodule MDExPure.Test.Fixtures do
 
   defp settings([]), do: []
   defp settings(["--gfm" | rest]), do: @gfm ++ settings(rest)
+  defp settings(["-t", _format | rest]), do: settings(rest)
 
   defp settings([flag, names | rest]) when flag in ["-e", "--extension"] do
     for(name <- String.split(names, ","), do: {:extension, atom(name), true}) ++ settings(rest)
@@ -314,12 +324,21 @@ defmodule MDExPure.Test.Fixtures do
       number: number,
       line: example.line,
       flags: example.flags,
+      format: format(example.flags),
       markdown: text(example.markdown),
       html: text(example.html),
       disabled: false,
       newline: false,
       expect: :file
     }
+  end
+
+  defp format(flags) do
+    case Regex.run(~r/-t (\S+)/, flags) do
+      [_flag, "commonmark"] -> :commonmark
+      [_flag, "xml"] -> :xml
+      nil -> :html
+    end
   end
 
   defp text(lines), do: lines |> Enum.reverse() |> IO.iodata_to_binary() |> String.replace("→", "\t")

@@ -41,6 +41,41 @@ defmodule MDExPure.Parser.Footnotes do
   end
 
   @doc """
+  The name an inline footnote has until `append_inline/3` names it. No label has a `]`.
+  """
+  @spec inline_name(pos_integer()) :: binary()
+  def inline_name(order), do: "]" <> Integer.to_string(order)
+
+  @doc """
+  comrak's `FootnoteDefs::take`: appends the definitions of the inline
+  footnotes and names them in the order they were opened, skipping `labels`.
+  """
+  @spec append_inline(MDExPure.Document.t(), [{order :: pos_integer(), FootnoteDefinition.t()}], labels()) :: MDExPure.Document.t()
+  def append_inline(document, [], _labels), do: document
+
+  def append_inline(%MDExPure.Document{nodes: nodes} = document, definitions, labels) do
+    {orders, definitions} = definitions |> List.keysort(0) |> Enum.unzip()
+    names = Stream.iterate(1, &(&1 + 1)) |> Stream.map(&"__inline_#{&1}") |> Stream.reject(&MapSet.member?(labels, Strings.normalize_label(&1)))
+    %{document | nodes: rename(nodes ++ definitions, orders |> Enum.map(&inline_name/1) |> Enum.zip(names) |> Map.new())}
+  end
+
+  @spec rename([MDExPure.ast_node()], %{binary() => binary()}) :: [MDExPure.ast_node()]
+  defp rename(nodes, names) do
+    Enum.map(nodes, fn node ->
+      node =
+        case node do
+          %kind{name: name} when kind in [FootnoteReference, FootnoteDefinition] -> %{node | name: Map.get(names, name, name)}
+          _ -> node
+        end
+
+      case node do
+        %{nodes: nodes} -> %{node | nodes: rename(nodes, names)}
+        _ -> node
+      end
+    end)
+  end
+
+  @doc """
   comrak's `process_footnotes`: numbers the references in the order their
   definitions are first referenced and, unless `leave` is set, moves the
   referenced definitions to the end of the document in that order and drops

@@ -86,7 +86,7 @@ defmodule MDExPure.Parser.Blocks do
            grid_table_suppressed: boolean(),
            grid_table_depth: non_neg_integer(),
            cell_line_ends: [cell_line_end()],
-           heex_block_depth: non_neg_integer(),
+           heex_scan: PhoenixHeex.scan() | nil,
            last_line_length: non_neg_integer(),
            last_content_line_end: position(),
            refmap: Inlines.refmap(),
@@ -411,6 +411,7 @@ defmodule MDExPure.Parser.Blocks do
   @typep math_block :: %{
            required(:type) => :math_block,
            required(:fence_offset) => non_neg_integer(),
+           required(:latex) => boolean(),
            required(:literal) => binary(),
            required(:closed) => boolean(),
            required(:children) => [],
@@ -772,6 +773,7 @@ defmodule MDExPure.Parser.Blocks do
         multiline_block_quotes: Map.get(options.extension, :multiline_block_quotes, false),
         description_lists: Map.get(options.extension, :description_lists, false),
         math_dollars_block: Map.get(options.extension, :math_dollars, false) and Map.get(options.extension, :math_dollars_block, false),
+        math_latex_block: Map.get(options.extension, :math_latex, false) and Map.get(options.extension, :math_latex_block, false),
         grid_table: Map.get(options.extension, :grid_table, false),
         ofm_callouts: Map.get(options.extension, :ofm_callouts, false),
         ofm_comments: Map.get(options.extension, :ofm_comments, false),
@@ -780,7 +782,7 @@ defmodule MDExPure.Parser.Blocks do
       grid_table_suppressed: false,
       grid_table_depth: 0,
       cell_line_ends: [],
-      heex_block_depth: 0,
+      heex_scan: nil,
       last_line_length: 0,
       last_content_line_end: {0, 0},
       refmap: refmap,
@@ -1115,8 +1117,10 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   @spec parse_math_block_prefix(parser(), math_block()) :: {true, parser()} | {:done, parser()}
-  defp parse_math_block_prefix(%{stack: [top | below]} = p, %{fence_offset: fence_offset}) do
-    if p.indent <= 3 and Math.block_fence?(rest(p.line, p.first_nonspace)) do
+  defp parse_math_block_prefix(%{stack: [top | below]} = p, %{fence_offset: fence_offset, latex: latex}) do
+    {_open, close} = Math.block_fences(latex)
+
+    if p.indent <= 3 and Math.block_fence?(rest(p.line, p.first_nonspace), close) do
       {:done, close_top(%{p | stack: [%{top | closed: true, end: {p.line_number, p.curline_end_col}} | below]})}
     else
       {true, skip_fence_offset(p, fence_offset)}
@@ -1222,16 +1226,15 @@ defmodule MDExPure.Parser.Blocks do
          true <- nesting_fits?(p) do
       info_start = first_nonspace + matched
 
-      info =
-        line
-        |> binary_part(info_start, p.curline_end_col - info_start)
-        |> Entity.unescape_html()
-        |> Strings.trim_slice()
-        |> Strings.unescape()
+      case line |> binary_part(info_start, p.curline_end_col - info_start) |> Entity.unescape_html() |> Strings.trim_slice() do
+        "" ->
+          nil
 
-      p
-      |> add_child(:block_directive, first_nonspace + 1, %{fence_length: matched, fence_offset: p.indent, info: info})
-      |> advance_offset(p.curline_len - offset, false)
+        info ->
+          p
+          |> add_child(:block_directive, first_nonspace + 1, %{fence_length: matched, fence_offset: p.indent, info: Strings.unescape(info)})
+          |> advance_offset(p.curline_len - offset, false)
+      end
     else
       _ -> nil
     end
@@ -1244,6 +1247,7 @@ defmodule MDExPure.Parser.Blocks do
     content_start = if byte_at(line, quote_start + 1) == ?\s, do: quote_start + 2, else: quote_start + 1
 
     with ?> <- byte_at(line, quote_start),
+         false <- greentext?(p),
          %{} = header <- Callouts.header(binary_part(line, content_start, line_end - content_start)) do
       title_start = content_start + header.title_start
       data = %{callout_type: Callouts.normalize_type(header.raw_type), metadata: header.metadata, fold: header.fold}
@@ -1271,7 +1275,7 @@ defmodule MDExPure.Parser.Blocks do
        when first_nonspace >= start and first_nonspace < stop do
     fence_length = stop - first_nonspace
 
-    if fence_length == 1 or (fence_length >= 3 and p.enabled.multiline_block_quotes and nesting_fits?(p)) do
+    if (fence_length == 1 and not greentext?(p)) or (fence_length >= 3 and p.enabled.multiline_block_quotes and nesting_fits?(p)) do
       title = p.line |> rest(title_start) |> Entity.unescape_html() |> Strings.trim_slice() |> Strings.unescape()
 
       data = %{
@@ -1311,13 +1315,16 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec handle_blockquote(parser()) :: parser() | nil
   defp handle_blockquote(p) do
-    if byte_at(p.line, p.first_nonspace) == ?> and not (p.enabled.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))) do
+    if byte_at(p.line, p.first_nonspace) == ?> and not greentext?(p) do
       startpos = p.first_nonspace
       p = advance_offset(p, p.first_nonspace + 1 - p.offset, false)
       p = if space_or_tab?(byte_at(p.line, p.offset)), do: advance_offset(p, 1, true), else: p
       add_child(p, :block_quote, startpos + 1)
     end
   end
+
+  @spec greentext?(parser()) :: boolean()
+  defp greentext?(p), do: p.enabled.greentext and not space_or_tab?(byte_at(p.line, p.first_nonspace + 1))
 
   @spec handle_footnote(parser()) :: parser() | nil
   defp handle_footnote(%{line: line, first_nonspace: first_nonspace} = p) do
@@ -1469,50 +1476,25 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   @spec handle_math_block(parser()) :: parser() | nil
-  defp handle_math_block(%{enabled: %{math_dollars_block: true}, first_nonspace: first_nonspace, offset: offset} = p) do
-    if Math.block_fence?(rest(p.line, first_nonspace)) do
+  defp handle_math_block(%{enabled: enabled, first_nonspace: first_nonspace, offset: offset} = p) do
+    line = rest(p.line, first_nonspace)
+    latex = enabled.math_latex_block and Math.block_fence?(line, "\\[")
+
+    if latex or (enabled.math_dollars_block and Math.block_fence?(line, "$$")) do
       p
-      |> add_child(:math_block, first_nonspace + 1, %{fence_offset: p.indent, literal: "", closed: false})
+      |> add_child(:math_block, first_nonspace + 1, %{fence_offset: p.indent, latex: latex, literal: "", closed: false})
       |> advance_offset(first_nonspace + 2 - offset, false)
     end
   end
-
-  defp handle_math_block(_p), do: nil
 
   @spec handle_heex(parser(), block()) :: parser() | nil
   defp handle_heex(%{enabled: %{phoenix_heex: false}}, _container), do: nil
 
   defp handle_heex(%{line: line, first_nonspace: first_nonspace} = p, container) do
-    rest = rest(line, first_nonspace)
-    after_blank = blank_until?(line, 0, first_nonspace)
-
-    in_paragraph = container.type == :paragraph
-
-    node =
-      cond do
-        after_blank and match?("<%" <> _, rest) and not (in_paragraph and PhoenixHeex.directive_end?(rest)) ->
-          case rest do
-            "<%!-" <> _ -> "multiline_comment"
-            "<%#" <> _ -> "comment"
-            _ -> "directive"
-          end
-
-        after_blank and match?("{" <> _, rest) and not (in_paragraph and PhoenixHeex.expression_end?(rest)) ->
-          "expression"
-
-        name_len = PhoenixHeex.opens_tag_block(rest) ->
-          binary_part(rest, 1, name_len)
-
-        true ->
-          nil
-      end
-
-    if node, do: add_child(%{p | heex_block_depth: 0}, :heex_block, first_nonspace + 1, %{node: node, literal: ""})
+    with {node, scan} <- PhoenixHeex.opens_block(rest(line, first_nonspace), container.type == :paragraph) do
+      add_child(%{p | heex_scan: scan}, :heex_block, first_nonspace + 1, %{node: node, literal: ""})
+    end
   end
-
-  @spec blank_until?(line(), offset(), offset()) :: boolean()
-  defp blank_until?(_line, pos, stop) when pos >= stop, do: true
-  defp blank_until?(line, pos, stop), do: :binary.at(line, pos) in [?\s, ?\t, ?\r, ?\n] and blank_until?(line, pos + 1, stop)
 
   @spec handle_html_block(parser(), block()) :: parser() | nil
   defp handle_html_block(p, container) do
@@ -1732,7 +1714,7 @@ defmodule MDExPure.Parser.Blocks do
   defp reject_ended_grid_table(%{stack: [table, parent | below]} = p) do
     fragments = replay_fragments(table)
     child = fragment_parser(%{p | stack: [parent | below]}, replay_holder(), fragments, true)
-    p = reclaim(%{p | heex_block_depth: child.heex_block_depth}, child, fragments)
+    p = reclaim(%{p | heex_scan: child.heex_scan}, child, fragments)
     {open, [holder]} = Enum.split(child.stack, -1)
     fragments = List.to_tuple(fragments)
     children = Enum.map(holder.children, &remap(&1, fragments))
@@ -2301,10 +2283,10 @@ defmodule MDExPure.Parser.Blocks do
     if ends?, do: close_top(p), else: p
   end
 
-  defp add_text(%{stack: [%{type: :heex_block, node: node} | _]} = p) do
-    {ends?, depth} = PhoenixHeex.ends_block(node, rest(p.line, p.first_nonspace), p.heex_block_depth)
-    p = add_line(%{p | heex_block_depth: depth}, p.line)
-    if ends?, do: close_top(p), else: p
+  defp add_text(%{stack: [%{type: :heex_block} | _]} = p) do
+    {stop, scan} = PhoenixHeex.feed(p.heex_scan, rest(p.line, p.first_nonspace))
+    p = add_line(%{p | heex_scan: scan}, p.line)
+    if stop, do: close_top(p), else: p
   end
 
   defp add_text(%{blank: true} = p), do: p
@@ -2418,7 +2400,7 @@ defmodule MDExPure.Parser.Blocks do
 
     node =
       if footnotes,
-        do: Footnotes.process(%{node | nodes: node.nodes ++ Enum.reverse(refmap.footnote_defs)}, option(p, :parse, :leave_footnote_definitions)),
+        do: node |> Footnotes.append_inline(refmap.footnote_defs, footnotes) |> Footnotes.process(option(p, :parse, :leave_footnote_definitions)),
         else: node
 
     place_cell_line_ends(node, p.cell_line_ends)
@@ -2983,7 +2965,13 @@ defmodule MDExPure.Parser.Blocks do
   end
 
   defp to_node(%{type: :math_block} = block, refmap, _context) do
-    {%MDEx.MathBlock{fence_offset: block.fence_offset, literal: block.literal, closed: block.closed, sourcepos: sourcepos(block)}, refmap}
+    {%MDEx.MathBlock{
+       fence_offset: block.fence_offset,
+       literal: block.literal,
+       closed: block.closed,
+       latex: block.latex,
+       sourcepos: sourcepos(block)
+     }, refmap}
   end
 
   defp to_node(%{type: :multiline_comment} = block, refmap, _context) do

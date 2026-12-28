@@ -3,6 +3,7 @@ defmodule MDExPure.Parser.Table do
 
   alias MDEx.Sourcepos
   alias MDExPure.Scanners
+  alias MDExPure.Strings
 
   @max_cells 65_535
 
@@ -40,11 +41,11 @@ defmodule MDExPure.Parser.Table do
   and without trailing spaces) and `escaped_pipes` (the offsets in `content`
   of the pipes that had a backslash).
 
-  With `spoiler`, which is `extension: [spoiler: true]`, a `||` does not end a cell.
+  With `spoiler`, which is `extension: [spoiler: true]`, a `||` neither starts a row nor ends a cell.
   """
   @spec row(binary(), boolean()) :: row() | nil
   def row(string, spoiler) do
-    row(string, byte_size(string), Scanners.table_cell_end(string) || 0, 0, 0, [], {0, spoiler})
+    row(string, byte_size(string), leading_pipe(string, spoiler), 0, 0, [], {0, spoiler})
   end
 
   @spec row(binary(), non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer(), [cell()], count()) :: row() | nil
@@ -86,13 +87,23 @@ defmodule MDExPure.Parser.Table do
 
       true ->
         row_start = skip_spaces_and_tabs(string, offset)
-        row(string, len, row_start + (Scanners.table_cell_end(rest(string, row_start)) || 0), offset, row_start, [], {0, elem(count, 1)})
+        {_cells, spoiler} = count
+        row(string, len, row_start + leading_pipe(rest(string, row_start), spoiler), offset, row_start, [], {0, spoiler})
     end
   end
 
   defp after_cell(string, len, offset, _pipe_matched, paragraph_offset, row_start, cells, count) do
     row(string, len, offset, paragraph_offset, row_start, cells, count)
   end
+
+  @spec leading_pipe(binary(), boolean()) :: non_neg_integer()
+  defp leading_pipe(string, spoiler) do
+    if spoiler and rem(count_pipes(string, 0), 2) == 0, do: 0, else: Scanners.table_cell_end(string) || 0
+  end
+
+  @spec count_pipes(binary(), non_neg_integer()) :: non_neg_integer()
+  defp count_pipes(<<?|, rest::binary>>, count), do: count_pipes(rest, count + 1)
+  defp count_pipes(_string, count), do: count
 
   @spec cell(binary(), non_neg_integer(), non_neg_integer(), non_neg_integer()) :: cell()
   defp cell(string, offset, cell_matched, row_start) do
@@ -103,7 +114,7 @@ defmodule MDExPure.Parser.Table do
       start_offset: start_offset,
       end_offset: offset + cell_matched - 1,
       internal_offset: offset - start_offset,
-      content: rtrim_space_or_tab(content),
+      content: Strings.rtrim_space_or_tab(content),
       escaped_pipes: escaped_pipes
     }
   end
@@ -116,13 +127,6 @@ defmodule MDExPure.Parser.Table do
   @spec skip_spaces_and_tabs(binary(), non_neg_integer()) :: non_neg_integer()
   defp skip_spaces_and_tabs(string, offset) do
     if offset < byte_size(string) and :binary.at(string, offset) in [?\s, ?\t], do: skip_spaces_and_tabs(string, offset + 1), else: offset
-  end
-
-  @spec rtrim_space_or_tab(binary()) :: binary()
-  defp rtrim_space_or_tab(""), do: ""
-
-  defp rtrim_space_or_tab(content) do
-    if :binary.last(content) in [?\s, ?\t], do: content |> binary_part(0, byte_size(content) - 1) |> rtrim_space_or_tab(), else: content
   end
 
   @doc """

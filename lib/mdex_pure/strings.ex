@@ -89,6 +89,35 @@ defmodule MDExPure.Strings do
   @spec trim_slice(binary()) :: binary()
   def trim_slice(s), do: s |> ltrim_slice() |> rtrim_slice()
 
+  @spec ltrim_space_or_tab(binary()) :: binary()
+  def ltrim_space_or_tab(<<byte, rest::binary>>) when byte in [?\s, ?\t], do: ltrim_space_or_tab(rest)
+  def ltrim_space_or_tab(s), do: s
+
+  @spec rtrim_space_or_tab(binary()) :: binary()
+  def rtrim_space_or_tab(""), do: ""
+
+  def rtrim_space_or_tab(s) do
+    if :binary.last(s) in [?\s, ?\t], do: s |> binary_part(0, byte_size(s) - 1) |> rtrim_space_or_tab(), else: s
+  end
+
+  @doc """
+  Whether `s` is only spaces, tabs and line endings.
+  """
+  @spec blank?(binary()) :: boolean()
+  def blank?(<<byte, rest::binary>>) when isspace(byte), do: blank?(rest)
+  def blank?(s), do: s == <<>>
+
+  @doc """
+  Whether the first line of `s` is only spaces and tabs.
+  """
+  @spec blank_to_line_end?(binary()) :: boolean()
+  def blank_to_line_end?(s) do
+    case ltrim_space_or_tab(s) do
+      <<byte, _rest::binary>> -> byte in [?\n, ?\r]
+      <<>> -> true
+    end
+  end
+
   @spec clean_url(binary()) :: binary()
   def clean_url(url) do
     case trim_slice(url) do

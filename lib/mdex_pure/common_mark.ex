@@ -13,6 +13,7 @@ defmodule MDExPure.CommonMark do
   alias MDExPure.Parser.PhoenixHeex
   alias MDExPure.Parser.Shortcodes
   alias MDExPure.Scanners
+  alias MDExPure.Strings
 
   @lazy_prefix_threshold 64
   @thematic_break_length 3
@@ -23,8 +24,6 @@ defmodule MDExPure.CommonMark do
   @minimize_budget 4_194_304
   @area_factor 16
   @area_slack 65_536
-
-  @heex_kinds ["directive", "comment", "multiline_comment", "expression"]
 
   @typedoc "How `output/4` escapes what it writes, comrak's `Escaping`."
   @type escaping :: :literal | :normal | :url | :title | :wikilink_url
@@ -70,6 +69,7 @@ defmodule MDExPure.CommonMark do
           width: non_neg_integer(),
           footnote_ix: non_neg_integer(),
           escape_after_footnote_reference: boolean(),
+          escape_title_after_definition: boolean(),
           after_dollar_math: boolean(),
           after_backtick_task_marker: boolean(),
           raw_block_open: boolean(),
@@ -84,7 +84,9 @@ defmodule MDExPure.CommonMark do
           allow_wrap: boolean(),
           callout_title_depth: non_neg_integer(),
           callout_title_state_stack: [title_state()],
-          escape_braces: boolean()
+          escape_braces: boolean(),
+          tag_closes_on_line: boolean(),
+          directive_depth: non_neg_integer()
         }
 
   @doc """
@@ -186,6 +188,7 @@ defmodule MDExPure.CommonMark do
       width: width,
       footnote_ix: 0,
       escape_after_footnote_reference: false,
+      escape_title_after_definition: false,
       after_dollar_math: false,
       after_backtick_task_marker: false,
       raw_block_open: false,
@@ -200,7 +203,9 @@ defmodule MDExPure.CommonMark do
       allow_wrap: width > 0 and not options.render.hardbreaks,
       callout_title_depth: 0,
       callout_title_state_stack: [],
-      escape_braces: false
+      escape_braces: false,
+      tag_closes_on_line: false,
+      directive_depth: 0
     }
   end
 
@@ -225,7 +230,7 @@ defmodule MDExPure.CommonMark do
         true -> %{st | wrap_buffer: st.wrap_buffer <> s}
       end
 
-    if last_was_cr, do: %{st | column: 0, begin_line: true, begin_content: true, last_breakable: 0}, else: st
+    if last_was_cr, do: %{st | column: 0, begin_line: true, begin_content: true, last_breakable: 0, tag_closes_on_line: false}, else: st
   end
 
   @spec last_two(binary()) :: binary()
@@ -244,7 +249,7 @@ defmodule MDExPure.CommonMark do
   defp breaks_safely?(st) do
     head_last = if st.last_breakable > 0, do: :binary.at(st.wrap_buffer, st.last_breakable - 1)
     rest = binary_part(st.wrap_buffer, st.last_breakable + 1, byte_size(st.wrap_buffer) - st.last_breakable - 1)
-    head_last not in [?>, ?}] and starts_line_safely?(rest)
+    not st.tag_closes_on_line and head_last not in [?>, ?}] and starts_line_safely?(rest)
   end
 
   @spec lit(state(), binary()) :: state()
@@ -256,6 +261,7 @@ defmodule MDExPure.CommonMark do
     st = %{st | after_tildes: st.after_tildes and empty, after_underscores: st.after_underscores and empty}
     wrap = st.allow_wrap and wrap and not st.no_linebreaks
     st = if st.in_tight_list_item and st.need_cr > 1, do: %{st | need_cr: 1}, else: st
+    st = %{st | escape_title_after_definition: st.escape_title_after_definition and st.need_cr < 2}
     st = consume_crs(st, trailing_line_feeds(st.window, byte_size(st.window), 0))
     st = %{st | raw_block_open: st.raw_block_open and empty}
     output_chars(st, s, 0, wrap, escaping)
@@ -307,7 +313,14 @@ defmodule MDExPure.CommonMark do
             st -> st
           end
 
-        st = %{st | column: st.column + byte_size(chunk), begin_line: false, escape_after_footnote_reference: false}
+        st = %{
+          st
+          | column: st.column + byte_size(chunk),
+            begin_line: false,
+            escape_after_footnote_reference: false,
+            escape_title_after_definition: false
+        }
+
         output_chars(st, s, stop, wrap, :literal)
     end
   end
@@ -382,7 +395,7 @@ defmodule MDExPure.CommonMark do
 
             true ->
               st = write(st, <<c::utf8>>)
-              {%{st | column: st.column + size, begin_line: false, begin_content: st.begin_content and isdigit(byte)}, i}
+              {%{st | column: st.column + 1, begin_line: false, begin_content: st.begin_content and isdigit(byte)}, i}
           end
 
         true ->
@@ -391,7 +404,7 @@ defmodule MDExPure.CommonMark do
           {%{st | begin_line: false, begin_content: st.begin_content and isdigit(byte)}, i}
       end
 
-    st = wrap_line(%{st | escape_after_footnote_reference: false})
+    st = wrap_line(%{st | escape_after_footnote_reference: false, escape_title_after_definition: false})
     output_chars(st, s, i + size, wrap, escaping)
   end
 
@@ -418,11 +431,14 @@ defmodule MDExPure.CommonMark do
       st = emit(st, [trim_trailing_spaces(binary_part(st.wrap_buffer, 0, st.last_breakable)), "\n"])
       rest = binary_part(st.wrap_buffer, st.last_breakable + 1, byte_size(st.wrap_buffer) - st.last_breakable - 1)
       buffer = if lazy_prefix?(st), do: lazy_indent(st) <> rest, else: st.prefix <> rest
-      %{st | wrap_buffer: buffer, column: byte_size(buffer), last_breakable: 0, begin_line: false, begin_content: false}
+      %{st | wrap_buffer: buffer, column: count_chars(buffer), last_breakable: 0, begin_line: false, begin_content: false}
     else
       st
     end
   end
+
+  @spec count_chars(binary()) :: non_neg_integer()
+  defp count_chars(s), do: for(<<_::utf8 <- s>>, reduce: 0, do: (count -> count + 1))
 
   @spec trim_trailing_spaces(binary()) :: binary()
   defp trim_trailing_spaces(s) do
@@ -467,16 +483,20 @@ defmodule MDExPure.CommonMark do
           :normal ->
             c in [?\0, ?\n, ?\r] or (edges_line and c in [?\t, ?\v, ?\f] and not marks_block) or
               c in [?*, ?_, ?[, ?], ?#, ?<, ?>, ?\\, ?`, ?~, ?!] or
-              (extension.superscript and c == ?^) or (extension.spoiler and c == ?|) or (extension.highlight and c == ?=) or
+              (extension.superscript and c == ?^) or (c == ?^ and rest == "" and caret_opens_inline_footnote?(st)) or
+              (extension.spoiler and c == ?|) or
+              (extension.highlight and c == ?=) or
               (extension.insert and c == ?+) or (extension.autolink and c == ?@) or
               (extension.autolink and ((c == ?: and nextb == ?/) or (c == ?. and String.downcase(st.window, :ascii) == "ww"))) or
               ((extension.math_dollars or extension.math_dollars_block or extension.math_code) and c == ?$) or
               (extension.ofm_comments and c == ?% and nextb == ?%) or (c == ?& and isalpha(nextb)) or
               (c == ?{ and (st.escape_braces or extension.phoenix_heex)) or
-              (st.escape_after_footnote_reference and c in [?(, ?[, ?:]) or (c == ?: and colon_begins_shortcode?(st, rest)) or
+              (st.escape_after_footnote_reference and c in [?(, ?[, ?:]) or
+              (st.escape_title_after_definition and c in [?", ?', ?(]) or (c == ?: and colon_begins_shortcode?(st, rest)) or
               (st.after_dollar_math and isdigit(c)) or
               (st.options.parse.smart and (c in [?', ?"] or (c in [?-, ?.] and (nextb == c or window_last == c)))) or
-              (st.begin_content and (extension.block_directive or extension.description_lists) and c == ?:) or
+              (st.begin_content and c == ?: and
+                 (extension.description_lists or (extension.block_directive and colons_fence_directive?(st, rest)))) or
               (st.begin_content and c in [?-, ?+, ?=] and not follows_digit) or
               (st.begin_content and c in [?., ?)] and follows_digit and (nextb == 0 or isspace(nextb)))
 
@@ -492,6 +512,7 @@ defmodule MDExPure.CommonMark do
 
     written =
       cond do
+        not needs_escaping and c == 0xFEFF and escaping == :normal and st.window == "" -> "&#65279;"
         not needs_escaping -> <<c::utf8>>
         begins_entity and escaping != :normal -> "&amp;"
         c == ?| and (st.in_table or st.prefaces_table) and escaping in [:wikilink_url, :normal] -> "&#124;"
@@ -505,11 +526,29 @@ defmodule MDExPure.CommonMark do
       end
 
     st = write(st, written)
-    %{st | column: st.column + byte_size(written)}
+    %{st | column: st.column + count_chars(written)}
   end
 
   @spec hex(byte()) :: binary()
   defp hex(byte), do: byte |> Integer.to_string(16) |> String.pad_leading(2, "0")
+
+  @spec colons_fence_directive?(state(), binary()) :: boolean()
+  defp colons_fence_directive?(st, rest) do
+    run = leading_count(rest, [?:])
+    after_run = binary_part(rest, run, byte_size(rest) - run)
+
+    line_ends =
+      case Strings.ltrim_space_or_tab(after_run) do
+        <<byte, _::binary>> ->
+          byte in [?\n, ?\r]
+
+        <<>> ->
+          next = following_content(st, st.node)
+          next == nil or Tree.is?(st.tree, next, MDEx.SoftBreak)
+      end
+
+    (run >= 2 or (after_run == "" and not line_ends)) and (not line_ends or st.directive_depth > 0)
+  end
 
   @spec next_inline_first_byte(state()) :: byte()
   defp next_inline_first_byte(st) do
@@ -755,11 +794,9 @@ defmodule MDExPure.CommonMark do
     if entering and st.options.extension.ofm_comments and multiline_comment_holds?(literal) do
       st = if follows_marker?(st, id), do: st, else: blankline(st)
       st = lit(st, "%%" <> literal)
-      parent = Tree.parent(st.tree, id)
-      fenced = parent != nil and Tree.is?(st.tree, parent, MDEx.BlockDirective)
 
       st =
-        if closed or fenced or Tree.next_sibling(st.tree, id) != nil do
+        if closed or written_after?(st, id) do
           st = if String.contains?(literal, ["\n", "\r"]), do: st, else: cr(st)
           lit(st, "%%")
         else
@@ -774,6 +811,13 @@ defmodule MDExPure.CommonMark do
     else
       st
     end
+  end
+
+  @spec written_after?(state(), Tree.id()) :: boolean()
+  defp written_after?(st, id) do
+    Enum.any?(Tree.ancestors(st.tree, id), fn ancestor ->
+      Tree.next_sibling(st.tree, ancestor) != nil or (Tree.is?(st.tree, ancestor, MDEx.BlockDirective) and not unwraps?(st, ancestor))
+    end)
   end
 
   @spec multiline_comment_holds?(binary()) :: boolean()
@@ -860,12 +904,12 @@ defmodule MDExPure.CommonMark do
   end
 
   @spec ends_list_items?(state(), Tree.id()) :: boolean()
-  defp ends_list_items?(st, block), do: ends_list_items?(st, block, block)
+  defp ends_list_items?(st, block), do: ends_list_items?(st, block, block, block)
 
-  @spec ends_list_items?(state(), Tree.id(), Tree.id()) :: boolean()
-  defp ends_list_items?(st, block, ended) do
-    if next_block(st, ended) == nil do
-      parent = Tree.parent(st.tree, ended)
+  @spec ends_list_items?(state(), Tree.id(), Tree.id(), Tree.id()) :: boolean()
+  defp ends_list_items?(st, block, ended, at) do
+    if next_block(st, at) == nil do
+      parent = Tree.parent(st.tree, at)
 
       lists = [
         MDEx.ListItem,
@@ -878,7 +922,8 @@ defmodule MDExPure.CommonMark do
 
       cond do
         parent == nil -> false
-        Tree.is?(st.tree, parent, lists) -> ends_list_items?(st, block, parent)
+        unwraps?(st, parent) -> ends_list_items?(st, block, ended, parent)
+        Tree.is?(st.tree, parent, lists) -> ends_list_items?(st, block, parent, parent)
         Tree.is?(st.tree, parent, MDEx.FootnoteDefinition) -> true
         Tree.is?(st.tree, parent, MDEx.BlockDirective) -> ended != block
         true -> false
@@ -1143,7 +1188,7 @@ defmodule MDExPure.CommonMark do
     st =
       cond do
         st.callout_title_depth > 0 and code.fenced ->
-          fence_byte = if String.contains?(info, "`"), do: ?~, else: ?`
+          fence_byte = fence_byte(st, id, info)
           ticks = :binary.copy(<<fence_byte>>, max(3, Analysis.longest_byte_sequence(literal, fence_byte) + 1))
           st = lit(st, ticks)
           st = if first_byte(info) == fence_byte, do: lit(st, " "), else: st
@@ -1190,7 +1235,7 @@ defmodule MDExPure.CommonMark do
           %{st | prefix: prefix}
 
         true ->
-          fence_byte = if String.contains?(info, "`"), do: ?~, else: ?`
+          fence_byte = fence_byte(st, id, info)
           ticks = :binary.copy(<<fence_byte>>, max(3, Analysis.longest_byte_sequence(literal, fence_byte) + 1))
           st = lit(st, ticks)
           st = if first_byte(info) == fence_byte, do: lit(st, " "), else: st
@@ -1209,11 +1254,9 @@ defmodule MDExPure.CommonMark do
 
   @spec writes_indented_code?(state(), Tree.id(), code_block()) :: boolean()
   defp writes_indented_code?(st, id, code) do
-    %{info: info, literal: literal, fenced: fenced} = code
+    %{info: info, literal: literal} = code
     render = st.options.render
     attributed = st.options.extension.fenced_code_attributes and Analysis.attributes?(value(st, id))
-    indentable = not (fenced or blank_to_line_end?(literal))
-    keeps_default_off = indentable and info == "" and default_info(st) != nil and not render.prefer_fenced and not attributed
     size = byte_size(literal)
 
     fenced =
@@ -1225,28 +1268,14 @@ defmodule MDExPure.CommonMark do
         end or render.prefer_fenced or attributed or
         (isspace(:binary.at(literal, size - 1)) and isspace(:binary.at(literal, size - 2)))
 
-    keeps_default_off or not fenced
+    Analysis.keeps_default_info_off?(value(st, id), code, st.options) or not fenced
   end
 
-  @spec default_info(state()) :: binary() | nil
-  defp default_info(st) do
-    case st.options.parse.default_info_string do
-      nil ->
-        nil
-
-      info ->
-        case MDExPure.Strings.trim_slice(info) do
-          "" -> nil
-          trimmed -> trimmed
-        end
-    end
+  @spec fence_byte(state(), Tree.id(), binary()) :: ?` | ?~
+  defp fence_byte(st, id, info) do
+    attributes = if st.options.extension.fenced_code_attributes, do: Analysis.attribute_parts(value(st, id)), else: []
+    if Enum.any?([info | attributes], &String.contains?(&1, "`")), do: ?~, else: ?`
   end
-
-  @spec blank_to_line_end?(binary()) :: boolean()
-  defp blank_to_line_end?(<<byte, _::binary>>) when byte in [?\n, ?\r], do: true
-  defp blank_to_line_end?(<<byte, rest::binary>>) when byte in [?\s, ?\t], do: blank_to_line_end?(rest)
-  defp blank_to_line_end?(<<>>), do: true
-  defp blank_to_line_end?(_s), do: false
 
   @spec format_html_block(state(), MDEx.HtmlBlock.t(), boolean()) :: state()
   defp format_html_block(st, _block, false), do: st
@@ -1274,33 +1303,23 @@ defmodule MDExPure.CommonMark do
   defp format_heex_block(st, _id, _block, false), do: st
 
   defp format_heex_block(st, id, block, true) do
-    tag = block.node not in @heex_kinds
+    st =
+      cond do
+        not st.begin_content -> blankline(st)
+        follows_marker?(st, id) and heex_block_leaves_marker?(block) -> cr(st)
+        true -> st
+      end
 
-    if not tag and not only_spaces_or_tabs?(st.prefix) do
-      st |> output(trim_end_whitespace(block.literal), false, :normal) |> blankline()
-    else
-      st =
-        cond do
-          not st.begin_content -> blankline(st)
-          follows_marker?(st, id) and heex_block_leaves_marker?(block) -> cr(st)
-          true -> st
-        end
+    previous = previous_block(st, id)
+    absorbed = previous != nil and Tree.is?(st.tree, previous, [MDEx.List, MDEx.DescriptionList])
 
-      previous = previous_block(st, id)
-      absorbed = previous != nil and Tree.is?(st.tree, previous, [MDEx.List, MDEx.DescriptionList])
+    literal =
+      if absorbed or st.callout_title_depth > 0,
+        do: Strings.ltrim_space_or_tab(block.literal),
+        else: block.literal
 
-      literal =
-        if absorbed or st.callout_title_depth > 0,
-          do: trim_leading_spaces_tabs(block.literal),
-          else: block.literal
-
-      write_raw_block(st, literal, heex_block_closer(block))
-    end
+    write_raw_block(st, literal, heex_block_closer(block))
   end
-
-  @spec trim_leading_spaces_tabs(binary()) :: binary()
-  defp trim_leading_spaces_tabs(<<byte, rest::binary>>) when byte in [?\s, ?\t], do: trim_leading_spaces_tabs(rest)
-  defp trim_leading_spaces_tabs(s), do: s
 
   @spec format_thematic_break(state(), Tree.id(), boolean()) :: state()
   defp format_thematic_break(st, _id, false), do: st
@@ -1322,14 +1341,18 @@ defmodule MDExPure.CommonMark do
     st = lit(st, "[" <> definition.label <> "]: ")
     st = if definition.url == "", do: lit(st, "<>"), else: output(st, definition.url, false, :url)
 
-    if definition.title != "",
-      do: st |> lit(" \"") |> output(definition.title, false, :title) |> lit("\"") |> blankline(),
+    st = if definition.title != "", do: st |> lit(" \"") |> output(definition.title, false, :title) |> lit("\""), else: st
+    st = %{st | escape_title_after_definition: definition.title == ""}
+    next = Tree.next_sibling(st.tree, id)
+
+    if next != nil and Tree.is?(st.tree, next, MDEx.LinkReferenceDefinition) and long_prefix?(st),
+      do: %{cr(st) | lazy_line: true},
       else: blankline(st)
   end
 
   @spec leads_tight_task_item?(state(), Tree.id()) :: boolean()
   defp leads_tight_task_item?(st, block) do
-    parent = Tree.parent(st.tree, block)
+    parent = Analysis.written_parent(st.tree, st.analysis.blanks, block)
     previous_block(st, block) == nil and parent != nil and Tree.is?(st.tree, parent, MDEx.TaskItem) and tight_container?(st, parent)
   end
 
@@ -1352,7 +1375,10 @@ defmodule MDExPure.CommonMark do
   defp continue_lazily(st, lazily), do: %{st | lazy_continuations: lazily, lazy_line: false}
 
   @spec lazy_prefix?(state()) :: boolean()
-  defp lazy_prefix?(st), do: st.lazy_continuations and byte_size(st.prefix) > @lazy_prefix_threshold
+  defp lazy_prefix?(st), do: st.lazy_continuations and long_prefix?(st)
+
+  @spec long_prefix?(state()) :: boolean()
+  defp long_prefix?(st), do: byte_size(st.prefix) > @lazy_prefix_threshold
 
   @spec lazy_indent(state()) :: binary()
   defp lazy_indent(st) do
@@ -1613,27 +1639,13 @@ defmodule MDExPure.CommonMark do
       writes_entity?(st, st.node) ->
         lit(st, "&#10;")
 
-      not st.no_linebreaks and (st.width == 0 or keeps_link?(st, st.node)) ->
+      not st.no_linebreaks and st.width == 0 ->
         st = cr(st)
         %{st | lazy_line: lazy_prefix?(st)}
 
       true ->
         output(st, " ", true, :literal)
     end
-  end
-
-  @spec keeps_link?(state(), Tree.id()) :: boolean()
-  defp keeps_link?(st, soft_break) do
-    link = Tree.parent(st.tree, soft_break)
-
-    st.options.render.ignore_empty_links and link != nil and Tree.is?(st.tree, link, MDEx.Link) and
-      Tree.find_sibling(st.tree, soft_break, :previous, &Analysis.line_break?(st.tree, &1)) == nil and
-      Enum.all?(Tree.children(st.tree, link), fn child ->
-        case value(st, child) do
-          %MDEx.Text{literal: literal} -> blank_to_line_end?(literal)
-          _ -> Analysis.line_break?(st.tree, child) or empty?(st, child)
-        end
-      end)
   end
 
   @spec write_code_span(state(), binary()) :: state()
@@ -1793,27 +1805,18 @@ defmodule MDExPure.CommonMark do
     else
       [first_line | _] = :binary.split(literal, ["\r", "\n"])
       start = markup_line_start(st, id)
-      in_paragraph = start == :continuation
 
-      opens_block =
-        cond do
-          start == nil ->
-            false
+      case start && PhoenixHeex.opens_block(first_line, start == :continuation) do
+        nil ->
+          write_inline_markup(st, id, literal, false)
 
-          String.starts_with?(first_line, "{") ->
-            not (in_paragraph and PhoenixHeex.expression_end?(first_line))
+        {kind, scan} ->
+          opens_block =
+            PhoenixHeex.directive?(kind) or byte_size(first_line) < byte_size(literal) or not heex_stays_inline?(st, id, scan, first_line)
 
-          String.starts_with?(first_line, "<%") ->
-            not (in_paragraph and PhoenixHeex.directive_end?(first_line))
-
-          true ->
-            case PhoenixHeex.opens_tag_block(first_line) do
-              nil -> false
-              len -> byte_size(first_line) < byte_size(literal) or not heex_tag_stays_inline?(st, id, first_line, binary_part(first_line, 1, len))
-            end
-        end
-
-      write_inline_markup(st, id, literal, opens_block)
+          st = %{st | tag_closes_on_line: st.tag_closes_on_line or not (opens_block or kind == "expression")}
+          write_inline_markup(st, id, literal, opens_block)
+      end
     end
   end
 
@@ -1823,26 +1826,26 @@ defmodule MDExPure.CommonMark do
     previous != nil and takes_inline_attributes?(st, previous) and Attributes.parse(literal) != nil
   end
 
-  @spec heex_tag_stays_inline?(state(), Tree.id(), binary(), binary()) :: boolean()
-  defp heex_tag_stays_inline?(st, id, tag, name) do
-    closed = PhoenixHeex.self_closing_tag_end(tag) != nil or PhoenixHeex.closing_tag_end(tag, name) != nil
-    stays_inline?(st, Tree.next_sibling(st.tree, id), closed, name)
+  @spec heex_stays_inline?(state(), Tree.id(), PhoenixHeex.scan(), binary()) :: boolean()
+  defp heex_stays_inline?(st, id, scan, first_line) do
+    {stop, scan} = PhoenixHeex.feed(scan, first_line)
+    stays_inline?(st, Tree.next_sibling(st.tree, id), stop != nil, scan)
   end
 
-  @spec stays_inline?(state(), Tree.id() | nil, boolean(), binary()) :: boolean()
-  defp stays_inline?(_st, nil, _closed, _name), do: false
+  @spec stays_inline?(state(), Tree.id() | nil, boolean(), PhoenixHeex.scan()) :: boolean()
+  defp stays_inline?(_st, nil, _closed, _scan), do: false
 
-  defp stays_inline?(st, sibling, closed, name) do
+  defp stays_inline?(st, sibling, closed, scan) do
     rest = Tree.next_sibling(st.tree, sibling)
 
     cond do
       empty?(st, sibling) ->
-        stays_inline?(st, rest, closed, name)
+        stays_inline?(st, rest, closed, scan)
 
       closed ->
         case value(st, sibling) do
           %MDEx.Text{literal: text} ->
-            if trim_whitespace(text) == "", do: stays_inline?(st, rest, closed, name), else: true
+            if trim_whitespace(text) == "", do: stays_inline?(st, rest, closed, scan), else: true
 
           %{__struct__: kind} when kind in [MDEx.SoftBreak, MDEx.LineBreak] ->
             writes_backslash?(st, sibling)
@@ -1858,19 +1861,14 @@ defmodule MDExPure.CommonMark do
         false
 
       true ->
-        closed =
-          case value(st, sibling) do
-            %MDEx.HeexInline{literal: closer} ->
-              case Scanners.phoenix_block_closing_tag(closer) do
-                nil -> false
-                len -> binary_part(closer, 2, len) == name
-              end
+        case value(st, sibling) do
+          %MDEx.HeexInline{literal: literal} ->
+            {stop, scan} = PhoenixHeex.feed(scan, literal)
+            stays_inline?(st, rest, stop != nil, scan)
 
-            _ ->
-              closed
-          end
-
-        stays_inline?(st, rest, closed, name)
+          _ ->
+            stays_inline?(st, rest, closed, scan)
+        end
     end
   end
 
@@ -2173,7 +2171,7 @@ defmodule MDExPure.CommonMark do
       st = lit(st, "[" <> <<shown::utf8>> <> "]")
 
       lead =
-        case st.tree |> Tree.children(id) |> Enum.find(&(not empty_paragraph?(st, &1))) do
+        case Analysis.first_block(st.tree, st.analysis.blanks, id) do
           nil -> nil
           lead -> if Tree.is?(st.tree, lead, MDEx.Paragraph), do: nil, else: lead
         end
@@ -2251,9 +2249,9 @@ defmodule MDExPure.CommonMark do
       %MDEx.Heading{} = heading ->
         not writes_setext?(st, heading, block)
 
-      %MDEx.HeexBlock{node: node, literal: literal} ->
+      %MDEx.HeexBlock{literal: literal} ->
         [first_line | _] = :binary.split(literal, ["\r", "\n"])
-        node not in @heex_kinds or not elem(PhoenixHeex.ends_block(node, trim_start_whitespace(first_line), 0), 0)
+        first_line |> Strings.ltrim_space_or_tab() |> PhoenixHeex.opens_block(true) != nil
 
       _ ->
         false
@@ -2334,6 +2332,12 @@ defmodule MDExPure.CommonMark do
   defp write_flanked(st, delimiters, delim, entering) do
     st = if entering, do: st, else: %{st | last_emphasis: {st.node, delim}}
     lit(st, delimiters)
+  end
+
+  @spec caret_opens_inline_footnote?(state()) :: boolean()
+  defp caret_opens_inline_footnote?(%{options: %{extension: extension}} = st) do
+    next = if extension.footnotes and extension.inline_footnotes, do: following_content(st, st.node)
+    next != nil and writes_bracket?(st, next)
   end
 
   @spec notes_inline?(state(), Tree.id()) :: boolean()
@@ -2442,11 +2446,11 @@ defmodule MDExPure.CommonMark do
 
   @spec ignored_as_empty?(state(), Tree.id()) :: boolean()
   defp ignored_as_empty?(st, id) do
-    st.options.render.ignore_empty_links and Tree.is?(st.tree, id, MDEx.Link) and
+    Analysis.ignores_empty_links?(st.options) and Tree.is?(st.tree, id, MDEx.Link) and
       Enum.all?(Tree.children(st.tree, id), fn child ->
         case value(st, child) do
-          %MDEx.Text{literal: literal} -> for(<<byte <- literal>>, do: byte in [?\s, ?\t, ?\n, ?\r]) |> Enum.all?()
-          _ -> empty?(st, child)
+          %MDEx.Text{literal: literal} -> Strings.blank?(literal)
+          _ -> Analysis.breaks(st.tree, st.analysis.blanks, child) != nil
         end
       end)
   end
@@ -2757,7 +2761,7 @@ defmodule MDExPure.CommonMark do
             end
         end
 
-    use_latex = latex and ((display and extension.math_dollars_block) or not dollars or precedes_digit)
+    use_latex = latex and (math.latex or not dollars or precedes_digit)
 
     {start_fence, end_fence} =
       case {display, use_latex} do
@@ -2820,33 +2824,42 @@ defmodule MDExPure.CommonMark do
     absorbed = previous != nil and Tree.is?(st.tree, previous, [MDEx.List, MDEx.DescriptionList])
     fence_offset = if absorbed or follows_marker?(st, id), do: 0, else: math.fence_offset
 
+    latex = Enum.find([math.latex, not math.latex], &math_block_holds?(st, math.literal, &1, fence_offset))
+    {open, close} = MDExPure.Parser.Math.block_fences(latex == true)
+
     cond do
-      not math_block_holds?(st, math.literal, fence_offset) ->
+      latex == nil ->
         format_code_block(st, id, %{fenced: true, info: "math", literal: math.literal}, true)
 
       st.callout_title_depth > 0 ->
-        lit(st, "$$")
+        lit(st, open)
 
       true ->
         st = if follows_marker?(st, id), do: st, else: blankline(st)
         indent = spaces(fence_offset)
         prefix = st.prefix
-        st = st |> lit(indent) |> lit("$$")
+        st = st |> lit(indent) |> lit(open)
         st = cr(%{st | prefix: prefix <> indent})
         st = lit(st, math.literal)
         st = if math.literal != "" and not String.ends_with?(math.literal, "\n"), do: cr(st), else: st
-        st = lit(st, "$$")
+        st = lit(st, close)
         blankline(%{st | prefix: prefix})
     end
   end
 
-  @spec math_block_holds?(state(), binary(), non_neg_integer()) :: boolean()
-  defp math_block_holds?(st, literal, fence_offset) do
+  @spec math_block_holds?(state(), binary(), latex :: boolean(), non_neg_integer()) :: boolean()
+  defp math_block_holds?(st, literal, latex, fence_offset) do
     extension = st.options.extension
+    {_open, close} = MDExPure.Parser.Math.block_fences(latex)
 
-    extension.math_dollars and extension.math_dollars_block and fence_offset <= 3 and
+    enabled =
+      if latex,
+        do: extension.math_latex and extension.math_latex_block,
+        else: extension.math_dollars and extension.math_dollars_block
+
+    enabled and fence_offset <= 3 and
       not Enum.any?(:binary.split(literal, ["\r", "\n"], [:global]), fn line ->
-        content = trim_leading_spaces_tabs(line)
+        content = Strings.ltrim_space_or_tab(line)
         start = byte_size(st.prefix) + fence_offset
 
         stop =
@@ -2854,7 +2867,7 @@ defmodule MDExPure.CommonMark do
             column -> if byte == ?\t, do: column + @tab_stop - rem(column, @tab_stop), else: column + 1
           end
 
-        fence_offset + stop - start <= 3 and MDExPure.Parser.Math.block_fence?(content)
+        fence_offset + stop - start <= 3 and MDExPure.Parser.Math.block_fence?(content, close)
       end)
   end
 
@@ -3006,17 +3019,20 @@ defmodule MDExPure.CommonMark do
   defp format_subtext(st, false), do: blankline(%{st | no_linebreaks: false})
 
   @spec format_block_directive(state(), Tree.id(), MDEx.BlockDirective.t(), boolean()) :: state()
-  defp format_block_directive(%{options: %{extension: %{block_directive: false}}} = st, _id, _directive, _entering), do: st
-
   defp format_block_directive(st, id, directive, entering) do
+    if unwraps?(st, id),
+      do: st,
+      else: format_written_directive(%{st | directive_depth: st.directive_depth + if(entering, do: 1, else: -1)}, id, directive, entering)
+  end
+
+  @spec format_written_directive(state(), Tree.id(), MDEx.BlockDirective.t(), boolean()) :: state()
+  defp format_written_directive(st, id, directive, entering) do
     fence = :binary.copy(":", Map.fetch!(st.analysis.directive_fences, id))
     info = directive.info
 
     cond do
       entering and st.callout_title_depth > 0 ->
-        st = lit(st, fence)
-        st = if info == "", do: st, else: write_title_info(st, info, true, false)
-        %{st | begin_content: true}
+        %{(st |> lit(fence) |> write_title_info(info, true, false)) | begin_content: true}
 
       entering ->
         st = lit(st, fence)
@@ -3038,8 +3054,18 @@ defmodule MDExPure.CommonMark do
   @typedoc "A grid table cell as `grid_table.rs` lays it out: its rows and columns, end excluded, and its written lines."
   @type rect :: %{top: non_neg_integer(), left: non_neg_integer(), bottom: non_neg_integer(), right: non_neg_integer(), lines: [binary()]}
 
-  @typedoc "The character drawn at each `{row, column}` of a grid table; a missing key is a space, `nil` is the second column of a wide character."
-  @type canvas :: %{optional({non_neg_integer(), non_neg_integer()}) => binary() | nil}
+  @typedoc "The character drawn in each column of one line of a grid table; a missing key is a space, `nil` is the second column of a wide character."
+  @type grid_line :: %{optional(non_neg_integer()) => binary() | nil}
+
+  @typedoc "Where the columns and the rows of a grid table start, its width, the lines drawn with `=` and the one with the alignments."
+  @type grid :: %{
+          columns: [MDEx.GridTableColumn.t()],
+          xs: tuple(),
+          ys: tuple(),
+          width: pos_integer(),
+          rules: [non_neg_integer()],
+          alignment_line: non_neg_integer()
+        }
 
   @spec format_grid_table(state(), Tree.id(), MDEx.GridTable.t()) :: state()
   defp format_grid_table(st, id, table) do
@@ -3055,7 +3081,15 @@ defmodule MDExPure.CommonMark do
         {st, cells} =
           Enum.reduce(Tree.children(st.tree, row), {st, cells}, fn cell, {st, cells} ->
             %MDEx.GridTableCell{} = spec = value(st, cell)
-            sub = %{new(st.tree, st.analysis, cell, st.options) | width: 0, allow_wrap: false, grid_area: st.grid_area}
+
+            sub = %{
+              new(st.tree, st.analysis, cell, st.options)
+              | width: 0,
+                allow_wrap: false,
+                directive_depth: st.directive_depth,
+                grid_area: st.grid_area
+            }
+
             sub = format(sub, cell)
             lines = sub |> rendered() |> rust_lines() |> Enum.map(&Layout.trim_end/1) |> drop_trailing_empty()
             rect = %{top: r, left: spec.column, bottom: r + spec.rowspan, right: spec.column + spec.colspan, lines: lines}
@@ -3102,7 +3136,8 @@ defmodule MDExPure.CommonMark do
       format_grid_cells(st, id, cells)
     else
       st = %{st | grid_area: st.grid_area - area}
-      canvas = draw_grid(table, sections, cells, xs, ys, width, height)
+      rules = rules(sections, ys)
+      grid = %{columns: table.columns, xs: xs, ys: ys, width: width, rules: rules, alignment_line: Enum.min(rules, fn -> 0 end)}
       direct_tight = direct_tight?(st, id)
       previous = Tree.previous_sibling(st.tree, id)
 
@@ -3115,16 +3150,18 @@ defmodule MDExPure.CommonMark do
 
       st = %{st | grid_table_indent: indent}
       origin = byte_size(st.prefix) + indent
-      canvas = Enum.reduce(cells, canvas, &place_cell_lines(&2, &1, xs, ys, origin))
       tight = st.in_tight_list_item
       blank_before = previous != nil and (not direct_tight or absorbs?(st, previous))
       st = blankline(%{st | in_tight_list_item: not blank_before})
 
-      st =
-        Enum.reduce(0..(height - 1), st, fn y, st ->
-          line = for x <- 0..(width - 1), into: "", do: Map.get(canvas, {y, x}, " ") || ""
+      {st, _pending, _active} =
+        Enum.reduce(0..(height - 1), {st, cells, []}, fn y, {st, pending, active} ->
+          {opened, pending} = Enum.split_while(pending, &(elem(ys, &1.top) == y))
+          active = opened ++ Enum.filter(active, &(elem(ys, &1.bottom) >= y))
+          {active, line} = Enum.map_reduce(active, grid_borders(grid, active, y), &place_cell_line(&1, &2, grid, y, origin))
+          line = for x <- 0..(width - 1), into: "", do: Map.get(line, x, " ") || ""
           st = st |> lit(spaces(indent)) |> lit(line)
-          cr(%{st | in_tight_list_item: tight})
+          {cr(%{st | in_tight_list_item: tight}), pending, active}
         end)
 
       st = blankline(st)
@@ -3135,74 +3172,62 @@ defmodule MDExPure.CommonMark do
     end
   end
 
-  @spec draw_grid(MDEx.GridTable.t(), [atom()], [rect()], tuple(), tuple(), pos_integer(), pos_integer()) :: canvas()
-  defp draw_grid(table, sections, cells, xs, ys, width, height) do
-    canvas =
-      Enum.reduce(cells, %{}, fn cell, canvas ->
-        {x0, x1, y0, y1} = {elem(xs, cell.left), elem(xs, cell.right), elem(ys, cell.top), elem(ys, cell.bottom)}
-        canvas = Enum.reduce((x0 + 1)..(x1 - 1)//1, canvas, &(&2 |> Map.put({y0, &1}, "-") |> Map.put({y1, &1}, "-")))
-        Enum.reduce((y0 + 1)..(y1 - 1)//1, canvas, &(&2 |> Map.put({&1, x0}, "|") |> Map.put({&1, x1}, "|")))
-      end)
-
-    canvas =
-      Enum.reduce(cells, canvas, fn cell, canvas ->
-        {x0, x1, y0, y1} = {elem(xs, cell.left), elem(xs, cell.right), elem(ys, cell.top), elem(ys, cell.bottom)}
-        Enum.reduce([{y0, x0}, {y0, x1}, {y1, x0}, {y1, x1}], canvas, &Map.put(&2, &1, "+"))
-      end)
-
+  @spec rules([atom()], tuple()) :: [non_neg_integer()]
+  defp rules(sections, ys) do
     indexed = Enum.with_index(sections)
     last_head = indexed |> Enum.filter(&(elem(&1, 0) == :head)) |> List.last()
     first_foot = Enum.find(indexed, &(elem(&1, 0) == :foot))
     rules = if last_head, do: [elem(ys, elem(last_head, 1) + 1)], else: []
-    rules = if first_foot, do: [elem(ys, elem(first_foot, 1)), height - 1 | rules], else: rules
-    rules = rules |> Enum.sort() |> Enum.dedup()
+    if first_foot, do: [elem(ys, elem(first_foot, 1)), elem(ys, tuple_size(ys) - 1) | rules], else: rules
+  end
 
-    canvas =
-      for y <- rules, x <- 0..(width - 1), reduce: canvas do
-        canvas -> if Map.get(canvas, {y, x}, " ") == "-", do: Map.put(canvas, {y, x}, "="), else: canvas
-      end
+  @spec grid_borders(grid(), [rect()], non_neg_integer()) :: grid_line()
+  defp grid_borders(%{xs: xs, ys: ys} = grid, cells, y) do
+    {edges, sides} = Enum.split_with(cells, &(y in [elem(ys, &1.top), elem(ys, &1.bottom)]))
+    rule = if y in grid.rules, do: "=", else: "-"
 
-    alignment_line = List.first(rules) || 0
+    line = for cell <- sides, x <- [cell.left, cell.right], into: %{}, do: {elem(xs, x), "|"}
+    line = for cell <- edges, x <- (elem(xs, cell.left) + 1)..(elem(xs, cell.right) - 1)//1, into: line, do: {x, rule}
+    line = for cell <- edges, x <- [cell.left, cell.right], into: line, do: {elem(xs, x), "+"}
+    if y == grid.alignment_line, do: grid_alignments(grid, line), else: line
+  end
 
-    table.columns
+  @spec grid_alignments(grid(), grid_line()) :: grid_line()
+  defp grid_alignments(%{xs: xs, width: width} = grid, line) do
+    grid.columns
     |> Enum.with_index()
-    |> Enum.reduce(canvas, fn {column, c}, canvas ->
+    |> Enum.reduce(line, fn {column, c}, line ->
       x = elem(xs, c)
 
-      if column.alignment == :none or Map.get(canvas, {alignment_line, x}, " ") != "+" do
-        canvas
+      if column.alignment == :none or Map.get(line, x) != "+" do
+        line
       else
-        next = Enum.find((x + 1)..(width - 1)//1, &(Map.get(canvas, {alignment_line, &1}, " ") == "+"))
-        canvas = if column.alignment in [:left, :center], do: Map.put(canvas, {alignment_line, x + 1}, ":"), else: canvas
-        if column.alignment in [:right, :center], do: Map.put(canvas, {alignment_line, next - 1}, ":"), else: canvas
+        next = Enum.find((x + 1)..(width - 1)//1, &(Map.get(line, &1) == "+"))
+        line = if column.alignment in [:left, :center], do: Map.put(line, x + 1, ":"), else: line
+        if column.alignment in [:right, :center], do: Map.put(line, next - 1, ":"), else: line
       end
     end)
   end
 
-  @spec place_cell_lines(canvas(), rect(), tuple(), tuple(), non_neg_integer()) :: canvas()
-  defp place_cell_lines(canvas, cell, xs, ys, origin) do
-    cell.lines
-    |> Enum.with_index()
-    |> Enum.reduce(canvas, fn {line, i}, canvas ->
-      y = elem(ys, cell.top) + 1 + i
+  @spec place_cell_line(rect(), grid_line(), grid(), non_neg_integer(), non_neg_integer()) :: {rect(), grid_line()}
+  defp place_cell_line(%{lines: [text | lines]} = cell, line, %{xs: xs, ys: ys}, y, origin) when y > elem(ys, cell.top) do
+    {line, _x} =
+      for <<c::utf8 <- text>>, reduce: {line, elem(xs, cell.left) + 2} do
+        {line, x} ->
+          span = if c == ?\t, do: @tab_stop - rem(origin + x, @tab_stop), else: MDExPure.Unicode.width(c)
 
-      {canvas, _x} =
-        for <<c::utf8 <- line>>, reduce: {canvas, elem(xs, cell.left) + 2} do
-          {canvas, x} ->
-            span = if c == ?\t, do: @tab_stop - rem(origin + x, @tab_stop), else: MDExPure.Unicode.width(c)
+          if span == 0 do
+            {Map.put(line, x - 1, (Map.get(line, x - 1, " ") || "") <> <<c::utf8>>), x}
+          else
+            line = Map.put(line, x, <<c::utf8>>)
+            {Enum.reduce((x + 1)..(x + span - 1)//1, line, &Map.put(&2, &1, nil)), x + span}
+          end
+      end
 
-            if span == 0 do
-              {Map.put(canvas, {y, x - 1}, (Map.get(canvas, {y, x - 1}, " ") || "") <> <<c::utf8>>), x}
-            else
-              canvas = Map.put(canvas, {y, x}, <<c::utf8>>)
-              canvas = Enum.reduce((x + 1)..(x + span - 1)//1, canvas, &Map.put(&2, {y, &1}, nil))
-              {canvas, x + span}
-            end
-        end
-
-      canvas
-    end)
+    {%{cell | lines: lines}, line}
   end
+
+  defp place_cell_line(cell, line, _grid, _y, _origin), do: {cell, line}
 
   @spec format_grid_cells(state(), Tree.id(), [rect()]) :: state()
   defp format_grid_cells(st, id, cells) do
@@ -3324,7 +3349,10 @@ defmodule MDExPure.CommonMark do
   defp line_end?(st, id), do: Analysis.line_end?(st.tree, st.analysis.blanks, id)
 
   @spec follows_marker?(state(), Tree.id()) :: boolean()
-  defp follows_marker?(st, id), do: Analysis.follows_marker?(st.tree, id)
+  defp follows_marker?(st, id), do: Analysis.marked_item(st.tree, st.analysis.blanks, id) != nil
+
+  @spec unwraps?(state(), Tree.id()) :: boolean()
+  defp unwraps?(st, id), do: Analysis.unwraps?(st.analysis.blanks, id)
 
   @spec starred?(module()) :: boolean()
   defp starred?(kind), do: kind in [MDEx.Emph, MDEx.Strong]
@@ -3358,8 +3386,7 @@ defmodule MDExPure.CommonMark do
 
   @spec opens_item?(state(), Tree.id()) :: boolean()
   defp opens_item?(st, id) do
-    parent = Tree.parent(st.tree, id)
-    parent != nil and Tree.is?(st.tree, parent, MDEx.ListItem)
+    Tree.is?(st.tree, Analysis.written_parent(st.tree, st.analysis.blanks, id), MDEx.ListItem)
   end
 
   @spec absorbs_following_line?(state(), Tree.id()) :: boolean()
@@ -3394,26 +3421,22 @@ defmodule MDExPure.CommonMark do
   defp starts_after_blank_line?(_node), do: false
 
   @spec heex_block_leaves_marker?(MDEx.HeexBlock.t()) :: boolean()
-  defp heex_block_leaves_marker?(block), do: block.node in @heex_kinds or String.starts_with?(block.literal, [" ", "\t"])
+  defp heex_block_leaves_marker?(block), do: String.starts_with?(block.literal, [" ", "\t"])
 
   @spec heex_block_closer(MDEx.HeexBlock.t()) :: binary() | nil
-  defp heex_block_closer(%MDEx.HeexBlock{node: node, literal: literal}) do
-    result =
+  defp heex_block_closer(%MDEx.HeexBlock{literal: literal}) do
+    literal = Strings.ltrim_space_or_tab(literal)
+
+    with {_kind, scan} <- PhoenixHeex.open(literal) do
       literal
       |> :binary.split(["\r", "\n"], [:global])
-      |> Enum.reduce_while(0, fn line, depth ->
-        case PhoenixHeex.ends_block(node, trim_leading_spaces_tabs(line), depth) do
-          {true, _depth} -> {:halt, :closed}
-          {false, depth} -> {:cont, depth}
+      |> Enum.reduce_while(scan, fn line, scan ->
+        case PhoenixHeex.feed(scan, Strings.ltrim_space_or_tab(line)) do
+          {nil, scan} -> {:cont, scan}
+          {_stop, _scan} -> {:halt, nil}
         end
       end)
-
-    case {result, node} do
-      {:closed, _node} -> nil
-      {_depth, kind} when kind in ["directive", "comment"] -> "%>"
-      {_depth, "multiline_comment"} -> "--%>"
-      {_depth, "expression"} -> "}"
-      {depth, name} -> "</#{name}>" |> List.duplicate(depth) |> Enum.join("\n")
+      |> then(&(&1 && PhoenixHeex.closer(&1)))
     end
   end
 
@@ -3449,9 +3472,13 @@ defmodule MDExPure.CommonMark do
   @spec precedes_swallowed_block?(state(), Tree.id()) :: boolean()
   defp precedes_swallowed_block?(st, id) do
     parent = Tree.parent(st.tree, id)
-    fenced = parent != nil and Tree.is?(st.tree, parent, MDEx.BlockDirective)
-    unwrapped = parent != nil and Tree.is?(st.tree, parent, MDEx.FootnoteDefinition) and not writes_footnote_definition?(st, parent)
-    fenced or precedes_written_block?(st, id) or (unwrapped and precedes_written_block?(st, parent))
+
+    cond do
+      precedes_written_block?(st, id) -> true
+      parent == nil -> false
+      unwraps?(st, parent) -> precedes_swallowed_block?(st, parent)
+      true -> Tree.is?(st.tree, parent, MDEx.BlockDirective)
+    end
   end
 
   @spec precedes_written_block?(state(), Tree.id()) :: boolean()
@@ -3523,23 +3550,31 @@ defmodule MDExPure.CommonMark do
 
   @spec minimize(binary(), MDEx.Options.t()) :: binary()
   defp minimize(text, options) do
-    render = %{options.render | experimental_minimize_commonmark: false}
-    render = if render.hardbreaks, do: %{render | hardbreaks: false, width: 0}, else: render
-    options = %{options | render: render}
     ixs = for {ix, 1} <- :binary.matches(text, "\\"), do: ix
 
     if length(ixs) * byte_size(text) > @minimize_budget do
       text
     else
+      document = parsed_values(text, options)
+
       {minimized, _adjust} =
         Enum.reduce(ixs, {text, 0}, fn ix, {current, adjust} ->
           at = ix - adjust
           candidate = binary_part(current, 0, at) <> binary_part(current, at + 1, byte_size(current) - at - 1)
-          out = candidate |> Blocks.parse(options) |> format_document(options)
-          if out == text, do: {candidate, adjust + 1}, else: {current, adjust}
+          if parsed_values(candidate, options) == document, do: {candidate, adjust + 1}, else: {current, adjust}
         end)
 
       minimized
     end
   end
+
+  @typedoc "A node without its source position."
+  @type node_value :: %{required(atom()) => term()}
+
+  @spec parsed_values(binary(), MDEx.Options.t()) :: node_value()
+  defp parsed_values(text, options), do: text |> Blocks.parse(options) |> node_value()
+
+  @spec node_value(MDExPure.ast_node()) :: node_value()
+  defp node_value(%{nodes: nodes} = node), do: %{Map.delete(node, :sourcepos) | nodes: Enum.map(nodes, &node_value/1)}
+  defp node_value(node), do: Map.delete(node, :sourcepos)
 end

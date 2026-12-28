@@ -8,6 +8,7 @@ defmodule MDExPure.CommonMark.Analysis do
 
   @span_openers ["<", "`", "$", "%"]
   @span_closers [">", "`", "$", "%"]
+  @thematic_break_length 3
 
   @emphasis [
     MDEx.Emph,
@@ -30,12 +31,13 @@ defmodule MDExPure.CommonMark.Analysis do
   @typedoc """
   What comrak's `Blanks` knows of a document: which inline containers write
   nothing (`false`) or only line breaks (`true`), the line breaks that lead or
-  trail their block, and the footnote definitions written without a label.
+  trail their block, and the footnote definitions and block directives of
+  which only the children are written.
   """
   @type blanks :: %{
           comments: boolean(),
           empty_links: boolean(),
-          unlabelled: MapSet.t(Tree.id()),
+          unwrapped: MapSet.t(Tree.id()),
           containers: %{optional(Tree.id()) => boolean()},
           leading: MapSet.t(Tree.id()),
           trailing: MapSet.t(Tree.id())
@@ -60,18 +62,23 @@ defmodule MDExPure.CommonMark.Analysis do
     footnote_spans = if extension.footnotes, do: spanned_footnote_names(tree), else: empty_spans()
     footnote_references = if options.parse.leave_footnote_definitions, do: referenced_footnote_names(tree), else: MapSet.new()
     unlabelled = unlabelled_footnote_definitions(tree, options, footnote_spans, footnote_references)
+    unwrapped = MapSet.union(unlabelled, unwritten_block_directives(tree, options))
+    blanks = blanks(tree, extension.ofm_comments, ignores_empty_links?(options), unwrapped)
 
     %{
       footnote_labels: if(extension.footnotes, do: written_footnote_labels(tree, options, footnote_spans, footnote_references), else: MapSet.new()),
       footnote_references: footnote_references,
       footnote_spans: footnote_spans,
-      directive_fences: if(extension.block_directive, do: directive_fences(tree), else: %{}),
-      blanks: blanks(tree, extension.ofm_comments, options.render.ignore_empty_links, unlabelled),
+      directive_fences: if(extension.block_directive, do: directive_fences(tree, unwrapped), else: %{}),
+      blanks: blanks,
       links_holding_links: links_holding_links,
-      rebulleted_lists: rebulleted_lists(tree, bullet(options.render.list_style)),
+      rebulleted_lists: rebulleted_lists(tree, options, blanks),
       encoded_autolinks: encoded_autolinks
     }
   end
+
+  @spec ignores_empty_links?(options()) :: boolean()
+  def ignores_empty_links?(options), do: options.parse.ignore_empty_links or options.render.ignore_empty_links
 
   @spec bullet(:dash | :plus | :star) :: ?- | ?+ | ?*
   def bullet(:dash), do: ?-
@@ -87,23 +94,37 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec fold(binary()) :: binary()
   def fold(name), do: Strings.normalize_label(name, :fold)
 
-  @spec directive_fences(Tree.t()) :: %{optional(Tree.id()) => pos_integer()}
-  defp directive_fences(tree), do: tree |> fence_run(0, %{}) |> elem(1)
+  @spec unwritten_block_directives(Tree.t(), options()) :: MapSet.t(Tree.id())
+  defp unwritten_block_directives(tree, options) do
+    for id <- Tree.descendants(tree, 0),
+        %MDEx.BlockDirective{info: info} <- [Tree.value(tree, id)],
+        not options.extension.block_directive or Strings.blank?(info),
+        into: MapSet.new(),
+        do: id
+  end
 
-  @spec fence_run(Tree.t(), Tree.id(), %{optional(Tree.id()) => pos_integer()}) :: {non_neg_integer(), %{optional(Tree.id()) => pos_integer()}}
-  defp fence_run(tree, id, fences) do
+  @spec directive_fences(Tree.t(), MapSet.t(Tree.id())) :: %{optional(Tree.id()) => pos_integer()}
+  defp directive_fences(tree, unwrapped), do: tree |> fence_run(0, unwrapped, %{}) |> elem(1)
+
+  @spec fence_run(Tree.t(), Tree.id(), MapSet.t(Tree.id()), %{optional(Tree.id()) => pos_integer()}) ::
+          {non_neg_integer(), %{optional(Tree.id()) => pos_integer()}}
+  defp fence_run(tree, id, unwrapped, fences) do
     {inner, fences} =
       tree
       |> Tree.children(id)
       |> Enum.reduce({0, fences}, fn child, {inner, fences} ->
-        {run, fences} = fence_run(tree, child, fences)
+        {run, fences} = fence_run(tree, child, unwrapped, fences)
         {max(inner, run), fences}
       end)
 
     case Tree.value(tree, id) do
       %MDEx.BlockDirective{fence_length: fence_length} ->
-        fence = max(3, fence_length) |> max(inner + 1)
-        {fence, Map.put(fences, id, fence)}
+        if MapSet.member?(unwrapped, id) do
+          {inner, fences}
+        else
+          fence = max(3, fence_length) |> max(inner + 1)
+          {fence, Map.put(fences, id, fence)}
+        end
 
       node ->
         {max(inner, literal_colon_run(node)), fences}
@@ -489,35 +510,47 @@ defmodule MDExPure.CommonMark.Analysis do
 
   defp bare_value?(rest), do: rest == <<>>
 
-  @spec rebulleted_lists(Tree.t(), byte()) :: MapSet.t(Tree.id())
-  defp rebulleted_lists(tree, bullet) do
+  @spec rebulleted_lists(Tree.t(), options(), blanks()) :: MapSet.t(Tree.id())
+  defp rebulleted_lists(tree, options, blanks) do
     for id <- Tree.descendants(tree, 0),
-        %MDEx.CodeBlock{fenced: false, literal: literal} <- [Tree.value(tree, id)],
-        follows_marker?(tree, id),
-        continues_bullets?(literal, bullet),
-        item = Tree.parent(tree, id),
+        %MDEx.CodeBlock{literal: literal} = code <- [Tree.value(tree, id)],
+        item = marked_item(tree, blanks, id),
+        keeps_default_info_off?(code, code, options),
+        continues_thematic_break?(literal, bullet(options.render.list_style), bullets_on_line(tree, blanks, item)),
         list = Tree.parent(tree, item),
-        list != nil and Tree.is?(tree, list, MDEx.List),
+        Tree.is?(tree, list, MDEx.List),
         into: MapSet.new(),
         do: list
   end
 
-  @spec continues_bullets?(binary(), byte()) :: boolean()
-  defp continues_bullets?(literal, bullet) do
+  @spec continues_thematic_break?(binary(), byte(), non_neg_integer()) :: boolean()
+  defp continues_thematic_break?(literal, bullet, bullets_before) do
     [line | _] = :binary.split(literal, ["\r", "\n"])
-    String.contains?(line, <<bullet>>) and for(<<byte <- line>>, do: byte == bullet or byte in [?\s, ?\t]) |> Enum.all?()
+    bullets = length(:binary.matches(line, <<bullet>>))
+
+    bullet in [?-, ?*] and bullets > 0 and bullets_before + bullets >= @thematic_break_length and
+      line |> :binary.replace(<<bullet>>, "", [:global]) |> Strings.blank?()
   end
 
-  @spec follows_marker?(Tree.t(), Tree.id()) :: boolean()
-  def follows_marker?(tree, id) do
-    Tree.previous_sibling(tree, id) == nil and
-      Tree.is?(tree, Tree.parent(tree, id), [MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionDetails])
+  @doc """
+  Whether the code block of `node` is written indented because a fence without
+  an info string would get `parse: [default_info_string: info]`.
+  """
+  @spec keeps_default_info_off?(
+          MDExPure.ast_node(),
+          %{:fenced => boolean(), :info => binary(), :literal => binary(), optional(atom()) => term()},
+          options()
+        ) :: boolean()
+  def keeps_default_info_off?(node, %{fenced: fenced, info: info, literal: literal}, options) do
+    not (fenced or Strings.blank_to_line_end?(literal)) and info == "" and
+      Strings.trim_slice(options.parse.default_info_string || "") != "" and not options.render.prefer_fenced and
+      not (options.extension.fenced_code_attributes and attributes?(node))
   end
 
   @spec blanks(Tree.t(), boolean(), boolean(), MapSet.t(Tree.id())) :: blanks()
-  defp blanks(tree, comments, empty_links, unlabelled) do
+  defp blanks(tree, comments, empty_links, unwrapped) do
     last = Tree.last_descendant(tree, 0)
-    blanks = %{comments: comments, empty_links: empty_links, unlabelled: unlabelled, containers: %{}, leading: MapSet.new(), trailing: MapSet.new()}
+    blanks = %{comments: comments, empty_links: empty_links, unwrapped: unwrapped, containers: %{}, leading: MapSet.new(), trailing: MapSet.new()}
     blanks = Enum.reduce(last..0//-1, blanks, &contain(tree, &1, &2))
 
     Enum.reduce(0..last//1, blanks, fn id, blanks ->
@@ -534,22 +567,17 @@ defmodule MDExPure.CommonMark.Analysis do
   @spec contain(Tree.t(), Tree.id(), blanks()) :: blanks()
   defp contain(tree, id, blanks) do
     kind = Tree.kind(tree, id)
-    container = kind == MDEx.Paragraph or emphasis?(kind) or kind == MDEx.Escaped
-    children = Tree.children(tree, id)
-
-    blanks =
-      if blanks.empty_links and kind == MDEx.Link and Enum.all?(children, &empty?(tree, blanks, &1)),
-        do: %{blanks | containers: Map.put(blanks.containers, id, false)},
-        else: blanks
+    container = kind == MDEx.Paragraph or emphasis?(kind) or kind == MDEx.Escaped or (blanks.empty_links and kind == MDEx.Link)
 
     if container do
-      case Enum.reduce_while(children, false, fn child, acc ->
+      case Enum.reduce_while(Tree.children(tree, id), false, fn child, acc ->
              case breaks(tree, blanks, child) do
                nil -> {:halt, nil}
                child_breaks -> {:cont, child_breaks or acc}
              end
            end) do
         nil -> blanks
+        true when kind == MDEx.SpoileredText -> blanks
         breaks -> %{blanks | containers: Map.put(blanks.containers, id, breaks)}
       end
     else
@@ -614,7 +642,14 @@ defmodule MDExPure.CommonMark.Analysis do
   def breaks?(tree, blanks, id), do: breaks(tree, blanks, id) == true
 
   @spec writes_nothing?(Tree.t(), blanks(), Tree.id()) :: boolean()
-  def writes_nothing?(tree, blanks, id), do: Tree.find_child(tree, id, :next, &(breaks(tree, blanks, &1) == nil)) == nil
+  def writes_nothing?(tree, blanks, id) do
+    if Tree.is?(tree, id, MDEx.SpoileredText),
+      do: empty?(tree, blanks, id),
+      else: Tree.find_child(tree, id, :next, &(breaks(tree, blanks, &1) == nil)) == nil
+  end
+
+  @spec unwraps?(blanks(), Tree.id()) :: boolean()
+  def unwraps?(blanks, id), do: MapSet.member?(blanks.unwrapped, id)
 
   @spec previous_content(Tree.t(), blanks(), Tree.id()) :: Tree.id() | nil
   def previous_content(tree, blanks, id), do: Tree.find_sibling(tree, id, :previous, &(not empty?(tree, blanks, &1)))
@@ -633,25 +668,61 @@ defmodule MDExPure.CommonMark.Analysis do
 
   @spec adjacent_block(Tree.t(), blanks(), Tree.id(), :next | :previous) :: Tree.id() | nil
   defp adjacent_block(tree, blanks, from, direction) do
-    written = &(not empty_paragraph?(tree, blanks, &1))
+    case Tree.find_sibling(tree, from, direction, &(written_block(tree, blanks, &1, direction) != nil)) do
+      nil ->
+        parent = Tree.parent(tree, from)
+        if parent != nil and unwraps?(blanks, parent), do: adjacent_block(tree, blanks, parent, direction)
 
-    held = fn sibling ->
-      if MapSet.member?(blanks.unlabelled, sibling),
-        do: Tree.find_child(tree, sibling, direction, written),
-        else: if(written.(sibling), do: sibling)
+      sibling ->
+        written_block(tree, blanks, sibling, direction)
     end
+  end
 
-    adjacent =
-      case Tree.find_sibling(tree, from, direction, &(held.(&1) != nil)) do
-        nil -> nil
-        sibling -> held.(sibling)
-      end
+  @spec first_block(Tree.t(), blanks(), Tree.id()) :: Tree.id() | nil
+  def first_block(tree, blanks, id), do: tree |> Tree.children(id) |> Enum.find_value(&written_block(tree, blanks, &1, :next))
 
-    parent = Tree.parent(tree, from)
+  @spec written_block(Tree.t(), blanks(), Tree.id(), :next | :previous) :: Tree.id() | nil
+  defp written_block(tree, blanks, id, direction) do
+    cond do
+      not unwraps?(blanks, id) -> if not empty_paragraph?(tree, blanks, id), do: id
+      direction == :next -> first_block(tree, blanks, id)
+      direction == :previous -> tree |> Tree.reverse_children(id) |> Enum.find_value(&written_block(tree, blanks, &1, :previous))
+    end
+  end
 
-    if adjacent == nil and parent != nil and MapSet.member?(blanks.unlabelled, parent),
-      do: adjacent_block(tree, blanks, parent, direction),
-      else: adjacent
+  @spec written_parent(Tree.t(), blanks(), Tree.id()) :: Tree.id() | nil
+  def written_parent(tree, blanks, id) do
+    parent = Tree.parent(tree, id)
+    if parent != nil and unwraps?(blanks, parent), do: written_parent(tree, blanks, parent), else: parent
+  end
+
+  @doc """
+  The list item, task item or description details whose marker is on the line `id` starts on, or `nil`.
+  """
+  @spec marked_item(Tree.t(), blanks(), Tree.id()) :: Tree.id() | nil
+  def marked_item(tree, blanks, id) do
+    parent = Tree.parent(tree, id)
+
+    cond do
+      parent == nil or Tree.previous_sibling(tree, id) != nil -> nil
+      unwraps?(blanks, parent) -> marked_item(tree, blanks, parent)
+      Tree.is?(tree, parent, [MDEx.ListItem, MDEx.TaskItem, MDEx.DescriptionDetails]) -> parent
+      true -> nil
+    end
+  end
+
+  @spec bullets_on_line(Tree.t(), blanks(), Tree.id() | nil) :: non_neg_integer()
+  defp bullets_on_line(_tree, _blanks, nil), do: 0
+
+  defp bullets_on_line(tree, blanks, item) do
+    case Tree.value(tree, item) do
+      %MDEx.ListItem{list_type: :bullet} ->
+        list = Tree.parent(tree, item)
+        1 + bullets_on_line(tree, blanks, list && marked_item(tree, blanks, list))
+
+      _ ->
+        0
+    end
   end
 
   @spec led_block(Tree.t(), blanks(), Tree.id()) :: Tree.id() | nil

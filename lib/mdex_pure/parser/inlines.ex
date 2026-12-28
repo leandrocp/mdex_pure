@@ -31,12 +31,11 @@ defmodule MDExPure.Parser.Inlines do
   alias MDExPure.{Entity, Scanners, Strings}
 
   alias MDEx.{Math, ShortCode, Text}
-  alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Cjk, Comments, InlineFootnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
+  alias MDExPure.Parser.{Attributes, Autolink, BlockIds, Cjk, Comments, Footnotes, PhoenixHeex, Shortcodes, Spx, Table, Wikilink}
   alias MDExPure.Parser.Math, as: MathScan
   alias MDExPure.Unicode
 
   @maxbackticks 80
-  @max_inline_footnote_depth 5
   @max_link_label_length 1000
   @max_link_destination_parens 32
 
@@ -85,8 +84,6 @@ defmodule MDExPure.Parser.Inlines do
     escaped_pipes: {},
     footnotes: nil,
     inline_footnotes: false,
-    footnote_depth: 0,
-    bracket_closers: nil,
     brackets: [],
     depth: 0,
     dead_link_openers: 0,
@@ -112,15 +109,16 @@ defmodule MDExPure.Parser.Inlines do
   @typedoc """
   What the inline parses of a document share: the link reference definitions by
   normalized label and the bytes of them expanded so far, as in comrak's
-  `RefMap`, and its `FootnoteDefs`, which is the number of the next inline
-  footnote and the definitions made for the ones read so far, last first.
+  `RefMap`, and its `FootnoteDefs`, which is how many inline footnotes were
+  opened and the definitions made for the ones closed so far, last first, each
+  with the number of its opener.
   """
   @type refmap :: %{
           map: %{optional(binary()) => link_reference()},
           max_ref_size: non_neg_integer(),
           ref_size: non_neg_integer(),
-          footnote_next: pos_integer(),
-          footnote_defs: [MDEx.FootnoteDefinition.t()]
+          footnotes_opened: non_neg_integer(),
+          footnote_defs: [{order :: pos_integer(), MDEx.FootnoteDefinition.t()}]
         }
 
   @typedoc "A link reference definition as `parse_reference_inline/1` reads it, with the label as written."
@@ -220,11 +218,14 @@ defmodule MDExPure.Parser.Inlines do
 
   @typep resolved_token :: text_token() | escaped_token() | quote_token() | node_token()
 
-  @typep bracket :: {image :: boolean(), position :: offset(), bracket_after :: boolean(), opener :: text_token(), outer :: [token()]}
+  @typep bracket_kind :: :link | :image | {:inline_footnote, order :: pos_integer(), dead_link_openers :: non_neg_integer()}
+
+  @typep bracket :: {bracket_kind(), position :: offset(), bracket_after :: boolean(), opener :: text_token(), outer :: [token()]}
 
   @typep walk :: {offset(), offset()}
 
-  @typep autolink_match :: (binary(), offset(), boolean(), Autolink.state() -> {Autolink.match() | nil, Autolink.state()})
+  @typep autolink_match :: (binary(), offset(), relaxed :: boolean(), in_footnote :: boolean(), Autolink.state() ->
+                              {Autolink.match() | nil, Autolink.state()})
 
   @typep backticks :: %{optional(pos_integer()) => offset()}
 
@@ -276,8 +277,6 @@ defmodule MDExPure.Parser.Inlines do
            escaped_pipes: Table.positions(),
            footnotes: footnotes() | nil,
            inline_footnotes: boolean(),
-           footnote_depth: non_neg_integer(),
-           bracket_closers: %{optional(offset()) => offset()} | nil,
            brackets: [bracket()],
            depth: non_neg_integer(),
            dead_link_openers: non_neg_integer(),
@@ -344,7 +343,7 @@ defmodule MDExPure.Parser.Inlines do
   the byte size of the document or `MAX_REF_SIZE_FLOOR`, whichever is larger.
   """
   @spec new_refmap(non_neg_integer()) :: refmap()
-  def new_refmap(max_ref_size), do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0, footnote_next: 1, footnote_defs: []}
+  def new_refmap(max_ref_size), do: %{map: %{}, max_ref_size: max_ref_size, ref_size: 0, footnotes_opened: 0, footnote_defs: []}
 
   @doc """
   Adds a link reference definition under its normalized label. The first definition of a label wins.
@@ -437,7 +436,7 @@ defmodule MDExPure.Parser.Inlines do
       relaxed_autolinks: Map.get(parse, :relaxed_autolinks, false),
       relaxed_tasklist_matching: Map.get(parse, :relaxed_tasklist_matching, false),
       keeps_escaped: Map.get(parse, :escaped_char_spans, false) or Map.get(render, :escaped_char_spans, false),
-      ignore_empty_links: Map.get(render, :ignore_empty_links, false)
+      ignore_empty_links: Map.get(parse, :ignore_empty_links, false) or Map.get(render, :ignore_empty_links, false)
     }
   end
 
@@ -516,11 +515,14 @@ defmodule MDExPure.Parser.Inlines do
   defp parse_subject(subject, task, last) do
     {subject, tokens} = parse_inline(subject, 0, [])
 
-    tokens = Enum.reduce(subject.brackets, tokens, fn {_image, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
+    tokens = Enum.reduce(subject.brackets, tokens, fn {_kind, _position, _bracket_after, opener, outer}, tokens -> splice(tokens, opener, outer) end)
 
-    post = if subject.post, do: {if(subject.autolink, do: subject.relaxed_autolinks), subject.escaped_pipes}
-    {process_emphasis(flatten(last ++ tokens, []), post, task, subject), subject}
+    {process_emphasis(flatten(last ++ tokens, []), post(subject), task, subject), subject}
   end
+
+  @spec post(t()) :: post() | nil
+  defp post(%{post: false}), do: nil
+  defp post(subject), do: {if(subject.autolink, do: subject.relaxed_autolinks), subject.escaped_pipes}
 
   @spec parse_inline(t(), offset(), [token()]) :: {t(), [token()]}
   defp parse_inline(%{len: len} = subject, pos, tokens) when pos >= len, do: {subject, tokens}
@@ -550,9 +552,9 @@ defmodule MDExPure.Parser.Inlines do
         ?{ when subject.phoenix_heex -> handle_heex_inline(subject, pos, tokens, &handle_byte/3)
         ?$ when subject.math_dollars or subject.math_code -> handle_dollars(subject, pos, tokens)
         ?% when subject.ofm_comments -> handle_ofm_comment(subject, pos, tokens)
-        ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/4, "", &handle_shortcodes_colon/3)
+        ?: when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.url_match/5, "", &handle_shortcodes_colon/3)
         ?: when subject.shortcodes -> handle_shortcodes_colon(subject, pos, tokens)
-        ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/4, "http://", &handle_byte/3)
+        ?w when subject.autolink -> handle_autolink(subject, pos, tokens, &Autolink.www_match/5, "http://", &handle_byte/3)
         ?- when smart -> handle_hyphen(subject, pos, tokens)
         ?. when smart -> handle_period(subject, pos, tokens)
         ?> when smart -> handle_guillemet_close(subject, pos, tokens)
@@ -574,7 +576,7 @@ defmodule MDExPure.Parser.Inlines do
       end
 
     case wikilink do
-      nil -> push_bracket(subject, false, {:text, sourcepos(subject, pos, pos), "["}, pos + 1, tokens)
+      nil -> push_bracket(subject, :link, {:text, sourcepos(subject, pos, pos), "["}, pos + 1, tokens)
       {subject, pos, node} -> {subject, pos, [{:node, node} | tokens]}
     end
   end
@@ -597,7 +599,7 @@ defmodule MDExPure.Parser.Inlines do
   defp handle_image_opener(%{input: input} = subject, pos, tokens) do
     case input do
       <<_::binary-size(^pos), "![^", _::binary>> -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
-      <<_::binary-size(^pos), "![", _::binary>> -> push_bracket(subject, true, {:text, sourcepos(subject, pos, pos + 1), "!["}, pos + 2, tokens)
+      <<_::binary-size(^pos), "![", _::binary>> -> push_bracket(subject, :image, {:text, sourcepos(subject, pos, pos + 1), "!["}, pos + 2, tokens)
       _ -> {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "!"} | tokens]}
     end
   end
@@ -679,11 +681,14 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   @spec handle_autolink(t(), offset(), [token()], autolink_match(), binary(), handler()) :: step()
-  defp handle_autolink(%{brackets: [_ | _], relaxed_autolinks: false} = subject, pos, tokens, _match, _prefix, otherwise),
-    do: otherwise.(subject, pos, tokens)
+  defp handle_autolink(%{brackets: [{kind, _, _, _, _} | _], relaxed_autolinks: false} = subject, pos, tokens, _match, _prefix, otherwise)
+       when kind in [:link, :image],
+       do: otherwise.(subject, pos, tokens)
 
   defp handle_autolink(%{input: input, relaxed_autolinks: relaxed} = subject, pos, tokens, match, prefix, otherwise) do
-    case match.(input, pos, relaxed, subject.autolink_state) do
+    in_footnote = match?([{{:inline_footnote, _order, _dead_link_openers}, _, _, _, _} | _], subject.brackets)
+
+    case match.(input, pos, relaxed, in_footnote, subject.autolink_state) do
       {nil, state} ->
         otherwise.(%{subject | autolink_state: state}, pos, tokens)
 
@@ -821,7 +826,7 @@ defmodule MDExPure.Parser.Inlines do
     else
       pos = endpos + 2
       literal = binary_part(input, content_start, endpos - content_start)
-      math = %Math{dollar_math: true, display_math: display, literal: literal, sourcepos: sourcepos(subject, startpos, pos - 1)}
+      math = %Math{dollar_math: true, display_math: display, latex: true, literal: literal, sourcepos: sourcepos(subject, startpos, pos - 1)}
       {subject, math} = adjust_node_newlines(subject, math, pos, pos - startpos - 2, 2)
       {subject, math, pos}
     end
@@ -871,100 +876,81 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   @spec handle_caret(t(), offset(), [token()]) :: step()
-  defp handle_caret(%{input: input, footnote_depth: depth} = subject, pos, tokens) do
+  defp handle_caret(%{input: input} = subject, pos, tokens) do
     case input do
-      <<_::binary-size(^pos), "^[", _::binary>> when depth < @max_inline_footnote_depth -> handle_inline_footnote(subject, pos, tokens)
-      _ when subject.superscript -> handle_delim(subject, pos, tokens, ?^)
-      _ -> handle_byte(subject, pos, tokens)
+      <<_::binary-size(^pos), "^[", _::binary>> ->
+        subject = update_in(subject.refmap.footnotes_opened, &(&1 + 1))
+        kind = {:inline_footnote, subject.refmap.footnotes_opened, subject.dead_link_openers}
+        push_bracket(subject, kind, {:text, sourcepos(subject, pos, pos + 1), "^["}, pos + 2, tokens)
+
+      _ when subject.superscript ->
+        handle_delim(subject, pos, tokens, ?^)
+
+      _ ->
+        handle_byte(subject, pos, tokens)
     end
   end
 
-  @spec handle_inline_footnote(t(), offset(), [token()]) :: step()
-  defp handle_inline_footnote(%{input: input} = subject, startpos, tokens) do
-    closers = subject.bracket_closers || Map.new(InlineFootnotes.bracket_pairs(input))
-    subject = %{subject | bracket_closers: closers}
-    opener = startpos + 1
-    content_start = startpos + 2
+  @spec close_inline_footnote(t(), offset(), [token()]) :: step()
+  defp close_inline_footnote(%{brackets: [bracket | brackets], refmap: refmap} = subject, pos, tokens) do
+    {{:inline_footnote, order, dead_link_openers}, _position, _bracket_after, {:text, %Sourcepos{start: start}, _literal}, outer} = bracket
+    %Sourcepos{end: stop} = sourcepos(subject, pos, pos)
+    name = Footnotes.inline_name(order)
+    sourcepos = %Sourcepos{start: start, end: stop}
 
-    case closers do
-      %{^opener => endpos} when endpos > content_start ->
-        %{refmap: %{footnote_next: number} = refmap} = subject
-        name = "__inline_" <> Integer.to_string(number)
-        content = binary_part(input, content_start, endpos - content_start)
-        nested = footnote_subject(%{subject | refmap: %{refmap | footnote_next: number + 1}}, content, content_start)
-        {nodes, nested} = parse_subject(nested, nil, [])
-        nodes = for node <- nodes, do: Table.restore_node(node, subject.escaped_pipes)
-        subject = %{subject | refmap: nested.refmap}
-
-        if Enum.any?(nodes, &footnote_content?/1) do
-          reference = %MDEx.FootnoteReference{name: name, texts: [], ref_num: 0, ix: 0, sourcepos: sourcepos(subject, startpos, endpos)}
-          {subject, reference} = adjust_node_newlines(subject, reference, endpos + 1, endpos + 1 - startpos, 0)
-          definition = footnote_definition(name, nodes, reference.sourcepos, subject.escaped_pipes)
-          subject = update_in(subject.refmap.footnote_defs, &[definition | &1])
-          {subject, endpos + 1, [{:node, reference} | tokens]}
-        else
-          handle_byte(subject, startpos, tokens)
-        end
-
-      _unclosed_or_empty ->
-        handle_byte(subject, startpos, tokens)
-    end
-  end
-
-  @spec footnote_subject(t(), binary(), offset()) :: t()
-  defp footnote_subject(subject, content, content_start) do
-    adjusted_line = subject.line - subject.block_line
-    first = content_start + subject.column_offset + subject.line_offset
-    following = for index <- 1..length(:binary.matches(content, "\n"))//1, do: elem(subject.line_offsets, adjusted_line + index)
-
-    %{
-      subject
-      | input: content,
-        len: byte_size(content),
-        block_line: subject.line,
-        line_offsets: List.to_tuple([first | following]),
-        column_offset: 0,
-        line_offset: 0,
-        footnote_depth: subject.footnote_depth + 1,
-        bracket_closers: nil,
-        before_char_walk: {0, 0},
-        two_before_char_walk: {0, 0},
-        after_char_walk: nil,
-        heex_marks: nil,
-        rejected_attribute_openers: MapSet.new(),
-        autolink_state: Autolink.new(),
-        brackets: [],
-        depth: 0,
-        dead_link_openers: 0,
-        backticks: %{},
-        scanned_for_backticks: false,
-        unclosed_cdata: nil,
-        unclosed_declaration: nil,
-        unclosed_pi: nil,
-        unclosed_comment: nil,
-        unclosed_latex_inline: nil,
-        unclosed_latex_display: nil
+    definition = %MDEx.FootnoteDefinition{
+      name: name,
+      total_references: 0,
+      nodes: tokens |> trim_end() |> flatten([]) |> trim_start() |> footnote_paragraph(subject),
+      sourcepos: %Sourcepos{
+        start: Table.restore_block_start(subject.escaped_pipes, start),
+        end: Table.restore_position(subject.escaped_pipes, stop)
+      }
     }
+
+    refmap = %{refmap | footnote_defs: [{order, definition} | refmap.footnote_defs]}
+    subject = %{subject | refmap: refmap, brackets: brackets, depth: subject.depth - 1, dead_link_openers: dead_link_openers}
+    {subject, pos + 1, [{:node, %MDEx.FootnoteReference{name: name, texts: [], ref_num: 0, ix: 0, sourcepos: sourcepos}} | outer]}
   end
 
-  @spec footnote_content?(inline()) :: boolean()
-  defp footnote_content?(%Text{literal: literal}), do: not whitespace?(literal)
-  defp footnote_content?(%SoftBreak{}), do: false
-  defp footnote_content?(%LineBreak{}), do: false
-  defp footnote_content?(_node), do: true
+  @spec footnote_paragraph([scanned_token()], t()) :: [MDEx.Paragraph.t()]
+  defp footnote_paragraph([], _subject), do: []
 
-  @spec whitespace?(binary()) :: boolean()
-  defp whitespace?(<<char::utf8, rest::binary>>) when Strings.is_whitespace(char), do: whitespace?(rest)
-  defp whitespace?(rest), do: rest == <<>>
-
-  @spec footnote_definition(binary(), [inline()], Sourcepos.t(), Table.positions()) :: MDEx.FootnoteDefinition.t()
-  defp footnote_definition(name, nodes, %Sourcepos{start: {line, column} = start, end: stop}, escaped_pipes) do
-    %{sourcepos: %Sourcepos{end: content_end}} = List.last(nodes)
-    paragraph_start = Table.restore_block_start(escaped_pipes, {line, column + 2})
-    paragraph = %MDEx.Paragraph{nodes: nodes, sourcepos: %Sourcepos{start: paragraph_start, end: content_end}}
-    sourcepos = %Sourcepos{start: Table.restore_block_start(escaped_pipes, start), end: Table.restore_position(escaped_pipes, stop)}
-    %MDEx.FootnoteDefinition{name: name, total_references: 0, nodes: [paragraph], sourcepos: sourcepos}
+  defp footnote_paragraph([first | _] = tokens, %{escaped_pipes: escaped_pipes} = subject) do
+    nodes = for node <- process_emphasis(tokens, post(subject), nil, subject), do: Table.restore_node(node, escaped_pipes)
+    %{sourcepos: %Sourcepos{end: stop}} = List.last(nodes)
+    [%MDEx.Paragraph{nodes: nodes, sourcepos: %Sourcepos{start: Table.restore_block_start(escaped_pipes, token_start(first)), end: stop}}]
   end
+
+  @spec token_start(scanned_token()) :: position()
+  defp token_start({:node, %{sourcepos: %Sourcepos{start: start}}}), do: start
+  defp token_start({:delim, start, _stop, _byte, _can_open, _can_close, line, base}), do: {line, start + 1 + base}
+  defp token_start({:escaped, %Sourcepos{start: {line, column}}, _literal}), do: {line, column - 1}
+  defp token_start({:text, %Sourcepos{start: start}, _literal}), do: start
+
+  @spec trim_start([scanned_token()]) :: [scanned_token()]
+  defp trim_start([{:node, %break{}} | tokens]) when break in [SoftBreak, LineBreak], do: trim_start(tokens)
+
+  defp trim_start([{:text, %Sourcepos{start: {line, column}} = sourcepos, literal} | tokens]) do
+    case Strings.ltrim_space_or_tab(literal) do
+      "" -> trim_start(tokens)
+      trimmed -> [{:text, %{sourcepos | start: {line, column + byte_size(literal) - byte_size(trimmed)}}, trimmed} | tokens]
+    end
+  end
+
+  defp trim_start(tokens), do: tokens
+
+  @spec trim_end([token()]) :: [token()]
+  defp trim_end([{:node, %break{}} | tokens]) when break in [SoftBreak, LineBreak], do: trim_end(tokens)
+
+  defp trim_end([{:text, %Sourcepos{end: {line, column}} = sourcepos, literal} | tokens]) do
+    case Strings.rtrim_space_or_tab(literal) do
+      "" -> trim_end(tokens)
+      trimmed -> [{:text, %{sourcepos | end: {line, column - byte_size(literal) + byte_size(trimmed)}}, trimmed} | tokens]
+    end
+  end
+
+  defp trim_end(tokens), do: tokens
 
   @spec handle_code_math(t(), offset()) :: math_scan()
   defp handle_code_math(%{input: input} = subject, startpos) do
@@ -991,16 +977,9 @@ defmodule MDExPure.Parser.Inlines do
         text = sourcepos(subject, startpos + 1, startpos + 1)
 
         token =
-          cond do
-            subject.keeps_escaped ->
-              {:node, %Escaped{nodes: [%Text{literal: <<byte>>, sourcepos: text}], sourcepos: sourcepos(subject, startpos, startpos + 1)}}
-
-            subject.post ->
-              {:escaped, text, <<byte>>}
-
-            true ->
-              {:text, text, <<byte>>}
-          end
+          if subject.keeps_escaped,
+            do: {:node, %Escaped{nodes: [%Text{literal: <<byte>>, sourcepos: text}], sourcepos: sourcepos(subject, startpos, startpos + 1)}},
+            else: {:escaped, text, <<byte>>}
 
         {subject, startpos + 2, [token | tokens]}
 
@@ -1324,12 +1303,11 @@ defmodule MDExPure.Parser.Inlines do
       cond do
         byte == ?~ and quotes.subscript and use_delims == 1 -> %Subscript{nodes: nodes, sourcepos: sourcepos}
         byte == ?~ and quotes.strikethrough -> %Strikethrough{nodes: nodes, sourcepos: sourcepos}
-        byte == ?~ -> %EscapedTag{literal: :binary.copy("~", use_delims), nodes: nodes, sourcepos: sourcepos}
+        byte == ?~ -> %EscapedTag{literal: "~~", nodes: nodes, sourcepos: sourcepos}
         byte == ?^ -> %Superscript{nodes: nodes, sourcepos: sourcepos}
         byte == ?= -> %Highlight{nodes: nodes, sourcepos: sourcepos}
         byte == ?+ -> %Insert{nodes: nodes, sourcepos: sourcepos}
-        byte == ?| and use_delims == 2 -> %SpoileredText{nodes: nodes, sourcepos: sourcepos}
-        byte == ?| -> %EscapedTag{literal: "|", nodes: nodes, sourcepos: sourcepos}
+        byte == ?| -> %SpoileredText{nodes: nodes, sourcepos: sourcepos}
         byte == ?_ and quotes.underline and use_delims == 2 -> %Underline{nodes: nodes, sourcepos: sourcepos}
         use_delims == 1 -> %Emph{nodes: nodes, sourcepos: sourcepos}
         true -> %Strong{nodes: nodes, sourcepos: sourcepos}
@@ -1356,19 +1334,21 @@ defmodule MDExPure.Parser.Inlines do
 
   @spec find_opener([entry()], closer(), offset(), [entry()]) :: {entry(), between :: [entry()], below :: [entry()]} | nil
   defp find_opener(
-         [{{opener_byte, opener_position, opener_length, _count, _start, opener_can_close, _line, _base}, _tokens} = entry | stack],
+         [{{opener_byte, opener_position, opener_length, opener_count, _start, opener_can_close, _line, _base}, _tokens} = entry | stack],
          closer,
          openers_bottom,
          between
        )
        when opener_position >= openers_bottom do
-    {byte, _position, length, _count, can_open, _line, _base} = closer
+    {byte, _position, length, count, can_open, _line, _base} = closer
 
     odd_match =
-      byte != ?| and (can_open or opener_can_close) and rem(opener_length + length, 3) == 0 and
+      byte in [?*, ?_, ?~] and (can_open or opener_can_close) and rem(opener_length + length, 3) == 0 and
         not (rem(opener_length, 3) == 0 and rem(length, 3) == 0)
 
-    if opener_byte == byte and not odd_match,
+    lone_pipe = byte == ?| and (opener_count < 2 or count < 2)
+
+    if opener_byte == byte and not odd_match and not lone_pipe,
       do: {entry, between, stack},
       else: find_opener(stack, closer, openers_bottom, [entry | between])
   end
@@ -1531,19 +1511,19 @@ defmodule MDExPure.Parser.Inlines do
     end
   end
 
-  @spec push_bracket(t(), image :: boolean(), text_token(), offset(), [token()]) :: step()
-  defp push_bracket(%{brackets: brackets, depth: depth} = subject, image, opener, pos, tokens) do
+  @spec push_bracket(t(), bracket_kind(), text_token(), offset(), [token()]) :: step()
+  defp push_bracket(%{brackets: brackets, depth: depth} = subject, kind, opener, pos, tokens) do
     brackets =
       case brackets do
-        [{last_image, position, _bracket_after, last_opener, outer} | rest] -> [{last_image, position, true, last_opener, outer} | rest]
+        [{last_kind, position, _bracket_after, last_opener, outer} | rest] -> [{last_kind, position, true, last_opener, outer} | rest]
         [] -> []
       end
 
-    {%{subject | brackets: [{image, pos, false, opener, tokens} | brackets], depth: depth + 1}, pos, []}
+    {%{subject | brackets: [{kind, pos, false, opener, tokens} | brackets], depth: depth + 1}, pos, []}
   end
 
   @spec pop_bracket(t(), [token()]) :: {t(), [token(), ...]}
-  defp pop_bracket(%{brackets: [{_image, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject, tokens) do
+  defp pop_bracket(%{brackets: [{_kind, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject, tokens) do
     {%{subject | brackets: brackets, depth: depth - 1, dead_link_openers: min(subject.dead_link_openers, depth - 1)}, splice(tokens, opener, outer)}
   end
 
@@ -1559,8 +1539,12 @@ defmodule MDExPure.Parser.Inlines do
   @spec handle_close_bracket(t(), offset(), [token()]) :: step()
   defp handle_close_bracket(%{brackets: []} = subject, pos, tokens), do: {subject, pos + 1, [{:text, sourcepos(subject, pos, pos), "]"} | tokens]}
 
-  defp handle_close_bracket(%{input: input, len: len, brackets: [{image, position, bracket_after, _opener, _outer} | _]} = subject, pos, tokens) do
+  defp handle_close_bracket(%{brackets: [{{:inline_footnote, _, _}, _, _, _, _} | _]} = subject, pos, tokens),
+    do: close_inline_footnote(subject, pos, tokens)
+
+  defp handle_close_bracket(%{input: input, len: len, brackets: [{kind, position, bracket_after, _opener, _outer} | _]} = subject, pos, tokens) do
     initial_pos = pos + 1
+    image = kind == :image
 
     with true <- image or subject.depth > subject.dead_link_openers,
          true <- image or not subject.ignore_empty_links or Enum.any?(tokens, &non_blank?/1),
@@ -1575,19 +1559,15 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   @spec non_blank?(token()) :: boolean()
-  defp non_blank?({:text, _sourcepos, literal}), do: not blank_to_line_end?(literal)
+  defp non_blank?({:text, _sourcepos, literal}), do: not Strings.blank?(literal)
+  defp non_blank?({:node, %break{}}) when break in [SoftBreak, LineBreak], do: false
   defp non_blank?(_token), do: true
-
-  @spec blank_to_line_end?(binary()) :: boolean()
-  defp blank_to_line_end?(<<byte, rest::binary>>) when byte == ?\s or byte == ?\t, do: blank_to_line_end?(rest)
-  defp blank_to_line_end?(<<byte, _::binary>>) when byte == ?\n or byte == ?\r, do: true
-  defp blank_to_line_end?(rest), do: rest == <<>>
 
   @spec footnote_reference(t(), offset(), offset(), bracket_after :: boolean()) :: step() | nil
   defp footnote_reference(%{footnotes: footnotes, input: input} = subject, pos, position, false) when footnotes != nil do
     with <<?^, label::binary>> <- binary_part(input, position, pos - position),
          true <- MapSet.member?(footnotes, Strings.normalize_label(label)) do
-      %{brackets: [{_image, _position, _bracket_after, {:text, %Sourcepos{start: start}, _literal}, outer} | brackets], depth: depth} = subject
+      %{brackets: [{_kind, _position, _bracket_after, {:text, %Sourcepos{start: start}, _literal}, outer} | brackets], depth: depth} = subject
       %Sourcepos{end: stop} = sourcepos(subject, pos, pos)
 
       reference = %MDEx.FootnoteReference{
@@ -1656,7 +1636,7 @@ defmodule MDExPure.Parser.Inlines do
 
   @spec close_bracket_match(t(), [token()], url :: binary(), title :: binary(), offset(), offset()) :: step()
   defp close_bracket_match(
-         %{brackets: [{image, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject,
+         %{brackets: [{kind, _position, _bracket_after, opener, outer} | brackets], depth: depth} = subject,
          tokens,
          url,
          title,
@@ -1668,14 +1648,14 @@ defmodule MDExPure.Parser.Inlines do
     sourcepos = %Sourcepos{start: start, end: {subject.line, pos + subject.column_offset + subject.line_offset}}
 
     node =
-      if image,
+      if kind == :image,
         do: %Image{nodes: nodes, url: url, title: title, sourcepos: sourcepos},
         else: %Link{nodes: nodes, url: url, title: title, sourcepos: sourcepos}
 
     {subject, node} = adjust_node_newlines(subject, node, pos, pos - after_link_text_pos, 0)
     {subject, node, pos} = if subject.link_attributes, do: handle_potential_attribute(subject, node, pos), else: {subject, node, pos}
     depth = depth - 1
-    dead_link_openers = if image, do: min(subject.dead_link_openers, depth), else: depth
+    dead_link_openers = if kind == :image, do: min(subject.dead_link_openers, depth), else: depth
 
     {%{subject | brackets: brackets, depth: depth, dead_link_openers: dead_link_openers}, pos, [{:node, node} | outer]}
   end
@@ -1766,7 +1746,7 @@ defmodule MDExPure.Parser.Inlines do
       {start, 1} ->
         pos = take_while(input, start, ?`)
         numticks = pos - start
-        backticks = if numticks <= @maxbackticks, do: Map.put(backticks, numticks, start), else: backticks
+        backticks = if numticks <= @maxbackticks and not subject.scanned_for_backticks, do: Map.put(backticks, numticks, start), else: backticks
 
         if numticks == openticklength,
           do: {pos, %{subject | backticks: backticks}},
@@ -1864,8 +1844,8 @@ defmodule MDExPure.Parser.Inlines do
     right_flanking = not before_whitespace and (ignore_punctuation or not right_before or after_whitespace or after_punctuation)
 
     cond do
-      byte == ?| and pos - startpos >= 2 ->
-        {subject, pos, true, true}
+      byte == ?| ->
+        {subject, pos, pos - startpos >= 2, pos - startpos >= 2}
 
       byte == ?_ ->
         {subject, pos, left_flanking and (not right_flanking or opens_inside_word), right_flanking and (not left_flanking or after_punctuation)}

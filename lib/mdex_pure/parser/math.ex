@@ -3,6 +3,8 @@ defmodule MDExPure.Parser.Math do
 
   import MDExPure.Strings, only: [isspace: 1, isdigit: 1]
 
+  alias MDExPure.Strings
+
   @typedoc "A byte offset into the input of an inline parse."
   @type offset :: non_neg_integer()
 
@@ -10,16 +12,19 @@ defmodule MDExPure.Parser.Math do
   @type dollars :: 1 | 2
 
   @doc """
-  comrak's `is_math_block_fence`: whether `line` is `$$` and then only spaces,
-  tabs and a line ending.
+  The lines that open and close a math block, with LaTeX delimiters or with dollars.
   """
-  @spec block_fence?(binary()) :: boolean()
-  def block_fence?(<<?$, ?$, rest::binary>>), do: blank?(rest)
-  def block_fence?(_line), do: false
+  @spec block_fences(latex :: boolean()) :: {open :: binary(), close :: binary()}
+  def block_fences(true), do: {"\\[", "\\]"}
+  def block_fences(false), do: {"$$", "$$"}
 
-  @spec blank?(binary()) :: boolean()
-  defp blank?(<<byte, rest::binary>>) when isspace(byte), do: blank?(rest)
-  defp blank?(rest), do: rest == <<>>
+  @doc """
+  comrak's `is_math_block_fence`: whether `line` is the two bytes of `fence`
+  and then only spaces, tabs and a line ending.
+  """
+  @spec block_fence?(binary(), binary()) :: boolean()
+  def block_fence?(<<first, second, rest::binary>>, <<first, second>>), do: Strings.blank?(rest)
+  def block_fence?(_line, _fence), do: false
 
   @doc """
   comrak's `scan_to_closing_dollar`: the offset after the `$` or `$$` that

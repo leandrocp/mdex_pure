@@ -592,11 +592,11 @@ defmodule MDExPure.Html do
     do: if(filtered_tag?(tag), do: write(out, "&lt;" <> tag), else: write(out, literal))
 
   defp format_node(%MDEx.HtmlInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
-  defp format_node(%MDEx.HeexInline{literal: literal}, out, _context, _env), do: write(out, literal)
+  defp format_node(%MDEx.HeexInline{literal: literal}, out, context, _env), do: raw_html(out, literal, context)
   defp format_node(%MDEx.Raw{literal: literal}, out, _context, _env), do: write(out, literal)
 
   defp format_node(%MDEx.HeexBlock{literal: literal}, out, context, env) do
-    out |> cr_beside(env.previous, context, env) |> write(literal) |> cr_beside(next_block(env.following), context, env)
+    out |> cr_beside(env.previous, context, env) |> raw_html(literal, context) |> cr_beside(next_block(env.following), context, env)
   end
 
   defp format_node(%MDEx.SoftBreak{} = node, out, %{hardbreaks: true} = context, _env) do

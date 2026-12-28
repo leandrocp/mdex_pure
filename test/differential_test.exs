@@ -1291,7 +1291,7 @@ defmodule MDExPure.DifferentialTest do
           [render: [ol_width: -1]],
           %{extension: %{tagfilter: "yes"}, render: %{unsafe: true}}
         ] do
-      assert catch_error(Reference.to_html("no link here", options))
+      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, Reference.to_html("no link here", options)}
 
       for result <- [
             MDExPure.parse_document("no link here", options),
@@ -1313,7 +1313,7 @@ defmodule MDExPure.DifferentialTest do
           [budget: [parse_time: 2 ** 64]],
           [syntax_highlight: [engine: :bogus]]
         ] do
-      assert catch_error(Reference.to_html("x", options))
+      assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, Reference.to_html("x", options)}
       assert {^options, {:error, %NimbleOptions.ValidationError{}}} = {options, MDExPure.to_html("x", options)}
     end
   end
@@ -1357,7 +1357,7 @@ defmodule MDExPure.DifferentialTest do
 
   test "an invalid option is refused before Markdown that is not valid UTF-8, as mdex_native refuses it" do
     for function <- [:parse_document, :to_html, :to_xml] do
-      assert catch_error(apply(Reference, function, [<<255>>, [extension: [table: 1]]]))
+      assert {:error, %NimbleOptions.ValidationError{}} = apply(Reference, function, [<<255>>, [extension: [table: 1]]])
       assert {:error, %NimbleOptions.ValidationError{}} = apply(MDExPure, function, [<<255>>, [extension: [table: 1]]])
     end
   end
@@ -1819,9 +1819,9 @@ defmodule MDExPure.DifferentialTest do
     end
   end
 
-  test "mdex_native raises for nodes that are an improper list" do
+  test "mdex_native refuses nodes that are an improper list" do
     for document <- @improper_documents, function <- [:to_html, :to_xml, :to_markdown] do
-      assert Reference.invalid_documents(function, [[document, []]]) == [:raised]
+      assert Reference.invalid_documents(function, [[document, []]]) == [true]
     end
   end
 

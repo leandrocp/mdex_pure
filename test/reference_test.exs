@@ -6,10 +6,10 @@ defmodule MDExPure.ReferenceTest do
 
   @no_known_failures %{html: %{}}
 
-  test "comrak runs 2,281 examples" do
+  test "comrak runs 2,661 examples" do
     examples = Fixtures.examples()
 
-    assert length(examples) == 2285
+    assert length(examples) == 2665
     assert Enum.count(examples, & &1.disabled) == 4
   end
 

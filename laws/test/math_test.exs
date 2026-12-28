@@ -3,6 +3,7 @@ defmodule MDExPureLaws.MathTest do
   use Lynx.Case
 
   alias MDExPure.Parser.Math
+  alias MDExPure.Strings
 
   def boolean_and_two_bytes_when_true?(fence, line), do: fence == false or (fence == true and byte_size(line) >= 2)
 
@@ -11,11 +12,11 @@ defmodule MDExPureLaws.MathTest do
   def nil_or_after?(found, pos), do: found == nil or (is_integer(found) and found > pos)
 
   laws "block_fence?" do
-    termination_suffix &Math.blank?/1, ~LEAN"partial_fixpoint"
+    termination_suffix &Strings.blank?/1, ~LEAN"partial_fixpoint"
 
-    law block_fence_is_boolean_and_two_bytes_when_true(line),
-      requires: is_binary(line),
-      ensures: boolean_and_two_bytes_when_true?(Math.block_fence?(line), line),
+    law block_fence_is_boolean_and_two_bytes_when_true(line, fence),
+      requires: is_binary(line) and is_binary(fence),
+      ensures: boolean_and_two_bytes_when_true?(Math.block_fence?(line, fence), line),
       proof: ~LEAN"""
       have tail (bytes : List UInt8) : Lynx.Term.Bitstring.matchTail
           (.bitstring ⟨bytes.toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _)) (.atom "all") 8 = true := by
@@ -31,20 +32,20 @@ defmodule MDExPureLaws.MathTest do
           · exact .inl rfl
           · exact ih
       have blank (bytes : List UInt8) :
-          Elixir.MDExPure.Parser.Math.«blank?/1»
+          Elixir.MDExPure.Strings.«blank?/1»
               (.bitstring ⟨bytes.toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _)) = .ok (.atom "true") ∨
-          Elixir.MDExPure.Parser.Math.«blank?/1»
+          Elixir.MDExPure.Strings.«blank?/1»
               (.bitstring ⟨bytes.toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _)) = .ok (.atom "false") := by
         induction bytes with
         | nil =>
-          rw [Elixir.MDExPure.Parser.Math.«blank?/1».eq_def]
+          rw [Elixir.MDExPure.Strings.«blank?/1».eq_def]
           simp only [Lynx.Term.Bitstring.matchInteger_byte_nil, Lynx.Term.Bitstring.extract_none,
             Erlang.erlang.«==/2», Lynx.Term.true, Lynx.Term.false]
           split
           · exact .inl rfl
           · exact .inr rfl
         | cons b bytes ih =>
-          rw [Elixir.MDExPure.Parser.Math.«blank?/1».eq_def]
+          rw [Elixir.MDExPure.Strings.«blank?/1».eq_def]
           simp only [Lynx.Term.Bitstring.matchInteger_byte, Lynx.Term.Bitstring.extract_some, tail]
           rcases member (.integer b.toNat) [.integer 32, .integer 9, .integer 10, .integer 13] with
             space | other
@@ -52,7 +53,7 @@ defmodule MDExPureLaws.MathTest do
           · simp only [other, Erlang.erlang.«==/2», Lynx.Term.true, Lynx.Term.false]
             simp
             exact Classical.em _
-      cases line <;> simp [«block_fence_is_boolean_and_two_bytes_when_true:requires/1»] at requires
+      cases line <;> simp [«block_fence_is_boolean_and_two_bytes_when_true:requires/2»] at requires
       rename_i storage last valid
       rcases last with ⟨last, lastLt⟩
       cases last with
@@ -60,35 +61,57 @@ defmodule MDExPureLaws.MathTest do
       | zero =>
         obtain ⟨bytes, rfl⟩ : ∃ bytes : List UInt8, storage = ⟨bytes.toArray⟩ :=
           ⟨storage.data.toList, by simp⟩
-        change «block_fence_is_boolean_and_two_bytes_when_true:ensures/1»
-          (.bitstring ⟨bytes.toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _)) = .ok Lynx.Term.true
+        change «block_fence_is_boolean_and_two_bytes_when_true:ensures/2»
+          (.bitstring ⟨bytes.toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _)) fence = .ok Lynx.Term.true
         have refused (term : Lynx.Term) :
             «boolean_and_two_bytes_when_true?/2» (.atom "false") term = .ok Lynx.Term.true := by
           simp [«boolean_and_two_bytes_when_true?/2», Lynx.Except.orElse, Erlang.erlang.«==/2», Lynx.Term.true]
         match bytes with
         | [] =>
-          simp [«block_fence_is_boolean_and_two_bytes_when_true:ensures/1»,
-            Elixir.MDExPure.Parser.Math.«block_fence?/1», Lynx.Term.Bitstring.matchInteger_byte_nil, pure,
+          simp [«block_fence_is_boolean_and_two_bytes_when_true:ensures/2»,
+            Elixir.MDExPure.Parser.Math.«block_fence?/2», Lynx.Term.Bitstring.matchInteger_byte_nil, pure,
             Except.pure, refused]
         | [a] =>
-          simp only [«block_fence_is_boolean_and_two_bytes_when_true:ensures/1»,
-            Elixir.MDExPure.Parser.Math.«block_fence?/1», Lynx.Term.Bitstring.matchInteger_byte,
-            Lynx.Term.Bitstring.extract_some, Lynx.Term.Bitstring.matchInteger_byte_nil,
-            Lynx.Term.Bitstring.extract_none]
-          split <;> simp [pure, Except.pure, refused]
+          simp [«block_fence_is_boolean_and_two_bytes_when_true:ensures/2»,
+            Elixir.MDExPure.Parser.Math.«block_fence?/2», Lynx.Term.Bitstring.matchInteger_byte,
+            Lynx.Term.Bitstring.matchInteger_byte_nil, pure, Except.pure, refused]
         | a :: b :: rest =>
-          simp only [«block_fence_is_boolean_and_two_bytes_when_true:ensures/1»,
-            Elixir.MDExPure.Parser.Math.«block_fence?/1», Lynx.Term.Bitstring.matchInteger_byte,
+          simp only [«block_fence_is_boolean_and_two_bytes_when_true:ensures/2»,
+            Elixir.MDExPure.Parser.Math.«block_fence?/2», Lynx.Term.Bitstring.matchInteger_byte,
             Lynx.Term.Bitstring.extract_some, tail]
-          split
-          · split
-            · rcases blank rest with yes | no
-              · have size : (2 : Int) ≤ (rest.length : Int) + 1 + 1 := by omega
-                simp [yes, «boolean_and_two_bytes_when_true?/2», Lynx.Except.orElse, Lynx.Except.andAlso,
-                  Erlang.erlang.«==/2», Erlang.erlang.«byte_size/1», ByteArray.size, size, Lynx.Term.true]
-              · simp [no, refused]
-            · simp [pure, Except.pure, refused]
-          · simp [pure, Except.pure, refused]
+          have accepted : (do
+              let found ← Elixir.MDExPure.Strings.«blank?/1»
+                (.bitstring ⟨rest.toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _))
+              «boolean_and_two_bytes_when_true?/2» found
+                (.bitstring ⟨(a :: b :: rest).toArray⟩ 0 (Lynx.Term.Bitstring.valid_aligned _))) =
+              .ok Lynx.Term.true := by
+            rcases blank rest with yes | no
+            · have size : (2 : Int) ≤ (rest.length : Int) + 1 + 1 := by omega
+              simp [yes, «boolean_and_two_bytes_when_true?/2», Lynx.Except.orElse, Lynx.Except.andAlso,
+                Erlang.erlang.«==/2», Erlang.erlang.«byte_size/1», ByteArray.size, size, Lynx.Term.true]
+            · simp [no, refused]
+          obtain ⟨_, binary⟩ := requires
+          cases fence <;> simp [Erlang.erlang.«is_binary/1»] at binary
+          rename_i storage last valid
+          rcases last with ⟨last, lastLt⟩
+          cases last with
+          | succ last => simp at binary
+          | zero =>
+            obtain ⟨bytes, rfl⟩ : ∃ bytes : List UInt8, storage = ⟨bytes.toArray⟩ :=
+              ⟨storage.data.toList, by simp⟩
+            match bytes with
+            | [] => simp [Lynx.Term.Bitstring.matchInteger_byte_nil, pure, Except.pure, refused]
+            | [c] =>
+              simp [Lynx.Term.Bitstring.matchInteger_byte, Lynx.Term.Bitstring.matchInteger_byte_nil, pure,
+                Except.pure, refused]
+            | [c, d] =>
+              simp [Lynx.Term.Bitstring.matchInteger_byte, Lynx.Term.Bitstring.matchEnd_byte_nil,
+                Erlang.erlang.«=:=/2», Erlang.erlang.«and/2», Lynx.Except.guard, pure, Except.pure]
+              by_cases first : (c.toNat : Int) = a.toNat <;> by_cases second : (d.toNat : Int) = b.toNat <;>
+                simp only [first, second] <;> simp [refused, accepted]
+            | c :: d :: e :: more =>
+              simp [Lynx.Term.Bitstring.matchInteger_byte, Lynx.Term.Bitstring.matchEnd_byte, pure, Except.pure,
+                refused]
       """
   end
 

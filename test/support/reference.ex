@@ -1,6 +1,6 @@
 defmodule MDExPure.Test.Reference do
   @moduledoc """
-  What `MDExNative.Comrak` 0.3.8, built on comrak 1.4.0, returns for the calls the tests make.
+  What `MDExNative.Comrak`, built on comrak 1.5.0, returns for the calls the tests make.
 
   `mix test` reads the results recorded in `test/fixtures/reference.etf`. `mise run reference` runs the same
   tests, with `--include exhaustive`, in `reference/`, a Mix project that has mdex_native, and writes the file
@@ -89,7 +89,7 @@ defmodule MDExPure.Test.Reference do
   @doc """
   The `sanitize:` value `MDExNative.Comrak` and `MDExNative.Ammonia` take for a `sanitize:` value of `MDEx.Options`:
   every sanitize option as `MDEx.Options` validates it, sorted by key, because a keyword list is merged over ammonia's
-  own allowlists in mdex_native 0.3.8 and over `MDEx.Options.default_sanitize_options/0` in `MDEx.Options`.
+  own allowlists in `MDExNative.Comrak` and over `MDEx.Options.default_sanitize_options/0` in `MDEx.Options`.
   """
   @spec native_sanitize(MDEx.Options.sanitize_input()) :: :clean | nil | [MDEx.Options.sanitize_option()]
   def native_sanitize(sanitize) do

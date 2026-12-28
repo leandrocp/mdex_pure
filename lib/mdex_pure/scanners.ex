@@ -99,7 +99,7 @@ defmodule MDExPure.Scanners do
       ignore(string("<"))
       |> optional(string("/") |> replace(:closing))
       |> ascii_string(alnum, min: 1)
-      |> choice([replace(spacechar, :plain), replace(string(">"), :plain), replace(string("/>"), :self_closing)])
+      |> choice([replace(spacechar, :plain), replace(string(">"), :plain), replace(string("/>"), :self_closing), replace(eos(), :plain)])
     ])
   )
 
@@ -532,7 +532,7 @@ defmodule MDExPure.Scanners do
   @spec table_row_end(binary()) :: pos_integer() | nil
   def table_row_end(s), do: matched(scan_table_row_end(s))
 
-  phoenix_name_char = ascii_char(for byte <- ~c"-<>{}!\"'/= \t\r\n\v\f.", do: {:not, byte})
+  phoenix_name_char = ascii_char(for byte <- ~c"-<>{}!\"'/=\\ \t\r\n\v\f.", do: {:not, byte})
   phoenix_function_component = ascii_char([?.]) |> ascii_char([?a..?z]) |> repeat(phoenix_name_char)
 
   phoenix_module_component =
@@ -543,7 +543,9 @@ defmodule MDExPure.Scanners do
 
   phoenix_block_tag = choice([phoenix_function_component, phoenix_module_component])
 
-  defparsecp(:scan_phoenix_opening_tag, ignore(ascii_char([?<]) |> concat(phoenix_block_tag)))
+  phoenix_tag_name_end = choice([ascii_char(~c" \t\r\n\v\f/>"), eos()])
+
+  defparsecp(:scan_phoenix_opening_tag, ignore(ascii_char([?<]) |> concat(phoenix_block_tag) |> lookahead(phoenix_tag_name_end)))
   defparsecp(:scan_phoenix_block_closing_tag, ignore(string("</") |> concat(phoenix_block_tag) |> ascii_char([?>])))
 
   @spec phoenix_opening_tag(binary()) :: pos_integer() | nil

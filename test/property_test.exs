@@ -13,7 +13,7 @@ defmodule MDExPure.PropertyTest do
                  [": ", ": ", ": ", "~ ", ":", ":\t", ":   ", ":     ", "  : ", "    : "]
 
   @math_lines ["$$", "$$", "$$ ", "$$\t", "$$a", "a$$", "$$$", "$a$ $$b$$", "\\[", "x\\]", "\\(a", "b\\) c", "$`a", "b`$", "$x", "y$ z"] ++
-                ["```math", "``` math m", "~~~math"]
+                ["\\[a", "\\]", "\\] b", "   \\[", "```math", "``` math m", "~~~math"]
   @math_pieces ["$", "$", "$", "$$", "$$", "$$$", "\\$", "\\\\", "\\(", "\\(", "\\)", "\\)", "\\[", "\\]", "$`", "`$", "$``", "``$"] ++
                  ["1", "2", "\t", "x^2"]
 
@@ -180,7 +180,7 @@ defmodule MDExPure.PropertyTest do
                       ["[^a]: n\n\n", "[^a]: n [^b]\n[^b]: m [^a]\n[^w]: o\n\n", "[^b]: m\n    [^a]: nested\n[^b]: again\n\n", "[^a]: "]
 
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
-                 [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
+                 [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions, :ignore_empty_links]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths, :prefer_fenced] ++
                   [:experimental_minimize_commonmark]
@@ -190,6 +190,7 @@ defmodule MDExPure.PropertyTest do
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
                 [
+                  :math_latex_block,
                   :wikilinks_title_after_pipe,
                   :wikilinks_title_before_pipe,
                   :wikilinks_ignore_embeds,

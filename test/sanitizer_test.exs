@@ -21,7 +21,12 @@ defmodule MDExPure.SanitizerTest do
     style_deny_relative: css_urls
   }
 
-  @url_parse_examples %{"docs/extensions/superscript-subscript.md" => [26], "docs/options/escaped-char-spans.md" => [13]}
+  @url_parse_examples %{
+    "docs/extensions/inline-footnotes.md" => [29],
+    "docs/extensions/spoiler.md" => [26],
+    "docs/extensions/superscript-subscript.md" => [26],
+    "docs/options/escaped-char-spans.md" => [13]
+  }
 
   for {set, sanitize} <- SanitizerCases.option_sets() do
     test "the HTML of ammonia's tests is cleaned to ammonia's bytes under the option set #{set}, but for the known differences" do

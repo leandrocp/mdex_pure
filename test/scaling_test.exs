@@ -109,6 +109,7 @@ defmodule MDExPure.ScalingTest do
     :grid_table_without_bottom,
     :grid_tables_without_bottom,
     :grid_table_wide_characters,
+    :grid_table_zero_width_border,
     :wikilinks,
     :wikilink_embeds,
     :wikilink_openers,
@@ -428,6 +429,12 @@ defmodule MDExPure.ScalingTest do
   end
 
   defp input(:grid_table_plus_lines_in_a_cell, n), do: "+---+\n" <> String.duplicate("+ a |\n", n) <> "+---+\n"
+
+  defp input(:grid_table_zero_width_border, n),
+    do:
+      "+---+\n|[r]|\n" <>
+        String.duplicate("+---+\n| a |\n", n) <> "+" <> String.duplicate("\u200B", n) <> "---+\n\n[r]: /" <> String.duplicate("u", n) <> "\n"
+
   defp input(:grid_tables, n), do: String.duplicate("+---+\n| a |\n+---+\n\n", n)
 
   defp input(:grid_tables_nested, n) do

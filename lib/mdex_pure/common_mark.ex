@@ -3243,8 +3243,8 @@ defmodule MDExPure.CommonMark do
       Enum.reduce(Tree.descendants(st.tree, 0), 0, fn id, sum ->
         sum +
           case value(st, id) do
-            %MDEx.GridTable{sourcepos: %{start: {start_line, _}, end: {end_line, end_column}}} ->
-              max(end_line - start_line + 1, 0) * end_column
+            %MDEx.GridTable{columns: columns, sourcepos: %{start: {start_line, _}, end: {end_line, _}}} ->
+              max(end_line - start_line + 1, 0) * (Enum.sum(for(column <- columns, do: column.width + 1)) + 1)
 
             %{__struct__: kind, literal: literal}
             when kind in [MDEx.Text, MDEx.HtmlInline, MDEx.Code, MDEx.CodeBlock, MDEx.HtmlBlock] ->

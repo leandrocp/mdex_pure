@@ -18,7 +18,7 @@ defmodule MDExPureFuzz.MixProject do
   defp deps do
     [
       {:mdex_pure, path: ".."},
-      {:mdex_native, github: "leandrocp/mdex_native", ref: "7547a7a73a1cf63e13f8a590362335ff899f0bae"},
+      {:mdex_native, github: "leandrocp/mdex_native", ref: "cbbe04808c5c04af61b9fa773b3f256639fd302c"},
       {:mdex_core, github: "leandrocp/mdex_core", branch: "main", override: true},
       {:ex_fuzz, "~> 0.2"}
     ]

@@ -63,7 +63,7 @@ defmodule MDExPure.Test.Fixtures do
   ]
 
   @reference_differences %{
-    "docs/extensions/phoenix-heex.md" => [36, 42],
+    "docs/extensions/phoenix-heex.md" => [36],
     "docs/options/attributes.md" => [1]
   }
 
@@ -248,7 +248,7 @@ defmodule MDExPure.Test.Fixtures do
   Options for comrak CLI flags, as `[extension: _, parse: _, render: _]`.
   """
   def options(flags) do
-    ~r/"([^"]*)"|\S+/
+    ~r/"([^"]*)"|'([^']*)'|\S+/
     |> Regex.scan(flags)
     |> Enum.map(&List.last/1)
     |> settings()

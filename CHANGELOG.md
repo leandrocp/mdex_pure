@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.4](https://github.com/leandrocp/mdex_pure/compare/v0.1.3...v0.1.4) (2026-12-28)
+
+### Features
+
+- Port comrak 1.5.0 in [\#23](https://github.com/leandrocp/mdex_pure/pull/23)
+
+### Bug Fixes
+
+- Parse dialog as ammonia does and skip search in the sanitizer fuzz target in [\#19](https://github.com/leandrocp/mdex_pure/pull/19)
+- Measure grid tables by their columns in to_markdown in [\#22](https://github.com/leandrocp/mdex_pure/pull/22)
+
 ## [0.1.3](https://github.com/leandrocp/mdex_pure/compare/v0.1.2...v0.1.3) (2026-12-23)
 
 ### Bug Fixes

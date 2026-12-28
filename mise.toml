@@ -267,7 +267,6 @@ IO.puts("priv/unicode/width.txt: #{length(ranges)} ranges of unicode-width #{ver
 [tasks.reference]
 description = "Run the tests against mdex_native in reference/ and record its results in test/fixtures/reference.etf"
 dir = "{{config_root}}/reference"
-env = { MDEX_NATIVE_BUILD = "1" }
 run = "mix deps.get && mix test --include exhaustive --timeout 600000"
 
 [tasks.fuzz]
@@ -277,7 +276,6 @@ flag "--minutes <minutes>" help="Stop after this many minutes without a failure"
 flag "--target <target>" help="The fuzz test to run, mdex_pure matches mdex_native unless given"
 '''
 dir = "{{config_root}}/fuzz"
-env = { MDEX_NATIVE_BUILD = "1" }
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail

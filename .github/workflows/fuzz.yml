@@ -36,7 +36,6 @@ jobs:
 
     env:
       MIX_ENV: test
-      MDEX_NATIVE_BUILD: "1"
 
     defaults:
       run:

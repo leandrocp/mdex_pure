@@ -5,7 +5,7 @@ defmodule MDExPure.FuzzTest do
   alias MDExPure.Test.{Fixtures, Reference, SanitizerCases}
 
   @parse_flags [:smart, :escaped_char_spans, :ignore_setext, :leave_link_reference_definitions, :sourcepos_chars, :relaxed_autolinks] ++
-                 [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions]
+                 [:relaxed_tasklist_matching, :tasklist_in_table, :leave_footnote_definitions, :ignore_empty_links]
   @render_flags [:unsafe, :escape, :hardbreaks, :sourcepos, :github_pre_lang, :full_info_string, :gfm_quirks, :compact_html, :escaped_char_spans] ++
                   [:ignore_empty_links, :figure_with_caption, :tasklist_classes, :attributes, :grid_table_widths]
   @extensions [:strikethrough, :table, :autolink, :tasklist, :tagfilter, :footnotes, :header_id_prefix_in_href, :alerts, :shortcodes] ++
@@ -13,6 +13,7 @@ defmodule MDExPure.FuzzTest do
                 [:subscript, :superscript, :highlight, :insert, :spoiler, :underline, :cjk_friendly_emphasis, :greentext, :subtext] ++
                 [:multiline_block_quotes, :description_lists, :math_dollars, :math_dollars_block, :math_latex, :math_code, :grid_table] ++
                 [
+                  :math_latex_block,
                   :wikilinks_title_after_pipe,
                   :wikilinks_title_before_pipe,
                   :wikilinks_ignore_embeds,

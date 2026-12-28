@@ -20,7 +20,7 @@ defmodule MDExPureReference.MixProject do
   defp deps do
     [
       {:mdex_pure, path: ".."},
-      {:mdex_native, github: "leandrocp/mdex_native", ref: "9b82efb939b05fb31d9b88bb448c9fcb0aaedf0c"},
+      {:mdex_native, github: "leandrocp/mdex_native", ref: "7547a7a73a1cf63e13f8a590362335ff899f0bae"},
       {:mdex_core, github: "leandrocp/mdex_core", branch: "main", override: true},
       {:lumis, "~> 0.10"},
       {:makeup, "~> 1.2"},

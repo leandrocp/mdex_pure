@@ -8,6 +8,7 @@ Three coverage-guided [ex_fuzz](https://hex.pm/packages/ex_fuzz) targets that ru
 
 ```sh
 cd fuzz
+export MDEX_NATIVE_BUILD=1
 mix deps.get
 mix test
 mise run fuzz --minutes 10

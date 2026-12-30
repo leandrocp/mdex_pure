@@ -8,7 +8,7 @@ mix deps.get
 mix test --only laws
 ```
 
-The first run builds Lynx's Lean library in about three minutes. The Laws workflow runs on every push to `main` that changes `lib/`, `priv/` or `laws/`.
+The first run builds Lynx's Lean library in about three minutes. The Laws workflow runs on every pull request and every push to `main`.
 
 ## Proven so far
 

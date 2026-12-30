@@ -854,14 +854,15 @@ defmodule MDExPure.Parser.Blocks do
 
   @spec handle_front_matter(parser(), binary()) :: parser()
   defp handle_front_matter(%{stack: [document]} = p, front_matter) do
-    lines = lines_with_endings(front_matter)
-    lines = if newlines_of(List.last(lines)) == byte_size(List.last(lines)), do: Enum.drop(lines, -1), else: lines
-    closer = List.last(lines)
-    block = block(:front_matter, {1, 1}, {length(lines), byte_size(closer) - newlines_of(closer)}, %{literal: front_matter})
+    lines = binary_part(front_matter, 0, byte_size(front_matter) - newlines_of(front_matter))
+    {newlines, last_line_length} = Table.count_newlines(lines)
 
-    counted = lines_with_endings(binary_part(front_matter, 0, byte_size(front_matter) - newlines_of(front_matter)))
-    newlines = Enum.count(counted, &(newlines_of(&1) > 0))
-    last_line_length = if counted != [] and newlines_of(List.last(counted)) == 0, do: byte_size(List.last(counted)), else: 0
+    {newlines_before_closer, closer_length} =
+      if last_line_length == 0,
+        do: Table.count_newlines(binary_part(lines, 0, byte_size(lines) - newlines_of(lines))),
+        else: {newlines, last_line_length}
+
+    block = block(:front_matter, {1, 1}, {newlines_before_closer + 1, closer_length}, %{literal: front_matter})
 
     %{p | stack: [%{document | children: [block]}], line_number: p.line_number + newlines + 1, last_line_length: last_line_length}
   end
@@ -2468,13 +2469,14 @@ defmodule MDExPure.Parser.Blocks do
   defp char_col({:starts, starts}, _byte_col), do: elem(starts, tuple_size(starts) - 1) + 1
 
   @spec lines_with_endings(binary()) :: [line()]
-  defp lines_with_endings(md) do
-    {lines, start} =
-      Enum.reduce(:binary.matches(md, ["\r\n", "\r", "\n"]), {[], 0}, fn {pos, size}, {lines, start} ->
-        {[binary_part(md, start, pos + size - start) | lines], pos + size}
-      end)
+  defp lines_with_endings(md), do: lines_with_endings(md, 0)
 
-    Enum.reverse(if start < byte_size(md), do: [rest(md, start) | lines], else: lines)
+  @spec lines_with_endings(binary(), offset()) :: [line()]
+  defp lines_with_endings(md, pos) do
+    case line_end(md, pos) do
+      {stop, _newlines} -> [binary_part(md, pos, stop - pos) | lines_with_endings(md, stop)]
+      nil -> []
+    end
   end
 
   @spec finalize_blocks(parser()) :: parser()

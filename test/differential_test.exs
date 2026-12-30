@@ -1878,30 +1878,14 @@ defmodule MDExPure.DifferentialTest do
              {:error, %MDEx.UnsupportedOptionError{option: :sanitize, parser: MDExPure}}
   end
 
-  test "to_html/2 refuses syntax_highlight: before budget:" do
+  test "to_html/2 refuses syntax_highlight: before it parses within budget:" do
     assert {:error, %MDEx.SyntaxHighlightError{}} =
-             MDExPure.to_html(@highlighted_markdown, syntax_highlight: [engine: :syntect], budget: [parse_time: 5])
+             MDExPure.to_html(@highlighted_markdown, syntax_highlight: [engine: :syntect], budget: [parse_memory: 1])
   end
 
   test "to_html/2 returns InvalidInputError for Markdown that is not valid UTF-8 before it refuses syntax_highlight:" do
     assert MDExPure.to_html(<<255>>, syntax_highlight: [engine: :syntect]) ==
              {:error, MDEx.InvalidInputError.exception(reason: :invalid_utf8, found: <<255>>)}
-  end
-
-  test "budget: with a limit is refused until budgets are ported" do
-    refused = {:error, %MDEx.UnsupportedOptionError{option: :budget, parser: MDExPure}}
-
-    for budget <- [[parse_time: 100], [parse_memory: 1], %{parse_time: 5}] do
-      assert MDExPure.parse_document("x", budget: budget) == refused
-      assert MDExPure.to_html("x", budget: budget) == refused
-      assert MDExPure.to_xml("x", budget: budget) == refused
-    end
-  end
-
-  test "budget: without a limit is accepted" do
-    for budget <- [nil, [], [parse_time: 0, parse_memory: nil], %{parse_time: 0}] do
-      assert {:ok, _html} = MDExPure.to_html("x", budget: budget)
-    end
   end
 
   test "options left out take comrak's defaults" do

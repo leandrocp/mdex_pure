@@ -36,6 +36,7 @@ MDExPure.safe_html(~s|<script>alert("xss")</script><p>Hi</p>|, escape: [content:
 
 Guides:
 
+- [Parsing limits](guides/parsing_limits.md)
 - [Sanitization](guides/sanitization.md)
 - [Syntax highlighting](guides/syntax_highlighting.md)
 

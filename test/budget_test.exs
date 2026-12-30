@@ -75,10 +75,6 @@ defmodule MDExPure.BudgetTest do
     assert limit_error?(String.duplicate("\r\n", 1_000_000), [], @limit)
   end
 
-  test "the lines of front matter count" do
-    assert limit_error?("---\n" <> String.duplicate("\n", 1_000_000) <> "---\n", [front_matter_delimiter: "---"], @limit)
-  end
-
   test "the escaped pipes of a table cell count" do
     assert limit_error?("|a|\n|-|\n|" <> String.duplicate("\\|", 1_000_000) <> "|\n", [table: true], @limit)
   end

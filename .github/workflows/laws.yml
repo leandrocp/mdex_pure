@@ -3,13 +3,7 @@ name: Laws
 on:
   push:
     branches: [main]
-    paths:
-      - "lib/**"
-      - "priv/**"
-      - "laws/**"
-      - "mix.exs"
-      - "mix.lock"
-      - ".github/workflows/laws.yml"
+  pull_request:
   workflow_dispatch:
 
 jobs:

@@ -12,8 +12,7 @@
 
 ### Documentation
 
-- Add a guide about parsing limits in [\#25](https://github.com/leandrocp/mdex_pure/pull/25)
-- Name the guide after the budget option in [\#28](https://github.com/leandrocp/mdex_pure/pull/28)
+- Add a guide about budget limits [\#25](https://github.com/leandrocp/mdex_pure/pull/25)
 
 ## [0.1.4](https://github.com/leandrocp/mdex_pure/compare/v0.1.3...v0.1.4) (2026-12-28)
 

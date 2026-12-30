@@ -13,17 +13,17 @@ defmodule MDExPureLaws.UnicodeTest do
       proof: ~LEAN"""
       cases char <;> simp [«punctuation_returns_boolean:requires/1»] at requires
       rename_i n
-      have table : ∀ i : Nat, i < 355 →
+      have table : ∀ i : Nat, i < 359 →
           (match Erlang.erlang.«element/2» (.integer ((i : Int) + 1))
-              Elixir.MDExPure.Unicode.lynx_literal_awe24dnn with
+              Elixir.MDExPure.Unicode.lynx_literal_ffxhgng6 with
             | .ok (.tuple ⟨[.integer _, .integer _]⟩) => true
             | _ => false) = true := by
         decide +kernel
-      have search (fuel : Nat) : ∀ low high : Int, 0 ≤ low → high ≤ 354 → high + 1 - low ≤ fuel →
-          Elixir.MDExPure.Unicode.«in_ranges?/4» (.integer n) Elixir.MDExPure.Unicode.lynx_literal_awe24dnn
+      have search (fuel : Nat) : ∀ low high : Int, 0 ≤ low → high ≤ 358 → high + 1 - low ≤ fuel →
+          Elixir.MDExPure.Unicode.«in_ranges?/4» (.integer n) Elixir.MDExPure.Unicode.lynx_literal_ffxhgng6
                 (.integer low) (.integer high) =
               .ok Lynx.Term.true ∨
-            Elixir.MDExPure.Unicode.«in_ranges?/4» (.integer n) Elixir.MDExPure.Unicode.lynx_literal_awe24dnn
+            Elixir.MDExPure.Unicode.«in_ranges?/4» (.integer n) Elixir.MDExPure.Unicode.lynx_literal_ffxhgng6
                 (.integer low) (.integer high) =
               .ok Lynx.Term.false := by
         induction fuel with
@@ -51,7 +51,7 @@ defmodule MDExPureLaws.UnicodeTest do
               by_cases before : n < first <;> by_cases after : last < n <;>
                 simp [empty, show (0 : Int) ≤ low + high by omega, returned, before, after, lower, upper]
             · simp at entry
-      have found := search 355 0 354 (by omega) (by omega) (by omega)
+      have found := search 359 0 358 (by omega) (by omega) (by omega)
       simp only [Lynx.Term.true, Lynx.Term.false] at found
       rcases found with found | found <;>
         simp [«punctuation_returns_boolean:ensures/1», Elixir.MDExPure.Unicode.«punctuation?/1», found,

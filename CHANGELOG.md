@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.5](https://github.com/leandrocp/mdex_pure/compare/v0.1.4...v0.1.5) (2026-12-30)
+
+### Features
+
+- Support parse_memory and parse_time budgets by @francocatena in [\#18](https://github.com/leandrocp/mdex_pure/pull/18)
+
+### Bug Fixes
+
+- Count line endings and NUL characters without a list of them in [\#24](https://github.com/leandrocp/mdex_pure/pull/24)
+
+### Documentation
+
+- Add a guide about budget limits [\#25](https://github.com/leandrocp/mdex_pure/pull/25)
+
 ## [0.1.4](https://github.com/leandrocp/mdex_pure/compare/v0.1.3...v0.1.4) (2026-12-28)
 
 ### Features

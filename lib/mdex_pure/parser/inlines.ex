@@ -355,7 +355,7 @@ defmodule MDExPure.Parser.Inlines do
   end
 
   @spec size_with_nul_replaced(binary()) :: non_neg_integer()
-  defp size_with_nul_replaced(s), do: byte_size(s) + 2 * length(:binary.matches(s, <<0>>))
+  defp size_with_nul_replaced(s), do: for(<<0 <- s>>, reduce: byte_size(s), do: (size -> size + 2))
 
   @spec lookup(refmap(), binary()) :: {link_reference(), refmap()} | nil
   defp lookup(%{map: map, max_ref_size: max_ref_size, ref_size: ref_size} = refmap, label) do

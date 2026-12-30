@@ -252,6 +252,25 @@ defmodule MDExPure.ScalingTest do
     end
   end
 
+  for {name, markdown, options} <- [
+        {"NUL characters in a link reference definition", {"[a]: /u \"", <<0>>, "\"\n"}, []},
+        {"lines of front matter", {"---\n", "\n", "---\n"}, [extension: [front_matter_delimiter: "---"]]}
+      ] do
+    test "a list of the #{name} is not built in memory" do
+      {before, repeated, after_} = unquote(Macro.escape(markdown))
+      markdown = before <> String.duplicate(repeated, 1_000_000) <> after_
+
+      {pid, ref} =
+        spawn_monitor(fn ->
+          Process.flag(:max_heap_size, %{size: 2_000_000, kill: true, error_logger: false})
+          {:ok, _document} = MDExPure.parse_document(markdown, unquote(options))
+        end)
+
+      assert_receive {:DOWN, ^ref, :process, ^pid, reason}, 30_000
+      assert reason == :normal
+    end
+  end
+
   defp work(markdown, options, render) do
     input = if render == :to_markdown, do: elem(MDExPure.parse_document(markdown, options), 1), else: markdown
 

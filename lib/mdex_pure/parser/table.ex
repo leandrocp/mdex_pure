@@ -206,16 +206,13 @@ defmodule MDExPure.Parser.Table do
   The number of line endings in `input` and the number of bytes after the last one.
   """
   @spec count_newlines(binary()) :: {newlines :: non_neg_integer(), since_newline :: non_neg_integer()}
-  def count_newlines(input) do
-    case :binary.matches(input, ["\r\n", "\r", "\n"]) do
-      [] ->
-        {0, byte_size(input)}
+  def count_newlines(input), do: count_newlines(input, 0, 0)
 
-      matches ->
-        {pos, size} = List.last(matches)
-        {length(matches), byte_size(input) - pos - size}
-    end
-  end
+  @spec count_newlines(binary(), non_neg_integer(), non_neg_integer()) :: {newlines :: non_neg_integer(), since_newline :: non_neg_integer()}
+  defp count_newlines(<<"\r\n", rest::binary>>, newlines, _since_newline), do: count_newlines(rest, newlines + 1, 0)
+  defp count_newlines(<<byte, rest::binary>>, newlines, _since_newline) when byte in [?\r, ?\n], do: count_newlines(rest, newlines + 1, 0)
+  defp count_newlines(<<_byte, rest::binary>>, newlines, since_newline), do: count_newlines(rest, newlines, since_newline + 1)
+  defp count_newlines(<<>>, newlines, since_newline), do: {newlines, since_newline}
 
   @doc """
   comrak's `EscapedPipes::restore`: moves the source positions of the inlines

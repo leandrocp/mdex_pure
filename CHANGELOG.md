@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/leandrocp/mdex_pure/compare/v0.1.5...v0.1.6) (2026-12-31)
+
+### Bug Fixes
+
+- Apply a fence theme with html_multi_themes in [\#29](https://github.com/leandrocp/mdex_pure/pull/29)
+- Give highlighted lines a color for each theme in [\#30](https://github.com/leandrocp/mdex_pure/pull/30)
+
 ## [0.1.5](https://github.com/leandrocp/mdex_pure/compare/v0.1.4...v0.1.5) (2026-12-30)
 
 ### Features

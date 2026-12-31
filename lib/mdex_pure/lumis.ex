@@ -10,8 +10,8 @@ defmodule MDExPure.Lumis do
   @linked_settings [:structure, :pre_class, :pre_attrs, :code_attrs, :highlight_lines, :line_numbers, :header]
   @generated_pre_attributes ~w(lang data-meta data-sourcepos data-math-style)
   @default_theme "onedark"
-  @dark_line_background "background-color: #3b4252;"
-  @light_line_background "background-color: #e7eaf0;"
+  @dark_line_color "#3b4252"
+  @light_line_color "#e7eaf0"
 
   @typedoc "The options of `Lumis.highlight/2` as `mdex_native` reads them: keyword lists, the deprecated top-level options applied to the formatter, and theme names resolved."
   @type t :: keyword()
@@ -268,7 +268,7 @@ defmodule MDExPure.Lumis do
        structure: :block,
        pre_class: meta.pre_class || options[:pre_class],
        include_highlights: include_highlights(meta, options),
-       highlight_lines: multi_themes_highlight_lines(options[:highlight_lines], meta)
+       highlight_lines: multi_themes_highlight_lines(options, meta)
      )}
   end
 
@@ -324,24 +324,46 @@ defmodule MDExPure.Lumis do
   defp linked_highlight_lines(%{highlight_lines: nil}), do: nil
   defp linked_highlight_lines(meta), do: %{lines: meta.highlight_lines, class: meta.highlight_lines_class || "highlighted"}
 
-  @spec multi_themes_highlight_lines(map() | nil, Lumis.CodeFenceMeta.t()) :: map() | nil
-  defp multi_themes_highlight_lines(nil, %{highlight_lines: nil}), do: nil
+  @spec multi_themes_highlight_lines(keyword(), Lumis.CodeFenceMeta.t()) :: map() | nil
+  defp multi_themes_highlight_lines(options, meta) do
+    background = if meta.theme, do: line_background(meta.theme), else: multi_themes_line_background(options)
 
-  defp multi_themes_highlight_lines(highlight_lines, meta) do
-    background = line_background(meta.theme)
-    lines = inline_highlight_lines(meta, background) || highlight_lines
-    if Map.get(lines, :style, :theme) == :theme, do: Map.put(lines, :style, background), else: lines
+    case inline_highlight_lines(meta, background) || options[:highlight_lines] do
+      nil -> nil
+      lines -> if Map.get(lines, :style, :theme) == :theme, do: Map.put(lines, :style, background), else: lines
+    end
   end
 
-  @spec line_background(String.t() | struct() | nil) :: String.t()
-  defp line_background(%{appearance: :light}), do: @light_line_background
-  defp line_background(%{appearance: _appearance}), do: @dark_line_background
-  defp line_background(nil), do: @dark_line_background
+  @spec multi_themes_line_background(keyword()) :: String.t()
+  defp multi_themes_line_background(options) do
+    prefix = options[:css_variable_prefix] || "--lumis"
 
-  defp line_background(name) when is_binary(name) do
+    case options[:default_theme] do
+      "light-dark()" ->
+        "background-color: #{@light_line_color}; background-color: light-dark(#{@light_line_color}, #{@dark_line_color});"
+
+      default_theme ->
+        options[:themes]
+        |> Map.new(fn {name, theme} -> {to_string(name), theme} end)
+        |> Enum.sort_by(fn {name, _theme} -> {name != default_theme, name} end)
+        |> Enum.map_join(" ", fn
+          {^default_theme, theme} -> line_background(theme)
+          {name, theme} -> "#{prefix}-#{HTML.sanitize_theme_name(name)}-bg:#{line_color(theme)};"
+        end)
+    end
+  end
+
+  @spec line_background(String.t() | struct()) :: String.t()
+  defp line_background(theme), do: "background-color: #{line_color(theme)};"
+
+  @spec line_color(String.t() | struct()) :: String.t()
+  defp line_color(%{appearance: :light}), do: @light_line_color
+  defp line_color(%{appearance: _appearance}), do: @dark_line_color
+
+  defp line_color(name) when is_binary(name) do
     case Lumis.Theme.get(name) do
-      nil -> if String.contains?(String.downcase(name), "light"), do: @light_line_background, else: @dark_line_background
-      theme -> line_background(theme)
+      nil -> if String.contains?(String.downcase(name), "light"), do: @light_line_color, else: @dark_line_color
+      theme -> line_color(theme)
     end
   end
 end

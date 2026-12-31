@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 45
 
     env:
-      MDEX_PURE_E2E_MDEX_REF: main
+      MDEX_PURE_E2E_MDEX_REF: highlight-lines-test
       MDEX_PURE_E2E_MDEX_NATIVE_REF: main
-      MDEX_PURE_E2E_MDEX_CORE_REF: main
+      MDEX_PURE_E2E_MDEX_CORE_REF: highlight-lines-themes
       MIX_ENV: test
       MDEX_PARSER: pure
       MDEX_PURE_PATH: ${{ github.workspace }}/mdex_pure

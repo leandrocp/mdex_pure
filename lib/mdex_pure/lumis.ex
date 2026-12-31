@@ -262,6 +262,9 @@ defmodule MDExPure.Lumis do
      )}
   end
 
+  defp block_formatter({:html_multi_themes, options}, %{theme: theme} = meta) when is_binary(theme),
+    do: {:html_inline, options |> Keyword.take(@inline_settings) |> html_inline(meta)}
+
   defp block_formatter({:html_multi_themes, options}, meta) do
     {:html_multi_themes,
      Keyword.merge(options,
@@ -273,7 +276,7 @@ defmodule MDExPure.Lumis do
   end
 
   defp block_formatter({:terminal, options}, meta) do
-    meta = %{meta | theme: meta.theme && upright(meta.theme)}
+    meta = %{meta | theme: meta.theme && upright(theme(meta.theme))}
     {:html_inline, html_inline([theme: options[:theme], line_numbers: options[:line_numbers] || false], meta)}
   end
 
@@ -290,7 +293,7 @@ defmodule MDExPure.Lumis do
 
   @spec html_inline(keyword(), Lumis.CodeFenceMeta.t()) :: keyword()
   defp html_inline(options, meta) do
-    theme = meta.theme || options[:theme] || @default_theme
+    theme = theme(meta.theme) || options[:theme] || @default_theme
 
     Keyword.merge(options,
       structure: :block,

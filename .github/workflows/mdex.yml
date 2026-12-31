@@ -22,7 +22,6 @@ jobs:
       MDEX_NATIVE_PATH: ${{ github.workspace }}/mdex_native
       MDEX_CORE_PATH: ${{ github.workspace }}/mdex_core
       MDEX_NATIVE_BUILD: "1"
-      LUMIS_BUILD: "1"
 
     defaults:
       run:
